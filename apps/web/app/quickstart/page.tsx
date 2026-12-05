@@ -1,10 +1,14 @@
+import { CodeBlock } from "@/components/CodeBlock";
 import { PageHeader } from "@/components/ui";
+import { LINKS, PUBLIC_SITE } from "@/lib/site";
 
 const SECTIONS: { title: string; intro?: string; code: string }[] = [
   {
     title: "Run the server",
     intro: "Docker (web UI + API on one port), or Python 3.11–3.13.",
-    code: `docker compose up -d                 # http://localhost:8000
+    code: `git clone https://github.com/Persistora-Labs/persistora-extract
+cd persistora-extract
+docker compose up -d                 # http://localhost:8000
 
 # or, from a clone:
 uv sync && uv run persistora-extract serve`,
@@ -94,16 +98,31 @@ export default function QuickstartPage() {
   return (
     <div>
       <PageHeader title="Quickstart" />
-      <p className="-mt-3 mb-6 max-w-3xl text-sm text-slate-600">
-        Full API reference: <a className="text-brand-700 underline" href="/docs">/docs</a> (OpenAPI, interactive) and{" "}
-        <a className="text-brand-700 underline" href="/redoc">/redoc</a>.
-      </p>
+      {PUBLIC_SITE ? (
+        <p className="-mt-3 mb-6 max-w-3xl text-sm text-slate-600">
+          Everything below runs on your own machine. Once the server is running, the interactive API reference is at{" "}
+          <code>http://localhost:8000/docs</code>; it is also in{" "}
+          <a className="text-indigo-700 underline" href={LINKS.api}>
+            docs/API.md
+          </a>
+          . Settings:{" "}
+          <a className="text-indigo-700 underline" href={LINKS.configuration}>
+            docs/CONFIGURATION.md
+          </a>
+          .
+        </p>
+      ) : (
+        <p className="-mt-3 mb-6 max-w-3xl text-sm text-slate-600">
+          Full API reference: <a className="text-brand-700 underline" href="/docs">/docs</a> (OpenAPI, interactive) and{" "}
+          <a className="text-brand-700 underline" href="/redoc">/redoc</a>.
+        </p>
+      )}
       <div className="space-y-6">
         {SECTIONS.map((s) => (
           <section key={s.title}>
             <h2 className="mb-1 text-lg font-semibold text-slate-900">{s.title}</h2>
             {s.intro && <p className="mb-2 text-sm text-slate-600">{s.intro}</p>}
-            <pre className="code">{s.code}</pre>
+            <CodeBlock code={s.code} label={s.title} />
           </section>
         ))}
       </div>

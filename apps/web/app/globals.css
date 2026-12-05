@@ -56,3 +56,17 @@ body {
 @utility code {
   @apply overflow-x-auto rounded-lg bg-slate-900 p-4 font-mono text-[13px] leading-relaxed text-slate-100;
 }
+
+/* Public website (npm run build:site): Persistora Labs styling, shared with the Persistora DB site. */
+@utility site-btn {
+  @apply inline-flex items-center justify-center gap-2 rounded-full px-5 py-2.5 text-sm font-semibold transition
+    focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600;
+}
+
+@utility site-btn-primary {
+  @apply site-btn bg-indigo-600 text-white hover:bg-indigo-700;
+}
+
+@utility site-btn-secondary {
+  @apply site-btn border border-zinc-300 bg-white text-zinc-900 hover:bg-zinc-50;
+}

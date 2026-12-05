@@ -1,0 +1,845 @@
+{
+  "object": "extraction_result",
+  "engine_version": "0.1.0a1",
+  "extraction": {
+    "mode": "deterministic",
+    "provider": null,
+    "model": null,
+    "template": "receipt",
+    "template_version": "1.0.0",
+    "ocr": "auto"
+  },
+  "data": {
+    "merchant_name": "Granite Peak Outfitters",
+    "receipt_number": "197658",
+    "transaction_date": "2024-06-18",
+    "payment_method": "VISA",
+    "currency": null,
+    "line_items": [
+      {
+        "description": "Granola bowl",
+        "quantity": null,
+        "amount": 6.95
+      },
+      {
+        "description": "Bagel w/ cream cheese",
+        "quantity": null,
+        "amount": 8.5
+      },
+      {
+        "description": "Orange juice",
+        "quantity": null,
+        "amount": 5.0
+      }
+    ],
+    "subtotal": 20.45,
+    "tax": 1.69,
+    "tip": 3.07,
+    "total_amount": 25.21
+  },
+  "fields": [
+    {
+      "path": "merchant_name",
+      "value": "Granite Peak Outfitters",
+      "status": "extracted",
+      "method": "deterministic:header_block",
+      "evidence": {
+        "page": 1,
+        "text": "Granite Peak Outfitters",
+        "bbox": [
+          141.0,
+          47.0,
+          414.0,
+          78.0
+        ]
+      },
+      "validation": {
+        "status": "valid",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.5,
+        "level": "low",
+        "signals": [
+          "method=header_block",
+          "alias_rank=0",
+          "ocr_confidence=1.00"
+        ]
+      },
+      "grounded": null,
+      "notes": [
+        "taken from the prominent text at the top of the first page (no label found)"
+      ]
+    },
+    {
+      "path": "receipt_number",
+      "value": "197658",
+      "status": "extracted",
+      "method": "deterministic:same_line",
+      "evidence": {
+        "page": 1,
+        "text": "Receipt #: 197658",
+        "bbox": [
+          125.0,
+          198.0,
+          192.0,
+          225.0
+        ]
+      },
+      "validation": {
+        "status": "valid",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.88,
+        "level": "high",
+        "signals": [
+          "method=same_line",
+          "alias_rank=2",
+          "ocr_confidence=1.00"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    },
+    {
+      "path": "transaction_date",
+      "value": "2024-06-18",
+      "status": "extracted",
+      "method": "deterministic:same_line",
+      "evidence": {
+        "page": 1,
+        "text": "Date: 06/18/2024 09:14",
+        "bbox": [
+          90.0,
+          170.0,
+          179.0,
+          194.0
+        ]
+      },
+      "validation": {
+        "status": "valid",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.86,
+        "level": "high",
+        "signals": [
+          "method=same_line",
+          "alias_rank=3",
+          "ocr_confidence=1.00"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    },
+    {
+      "path": "payment_method",
+      "value": "VISA",
+      "status": "extracted",
+      "method": "deterministic:same_line",
+      "evidence": {
+        "page": 1,
+        "text": "Paid by: VISA",
+        "bbox": [
+          110.0,
+          556.0,
+          146.0,
+          583.0
+        ]
+      },
+      "validation": {
+        "status": "valid",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.9,
+        "level": "high",
+        "signals": [
+          "method=same_line",
+          "alias_rank=1",
+          "ocr_confidence=1.00"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    },
+    {
+      "path": "currency",
+      "value": null,
+      "status": "missing",
+      "method": null,
+      "evidence": null,
+      "validation": {
+        "status": "not_validated",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.0,
+        "level": "low",
+        "signals": [
+          "not_found"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    },
+    {
+      "path": "subtotal",
+      "value": 20.45,
+      "status": "extracted",
+      "method": "deterministic:next_segment",
+      "evidence": {
+        "page": 1,
+        "text": "Subtotal $20.45",
+        "bbox": [
+          455.0,
+          403.0,
+          512.0,
+          429.0
+        ]
+      },
+      "validation": {
+        "status": "valid",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.98,
+        "level": "high",
+        "signals": [
+          "method=next_segment",
+          "alias_rank=0",
+          "ocr_confidence=1.00",
+          "rule_passed:totals_reconcile",
+          "rule_passed:line_items_sum"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    },
+    {
+      "path": "tax",
+      "value": 1.69,
+      "status": "extracted",
+      "method": "deterministic:next_segment",
+      "evidence": {
+        "page": 1,
+        "text": "Sales Tax $1.69",
+        "bbox": [
+          465.0,
+          437.0,
+          512.0,
+          462.0
+        ]
+      },
+      "validation": {
+        "status": "valid",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.93,
+        "level": "high",
+        "signals": [
+          "method=next_segment",
+          "alias_rank=0",
+          "ocr_confidence=1.00",
+          "rule_passed:totals_reconcile"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    },
+    {
+      "path": "tip",
+      "value": 3.07,
+      "status": "extracted",
+      "method": "deterministic:next_segment",
+      "evidence": {
+        "page": 1,
+        "text": "Tip $3.07",
+        "bbox": [
+          465.0,
+          469.0,
+          510.0,
+          496.0
+        ]
+      },
+      "validation": {
+        "status": "valid",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.93,
+        "level": "high",
+        "signals": [
+          "method=next_segment",
+          "alias_rank=0",
+          "ocr_confidence=1.00",
+          "rule_passed:totals_reconcile"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    },
+    {
+      "path": "total_amount",
+      "value": 25.21,
+      "status": "extracted",
+      "method": "deterministic:next_segment",
+      "evidence": {
+        "page": 1,
+        "text": "TOTAL $25.21",
+        "bbox": [
+          446.0,
+          500.0,
+          510.0,
+          527.0
+        ]
+      },
+      "validation": {
+        "status": "valid",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.87,
+        "level": "high",
+        "signals": [
+          "method=next_segment",
+          "alias_rank=3",
+          "ocr_confidence=1.00",
+          "rule_passed:totals_reconcile"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    },
+    {
+      "path": "line_items[0].description",
+      "value": "Granola bowl",
+      "status": "extracted",
+      "method": "deterministic:table_headerless",
+      "evidence": {
+        "page": 1,
+        "text": "Granola bowl 6.95",
+        "bbox": [
+          40.0,
+          282.0,
+          510.0,
+          311.0
+        ]
+      },
+      "validation": {
+        "status": "valid",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.81,
+        "level": "high",
+        "signals": [
+          "method=table_headerless",
+          "rule_passed:line_items_sum"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    },
+    {
+      "path": "line_items[0].quantity",
+      "value": null,
+      "status": "missing",
+      "method": null,
+      "evidence": null,
+      "validation": {
+        "status": "not_validated",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.0,
+        "level": "low",
+        "signals": [
+          "method=table_headerless"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    },
+    {
+      "path": "line_items[0].amount",
+      "value": 6.95,
+      "status": "extracted",
+      "method": "deterministic:table_headerless",
+      "evidence": {
+        "page": 1,
+        "text": "Granola bowl 6.95",
+        "bbox": [
+          40.0,
+          282.0,
+          510.0,
+          311.0
+        ]
+      },
+      "validation": {
+        "status": "valid",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.81,
+        "level": "high",
+        "signals": [
+          "method=table_headerless",
+          "rule_passed:line_items_sum"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    },
+    {
+      "path": "line_items[1].description",
+      "value": "Bagel w/ cream cheese",
+      "status": "extracted",
+      "method": "deterministic:table_headerless",
+      "evidence": {
+        "page": 1,
+        "text": "Bagel w/ cream cheese 8.50",
+        "bbox": [
+          37.0,
+          315.0,
+          510.0,
+          344.0
+        ]
+      },
+      "validation": {
+        "status": "valid",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.81,
+        "level": "high",
+        "signals": [
+          "method=table_headerless",
+          "rule_passed:line_items_sum"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    },
+    {
+      "path": "line_items[1].quantity",
+      "value": null,
+      "status": "missing",
+      "method": null,
+      "evidence": null,
+      "validation": {
+        "status": "not_validated",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.0,
+        "level": "low",
+        "signals": [
+          "method=table_headerless"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    },
+    {
+      "path": "line_items[1].amount",
+      "value": 8.5,
+      "status": "extracted",
+      "method": "deterministic:table_headerless",
+      "evidence": {
+        "page": 1,
+        "text": "Bagel w/ cream cheese 8.50",
+        "bbox": [
+          37.0,
+          315.0,
+          510.0,
+          344.0
+        ]
+      },
+      "validation": {
+        "status": "valid",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.81,
+        "level": "high",
+        "signals": [
+          "method=table_headerless",
+          "rule_passed:line_items_sum"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    },
+    {
+      "path": "line_items[2].description",
+      "value": "Orange juice",
+      "status": "extracted",
+      "method": "deterministic:table_headerless",
+      "evidence": {
+        "page": 1,
+        "text": "Orange juice 5.00",
+        "bbox": [
+          36.0,
+          348.0,
+          515.0,
+          377.0
+        ]
+      },
+      "validation": {
+        "status": "valid",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.81,
+        "level": "high",
+        "signals": [
+          "method=table_headerless",
+          "rule_passed:line_items_sum"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    },
+    {
+      "path": "line_items[2].quantity",
+      "value": null,
+      "status": "missing",
+      "method": null,
+      "evidence": null,
+      "validation": {
+        "status": "not_validated",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.0,
+        "level": "low",
+        "signals": [
+          "method=table_headerless"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    },
+    {
+      "path": "line_items[2].amount",
+      "value": 5.0,
+      "status": "extracted",
+      "method": "deterministic:table_headerless",
+      "evidence": {
+        "page": 1,
+        "text": "Orange juice 5.00",
+        "bbox": [
+          36.0,
+          348.0,
+          515.0,
+          377.0
+        ]
+      },
+      "validation": {
+        "status": "valid",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.81,
+        "level": "high",
+        "signals": [
+          "method=table_headerless",
+          "rule_passed:line_items_sum"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    }
+  ],
+  "validation": {
+    "schema_valid": true,
+    "errors": [],
+    "rules": [
+      {
+        "id": "totals_reconcile",
+        "description": "subtotal + tax (+ tip) equals total_amount",
+        "status": "passed",
+        "expected": 25.21,
+        "actual": 25.21,
+        "message": null,
+        "fields": [
+          "subtotal",
+          "tax",
+          "tip",
+          "total_amount"
+        ]
+      },
+      {
+        "id": "line_items_sum",
+        "description": "sum of item amounts equals subtotal",
+        "status": "passed",
+        "expected": 20.45,
+        "actual": 20.45,
+        "message": null,
+        "fields": [
+          "line_items",
+          "subtotal"
+        ]
+      }
+    ],
+    "summary": {
+      "fields_total": 18,
+      "fields_extracted": 14,
+      "fields_missing": 4,
+      "rules_passed": 2,
+      "rules_failed": 0,
+      "rules_skipped": 0
+    }
+  },
+  "classification": {
+    "label": "receipt",
+    "method": "keyword_heuristic",
+    "margin": 1.0,
+    "scores": {
+      "receipt": 15.0,
+      "bank_statement": 0.0,
+      "contract": 0.0,
+      "insurance_document": 0.0,
+      "invoice": 0.0
+    }
+  },
+  "document": {
+    "file_type": "jpeg",
+    "media_type": "image/jpeg",
+    "parser": "pillow+ocr",
+    "page_count": 1,
+    "ocr_used": true,
+    "ocr_engine": "rapidocr",
+    "metadata": {
+      "width_px": 544,
+      "height_px": 1109
+    },
+    "pages": [
+      {
+        "number": 1,
+        "width": 544.0,
+        "height": 1109.0,
+        "unit": "px",
+        "ocr": true,
+        "ocr_confidence": 0.9992,
+        "text": "Granite Peak Outfitters\n211 Market Street\nLeeds LS1 4AP\nDate: 06/18/2024 09:14\nReceipt #: 197658\nCashier: Avery\nGranola bowl 6.95\nBagel w/ cream cheese 8.50\nOrange juice 5.00\nSubtotal $20.45\nSales Tax $1.69\nTip $3.07\nTOTAL $25.21\nPaid by: VISA\nThank you for visiting!",
+        "tables": []
+      }
+    ]
+  },
+  "warnings": [],
+  "usage": null,
+  "timings_ms": {
+    "parse": 6514,
+    "extract": 27,
+    "validate": 1,
+    "total": 6543
+  },
+  "quality_note": "Quality scores are heuristic indicators derived from extraction method, OCR confidence, grounding and validation outcomes. They are not statistically calibrated probabilities.",
+  "schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "Receipt",
+    "type": "object",
+    "required": [
+      "total_amount"
+    ],
+    "properties": {
+      "merchant_name": {
+        "type": "string",
+        "x-persistora": {
+          "strategy": "header_block",
+          "aliases": [
+            "merchant",
+            "store",
+            "sold by"
+          ]
+        }
+      },
+      "receipt_number": {
+        "type": "string",
+        "x-persistora": {
+          "value": "token",
+          "aliases": [
+            "receipt number",
+            "receipt no",
+            "receipt #",
+            "transaction id",
+            "transaction #",
+            "trans #",
+            "order number",
+            "order #",
+            "ticket #",
+            "check #"
+          ]
+        }
+      },
+      "transaction_date": {
+        "type": "string",
+        "format": "date",
+        "x-persistora": {
+          "aliases": [
+            "transaction date",
+            "date of purchase",
+            "purchase date",
+            "date"
+          ]
+        }
+      },
+      "payment_method": {
+        "type": "string",
+        "x-persistora": {
+          "aliases": [
+            "payment method",
+            "paid by",
+            "payment type",
+            "tender",
+            "card type",
+            "paid with"
+          ]
+        }
+      },
+      "currency": {
+        "type": "string",
+        "pattern": "^[A-Z]{3}$",
+        "description": "ISO 4217 code. Only filled when an explicit code or unambiguous symbol appears in the document.",
+        "x-persistora": {
+          "strategy": "currency",
+          "aliases": [
+            "currency"
+          ]
+        }
+      },
+      "line_items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "description": {
+              "type": "string",
+              "x-persistora": {
+                "aliases": [
+                  "description",
+                  "item",
+                  "items",
+                  "product"
+                ]
+              }
+            },
+            "quantity": {
+              "type": "number",
+              "x-persistora": {
+                "aliases": [
+                  "quantity",
+                  "qty"
+                ]
+              }
+            },
+            "amount": {
+              "type": "number",
+              "x-persistora": {
+                "aliases": [
+                  "amount",
+                  "price",
+                  "total"
+                ]
+              }
+            }
+          }
+        },
+        "x-persistora": {
+          "stop": [
+            "subtotal",
+            "sub total",
+            "total",
+            "tax",
+            "vat",
+            "gst",
+            "shipping",
+            "freight",
+            "discount",
+            "balance",
+            "amount due",
+            "notes",
+            "terms",
+            "thank you",
+            "payment",
+            "grand total",
+            "net total"
+          ],
+          "headerless": true
+        }
+      },
+      "subtotal": {
+        "type": "number",
+        "x-persistora": {
+          "aliases": [
+            "subtotal",
+            "sub total",
+            "net total"
+          ]
+        }
+      },
+      "tax": {
+        "type": "number",
+        "x-persistora": {
+          "aliases": [
+            "sales tax",
+            "tax",
+            "vat",
+            "gst"
+          ]
+        }
+      },
+      "tip": {
+        "type": "number",
+        "x-persistora": {
+          "aliases": [
+            "tip",
+            "gratuity"
+          ]
+        }
+      },
+      "total_amount": {
+        "type": "number",
+        "x-persistora": {
+          "pick": "last",
+          "aliases": [
+            "grand total",
+            "total due",
+            "amount due",
+            "total",
+            "balance due",
+            "amount paid"
+          ]
+        }
+      }
+    }
+  },
+  "sample": {
+    "name": "receipt-scanned",
+    "source": "src/persistora_extract/samples/receipt-scanned.jpg",
+    "template": "receipt",
+    "generator": "scripts/build_site_sample.py"
+  }
+}
