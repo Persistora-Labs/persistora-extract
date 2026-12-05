@@ -1,0 +1,209 @@
+export type ExtractionStatus = "queued" | "running" | "succeeded" | "failed" | "cancelled";
+
+export interface DocumentInfo {
+  id: string;
+  filename: string;
+  media_type: string;
+  file_type: string;
+  size_bytes: number;
+  sha256: string;
+  page_count: number | null;
+  preview_pages: number;
+  created_at: string;
+  expires_at: string | null;
+}
+
+export interface ExtractionSummary {
+  fields_total?: number;
+  fields_extracted?: number;
+  fields_missing?: number;
+  rules_passed?: number;
+  rules_failed?: number;
+  rules_skipped?: number;
+  schema_valid?: boolean;
+  classification?: string | null;
+  page_count?: number | null;
+  warnings?: number;
+}
+
+export interface Extraction {
+  id: string;
+  document_id: string;
+  status: ExtractionStatus;
+  stage: string | null;
+  mode: string;
+  provider: string | null;
+  model: string | null;
+  template: string | null;
+  template_version: string | null;
+  schema_id: string | null;
+  attempts: number;
+  max_attempts: number;
+  cancel_requested: boolean;
+  error: { code: string; message: string } | null;
+  corrected: boolean;
+  summary: ExtractionSummary | null;
+  created_at: string;
+  started_at: string | null;
+  finished_at: string | null;
+  duration_ms: number | null;
+  document?: { filename: string; file_type: string } | null;
+}
+
+export interface Evidence {
+  page: number | null;
+  text: string | null;
+  bbox: [number, number, number, number] | null;
+}
+
+export interface FieldResult {
+  path: string;
+  value: unknown;
+  status: "extracted" | "missing";
+  method: string | null;
+  evidence: Evidence | null;
+  validation: { status: string; messages: string[] };
+  quality: { kind: string; score: number; level: "high" | "medium" | "low"; signals: string[] } | null;
+  grounded: boolean | null;
+  notes: string[];
+}
+
+export interface RuleResult {
+  id: string;
+  description: string | null;
+  status: "passed" | "failed" | "skipped";
+  expected?: number | string | null;
+  actual?: number | string | null;
+  message: string | null;
+  fields: string[];
+}
+
+export interface PageInfo {
+  number: number;
+  width: number | null;
+  height: number | null;
+  unit: string;
+  ocr: boolean;
+  ocr_confidence: number | null;
+  text: string;
+}
+
+export interface JsonSchema {
+  type?: string | string[];
+  title?: string;
+  description?: string;
+  format?: string;
+  enum?: unknown[];
+  properties?: Record<string, JsonSchema>;
+  items?: JsonSchema;
+  required?: string[];
+  "x-persistora"?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+export interface ExtractionResult {
+  id: string;
+  document_id: string;
+  engine_version: string;
+  extraction: {
+    mode: string;
+    provider: string | null;
+    model: string | null;
+    template: string | null;
+    template_version: string | null;
+    ocr: string;
+  };
+  data: Record<string, unknown>;
+  fields: FieldResult[];
+  validation: {
+    schema_valid: boolean;
+    errors: { path: string; message: string }[];
+    rules: RuleResult[];
+    summary: ExtractionSummary;
+  };
+  classification: { label: string; method: string; margin?: number } | null;
+  document: {
+    file_type: string;
+    page_count: number;
+    ocr_used: boolean;
+    ocr_engine: string | null;
+    pages: PageInfo[];
+  };
+  warnings: string[];
+  usage: { provider?: string; model?: string; input_tokens?: number; output_tokens?: number; estimated_cost_usd?: number | null } | null;
+  timings_ms: Record<string, number>;
+  quality_note: string;
+  schema: JsonSchema;
+  corrected_data: Record<string, unknown> | null;
+  corrected_at: string | null;
+}
+
+export interface TemplateSummary {
+  name: string;
+  version: string;
+  title: string;
+  priority: string | null;
+  description: string;
+  fields: string[];
+  rules: string[];
+}
+
+export interface TemplateDetail {
+  name: string;
+  version: string;
+  title: string;
+  priority: string | null;
+  description: string;
+  keywords: string[];
+  schema: JsonSchema;
+  rules: Record<string, unknown>[];
+}
+
+export interface SavedSchema {
+  id: string;
+  name: string;
+  description: string | null;
+  schema: JsonSchema;
+  rules: Record<string, unknown>[];
+  created_at: string;
+}
+
+export interface ProviderStatus {
+  name: string;
+  kind: "local" | "cloud";
+  configured: boolean;
+  available: boolean;
+  blocked_reason: string | null;
+  model: string | null;
+  base_url: string | null;
+}
+
+export interface ServerSettings {
+  version: string;
+  local_only: boolean;
+  auth_enabled: boolean;
+  ocr_engine: string;
+  isolation: string;
+  retention_hours: number;
+  limits: {
+    max_upload_mb: number;
+    max_pages: number;
+    max_image_pixels: number;
+    job_timeout_seconds: number;
+    rate_limit_per_minute: number;
+  };
+  providers: ProviderStatus[];
+}
+
+export interface Sample {
+  name: string;
+  filename: string;
+  template: string;
+}
+
+export interface Page<T> {
+  object: "list";
+  data: T[];
+  has_more: boolean;
+  next_cursor: string | null;
+}

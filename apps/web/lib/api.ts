@@ -1,0 +1,192 @@
+"use client";
+
+import type {
+  DocumentInfo,
+  Extraction,
+  ExtractionResult,
+  JsonSchema,
+  Page,
+  ProviderStatus,
+  Sample,
+  SavedSchema,
+  ServerSettings,
+  TemplateDetail,
+  TemplateSummary,
+} from "./types";
+
+const BASE_KEY = "persistora.apiBase";
+const KEY_KEY = "persistora.apiKey";
+
+/** The API origin. Empty string = same origin (the API server also serves this UI). */
+export function apiBase(): string {
+  if (typeof window !== "undefined") {
+    const stored = window.localStorage.getItem(BASE_KEY);
+    if (stored) return stored.replace(/\/+$/, "");
+  }
+  return (process.env.NEXT_PUBLIC_API_BASE ?? "").replace(/\/+$/, "");
+}
+
+export function setApiBase(value: string) {
+  if (value.trim()) window.localStorage.setItem(BASE_KEY, value.trim());
+  else window.localStorage.removeItem(BASE_KEY);
+}
+
+/** API keys stay in this browser's localStorage and are only sent to the configured API origin. */
+export function apiKey(): string | null {
+  if (typeof window === "undefined") return null;
+  return window.localStorage.getItem(KEY_KEY);
+}
+
+export function setApiKey(value: string) {
+  if (value.trim()) window.localStorage.setItem(KEY_KEY, value.trim());
+  else window.localStorage.removeItem(KEY_KEY);
+}
+
+export class ApiError extends Error {
+  constructor(
+    public status: number,
+    public code: string,
+    message: string,
+    public requestId: string | null = null,
+    public details: unknown = null,
+  ) {
+    super(message);
+  }
+}
+
+function headers(extra?: Record<string, string>): Record<string, string> {
+  const h: Record<string, string> = { ...(extra ?? {}) };
+  const key = apiKey();
+  if (key) h["Authorization"] = `Bearer ${key}`;
+  return h;
+}
+
+async function raw(path: string, init: RequestInit = {}): Promise<Response> {
+  let res: Response;
+  try {
+    res = await fetch(`${apiBase()}${path}`, { ...init, headers: headers(init.headers as Record<string, string>) });
+  } catch {
+    throw new ApiError(0, "network_error", `Cannot reach the API at ${apiBase() || window.location.origin}.`);
+  }
+  if (!res.ok) {
+    let code = "http_error";
+    let message = `${res.status} ${res.statusText}`;
+    let requestId = res.headers.get("x-request-id");
+    let details: unknown = null;
+    try {
+      const body = await res.json();
+      if (body?.error) {
+        code = body.error.code ?? code;
+        message = body.error.message ?? message;
+        requestId = body.error.request_id ?? requestId;
+        details = body.error.details ?? null;
+      }
+    } catch {
+      /* non-JSON error body */
+    }
+    throw new ApiError(res.status, code, message, requestId, details);
+  }
+  return res;
+}
+
+async function json<T>(path: string, init: RequestInit = {}): Promise<T> {
+  const res = await raw(path, init);
+  if (res.status === 204) return undefined as T;
+  return (await res.json()) as T;
+}
+
+function body(data: unknown, extra?: Record<string, string>): RequestInit {
+  return { body: JSON.stringify(data), headers: { "Content-Type": "application/json", ...(extra ?? {}) } };
+}
+
+export interface CreateExtraction {
+  document_id: string;
+  template?: string;
+  schema?: JsonSchema;
+  schema_id?: string;
+  rules?: Record<string, unknown>[];
+  mode?: string;
+  provider?: string;
+  model?: string;
+  ocr?: "auto" | "force" | "off";
+}
+
+export const api = {
+  health: () => json<{ status: string; version: string }>("/health"),
+  settings: () => json<ServerSettings>("/v1/settings"),
+  providers: () => json<{ data: ProviderStatus[] }>("/v1/providers").then((r) => r.data),
+  templates: () => json<{ data: TemplateSummary[] }>("/v1/templates").then((r) => r.data),
+  template: (name: string) => json<TemplateDetail>(`/v1/templates/${encodeURIComponent(name)}`),
+  samples: () => json<{ data: Sample[] }>("/v1/samples").then((r) => r.data),
+  createSample: (name: string) => json<DocumentInfo>(`/v1/samples/${encodeURIComponent(name)}`, { method: "POST" }),
+
+  upload: (file: File) => {
+    const form = new FormData();
+    form.append("file", file, file.name);
+    return json<DocumentInfo>("/v1/documents", { method: "POST", body: form });
+  },
+  document: (id: string) => json<DocumentInfo>(`/v1/documents/${id}`),
+  deleteDocument: (id: string) => json<void>(`/v1/documents/${id}`, { method: "DELETE" }),
+  pageImage: async (id: string, page: number): Promise<string> => {
+    const res = await raw(`/v1/documents/${id}/pages/${page}/image`);
+    return URL.createObjectURL(await res.blob());
+  },
+
+  createExtraction: (req: CreateExtraction, idempotencyKey?: string) =>
+    json<Extraction>("/v1/extractions", {
+      method: "POST",
+      ...body(req, idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined),
+    }),
+  extraction: (id: string) => json<Extraction>(`/v1/extractions/${id}`),
+  extractions: (params: { limit?: number; cursor?: string | null; status?: string; document_id?: string } = {}) => {
+    const q = new URLSearchParams();
+    if (params.limit) q.set("limit", String(params.limit));
+    if (params.cursor) q.set("cursor", params.cursor);
+    if (params.status) q.set("status", params.status);
+    if (params.document_id) q.set("document_id", params.document_id);
+    return json<Page<Extraction>>(`/v1/extractions?${q}`);
+  },
+  cancel: (id: string) => json<Extraction>(`/v1/extractions/${id}/cancel`, { method: "POST" }),
+  deleteExtraction: (id: string) => json<void>(`/v1/extractions/${id}`, { method: "DELETE" }),
+  result: (id: string) => json<ExtractionResult>(`/v1/extractions/${id}/result`),
+  correct: (id: string, data: Record<string, unknown>) =>
+    json<{ corrected_data: Record<string, unknown>; validation: { schema_valid: boolean; rules: unknown[] } }>(
+      `/v1/extractions/${id}/corrections`,
+      { method: "PUT", ...body({ data }) },
+    ),
+  download: async (id: string, format: "json" | "csv", corrected = true) => {
+    const res = await raw(`/v1/extractions/${id}/export?format=${format}&corrected=${corrected}`);
+    const blob = await res.blob();
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${id}.${format}`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  },
+
+  schemas: () => json<Page<SavedSchema>>("/v1/schemas?limit=100").then((r) => r.data),
+  createSchema: (name: string, schema: JsonSchema, rules: Record<string, unknown>[], description = "") =>
+    json<SavedSchema>("/v1/schemas", { method: "POST", ...body({ name, description, schema, rules }) }),
+  deleteSchema: (id: string) => json<void>(`/v1/schemas/${id}`, { method: "DELETE" }),
+};
+
+export const TERMINAL = ["succeeded", "failed", "cancelled"];
+
+/** Idempotency key for one user action (crypto.randomUUID needs a secure context, so fall back). */
+export function newIdempotencyKey(): string {
+  const c = globalThis.crypto;
+  if (c?.randomUUID) return c.randomUUID();
+  const bytes = new Uint8Array(16);
+  c?.getRandomValues?.(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("") + Date.now().toString(36);
+}
+
+export function errorText(err: unknown): string {
+  if (err instanceof ApiError) {
+    return `${err.message}${err.code && err.code !== "http_error" ? ` (${err.code})` : ""}`;
+  }
+  return err instanceof Error ? err.message : String(err);
+}
