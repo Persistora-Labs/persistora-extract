@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import os
 import re
 import time
 import uuid
@@ -42,6 +43,24 @@ bounding box), validation status and a heuristic quality indicator.
 Authentication (when enabled): `Authorization: Bearer <key>` or `X-API-Key: <key>`.
 Errors share one shape: `{"error": {"code", "message", "request_id"}}`.
 """
+
+
+class WebStaticFiles(StaticFiles):
+    """Serves the exported web UI.
+
+    Next.js static export writes route-segment prefetch files as ``__next.<route>/<segment>.txt``
+    while the client requests ``__next.<route>.<segment>.txt``; map one onto the other.
+    """
+
+    def lookup_path(self, path: str):
+        full, stat = super().lookup_path(path)
+        if stat is None:
+            head, name = os.path.split(path)  # Starlette passes OS-specific separators
+            if name.startswith("__next.") and name.endswith(".txt") and name.count(".") >= 3:
+                parts = name[: -len(".txt")].split(".")
+                mapped = os.path.join(f"{parts[0]}.{parts[1]}", *parts[2:-1], parts[-1] + ".txt")
+                return super().lookup_path(os.path.join(head, mapped) if head else mapped)
+        return full, stat
 
 
 def _error(
@@ -190,7 +209,7 @@ def create_app(settings: Settings | None = None, *, start_worker: bool | None = 
 
     web_dir = settings.web_dir
     if web_dir and Path(web_dir).is_dir():
-        app.mount("/", StaticFiles(directory=str(web_dir), html=True), name="web")
+        app.mount("/", WebStaticFiles(directory=str(web_dir), html=True), name="web")
     else:
 
         @app.get("/", include_in_schema=False)
