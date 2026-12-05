@@ -137,6 +137,14 @@ def test_receipt_headerless_items_in_a_zero_decimal_currency():
     ]  # the phone number is not an item; the counted total line ends the items
 
 
+def test_receipt_currency_from_rupiah_prefix():
+    doc = text_doc("WARUNG KOPI\nNasi Goreng 25.000\nTotal Rp 25.000")
+    data, fields, _ = extract_deterministic(doc, get_template("receipt")["schema"])
+    assert data["currency"] == "IDR"
+    assert {f.path: f for f in fields}["currency"].evidence.text == "Total Rp 25.000"
+    assert data["total_amount"] == 25000.0
+
+
 def test_receipt_payment_lines_are_not_items_when_items_cannot_be_read():
     doc = text_doc(
         "SHOP\n20.000 20.000\n1 Ovaltine\nSubtotal: 18.182\nTotal: 20.000\nCash 100.000\nChange 80.000"

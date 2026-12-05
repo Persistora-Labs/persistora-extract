@@ -453,8 +453,11 @@ def _currency_candidates(spec: FieldSpec, index: DocIndex) -> list[Candidate]:
         return []
     symbol_for = {v: k for k, v in {"€": "EUR", "£": "GBP", "₹": "INR"}.items()}
     for ref in index.all:
-        if re.search(rf"\b{code}\b", ref.line.text) or (
-            code in symbol_for and symbol_for[code] in ref.line.text
+        text = ref.line.text
+        if (
+            re.search(rf"\b{code}\b", text)
+            or (code in symbol_for and symbol_for[code] in text)
+            or (code == "IDR" and re.search(r"\b[Rr][Pp]\.?\s?\d", text))  # "Rp 39.600"
         ):
             return [
                 Candidate(
