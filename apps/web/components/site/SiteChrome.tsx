@@ -150,7 +150,7 @@ export function SiteFooter() {
 }
 
 // Routes of the self-hosted app that need a running API server.
-const SERVER_ROUTES = ["/playground", "/templates", "/schemas", "/jobs", "/settings", "/results"];
+const SERVER_ROUTES = ["/playground", "/templates", "/schemas", "/jobs", "/settings", "/results", "/review"];
 
 /** On the public website, pages that need the API explain how to run it instead of calling a backend. */
 export function PublicRouteGuard({ children }: { children: React.ReactNode }) {

@@ -1,0 +1,87 @@
+import fs from "node:fs";
+import path from "node:path";
+
+import { expect, test } from "@playwright/test";
+
+// Fictional invoice: subtotal 650.00 + "8% Sales Tax" 52.00 = 702.00. The deterministic engine
+// does not read a tax line with the rate before the label, so the bookkeeper enters it by hand.
+const DEMO = path.resolve(__dirname, "../../../tests/fixtures/invoice_review_demo.pdf");
+const CSV_HEADER =
+  "vendor_name,invoice_number,invoice_date,subtotal,tax,total_amount,corrected_fields,approved_by,approved_at,document,extraction_id";
+
+test("review: a missed tax is entered from the page, approved, kept after reload and exported", async ({ page, request }) => {
+  // Upload through the normal playground flow, with the file chooser.
+  await page.goto("/playground/");
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByTestId("dropzone").click()]);
+  await chooser.setFiles(DEMO);
+  await expect(page.getByTestId("uploaded-doc")).toContainText("invoice_review_demo.pdf");
+  await page.getByLabel("Template").selectOption("invoice");
+  await page.getByTestId("start-extraction").click();
+  await expect(page.getByTestId("result-viewer")).toBeVisible();
+
+  await page.getByTestId("review-invoice").click();
+  await expect(page).toHaveURL(/\/review\/\?id=ext_/);
+  const extractionId = new URL(page.url()).searchParams.get("id")!;
+
+  // Tax was missed: it comes first, flagged, and the totals rule fails on the extracted values.
+  await expect(page.getByTestId("review-status")).toHaveText("Not reviewed");
+  await expect(page.locator("li[data-testid^='review-field-']").first()).toHaveAttribute("data-testid", "review-field-tax");
+  const tax = page.getByTestId("review-field-tax");
+  await expect(tax.getByTestId("field-review-status")).toHaveText("not found");
+  const issues = page.getByTestId("review-issues");
+  await expect(issues).toContainText("Tax: Not found by the extractor");
+  await expect(issues).toContainText("Rule failed: subtotal + tax equals total_amount");
+  await expect(page.getByTestId("download-approved")).toBeDisabled();
+  await expect(page.getByTestId("approve")).toBeDisabled();
+
+  // Selecting tax: there is no evidence box, but the page stays visible to find the value on.
+  await tax.click();
+  await expect(tax.getByTestId("no-evidence")).toBeVisible();
+  await expect(page.getByTestId("page-image")).toBeVisible();
+  // A field with evidence shows its source text and highlights its box on the page.
+  const total = page.getByTestId("review-field-total_amount");
+  await total.click();
+  await expect(total.getByTestId("field-source")).toContainText("702.00");
+  await expect(page.locator('[data-testid="evidence-box"][data-field="total_amount"]')).toHaveAttribute("data-active", "true");
+
+  // Enter the tax from the page and save; validation runs again on the reviewed values.
+  await page.getByTestId("reviewer").fill("Dana (bookkeeper)");
+  await page.getByLabel("Tax", { exact: true }).fill("52.00");
+  await page.getByTestId("save-review").click();
+  await expect(page.getByTestId("review-message")).toContainText("Saved 1 correction");
+  await expect(issues).toContainText("None. The reviewed values pass");
+  await expect(tax.getByTestId("field-review-status")).toHaveText("passes checks");
+  await expect(page.getByTestId("review-history")).toContainText("Dana (bookkeeper)changed Tax: empty → 52.00");
+
+  // Approve, reload: the review is stored on the server, not in the page.
+  await page.getByTestId("approve").click();
+  await expect(page.getByTestId("review-status")).toHaveText("Approved");
+  await page.reload();
+  await expect(page.getByTestId("review-status")).toHaveText("Approved");
+  await expect(page.getByLabel("Tax", { exact: true })).toHaveValue("52.00");
+  await expect(page.getByTestId("approval-note")).toContainText("Dana (bookkeeper)");
+
+  // The approved CSV holds the corrected amount.
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByTestId("download-approved").click()]);
+  expect(download.suggestedFilename()).toBe(`${extractionId}-approved.csv`);
+  const lines = fs.readFileSync(await download.path(), "utf8").trim().split("\n");
+  expect(lines[0]).toBe(CSV_HEADER);
+  expect(lines[1]).toContain("Larkspur Paper & Print Co.,LPP-2041,2026-11-03,650.00,52.00,702.00,tax,Dana (bookkeeper),");
+
+  // A second reviewer sees what the extractor returned and what changed; the original is intact.
+  await expect(page.getByTestId("review-field-tax").getByTestId("original-value")).toHaveText("nothing");
+  await expect(page.getByTestId("review-history").getByTestId("history-entry")).toHaveCount(2);
+  const original = await (await request.get(`/v1/extractions/${extractionId}/export?format=json&corrected=false`)).json();
+  expect(original.data.tax).toBeNull();
+  expect(original.data.total_amount).toBe(702);
+
+  // Changing an approved value requires approval again before the next approved export.
+  await page.getByLabel("Vendor", { exact: true }).fill("Larkspur Paper and Print Co.");
+  await page.getByTestId("save-review").click();
+  await expect(page.getByTestId("review-status")).toHaveText("Changed after approval");
+  await expect(page.getByTestId("download-approved")).toBeDisabled();
+  expect((await request.get(`/v1/extractions/${extractionId}/review/export`)).status()).toBe(409);
+  await page.getByTestId("approve").click();
+  await expect(page.getByTestId("review-status")).toHaveText("Approved");
+  await expect(page.getByTestId("download-approved")).toBeEnabled();
+});

@@ -171,14 +171,17 @@ def evaluate(result: dict, rules: list[dict], data: dict, fields: list[str]) -> 
         )
 
     # Blocking problems first, then values that are missing, then values a rule disputes, then
-    # extracted values with low heuristic quality (likely wrong but not flagged by any rule).
+    # values a reviewer changed (what a second reviewer checks), then extracted values with low
+    # heuristic quality (likely wrong but not flagged by any rule).
     rank = {"missing_required": 0, "invalid": 0, "missing": 1, "rule_failed": 2}
 
     def sort_key(item: dict) -> tuple[int, int]:
         if item["status"] in rank:
             return (rank[item["status"]], item["_order"])
-        low = not item["corrected"] and (item["quality"] or {}).get("level") == "low"
-        return (3 if low else 4, item["_order"])
+        if item["corrected"]:
+            return (3, item["_order"])
+        low = (item["quality"] or {}).get("level") == "low"
+        return (4 if low else 5, item["_order"])
 
     view.sort(key=sort_key)
     for item in view:
@@ -186,18 +189,18 @@ def evaluate(result: dict, rules: list[dict], data: dict, fields: list[str]) -> 
 
     issues: list[dict[str, Any]] = []
     for item in view:
-        label = item["path"]
+        name = item["path"]
         if item["status"] == "missing_required":
-            issues.append({"severity": "blocking", "field": label, "message": f"'{label}' is required"})
+            issues.append({"severity": "blocking", "field": name, "message": "Required, but empty."})
         elif item["status"] == "invalid":
             for m in item["messages"]:
-                issues.append({"severity": "blocking", "field": label, "message": m})
+                issues.append({"severity": "blocking", "field": name, "message": m})
         elif item["status"] == "missing":
             issues.append(
                 {
                     "severity": "warning",
-                    "field": label,
-                    "message": f"'{label}' was not found. Enter it from the document, or 0 if the invoice has none.",
+                    "field": name,
+                    "message": "Not found by the extractor. Enter it from the document, or 0 if the invoice has none.",
                 }
             )
     for e in errors:

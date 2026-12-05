@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useMemo, useState } from "react";
 
 import { api, errorText } from "@/lib/api";
@@ -139,6 +140,11 @@ export function ResultViewer({
           </div>
           <p className="mt-3 text-xs text-slate-500">{result.quality_note}</p>
           <div className="mt-3 flex flex-wrap gap-2">
+            {result.extraction.template === "invoice" && !editing && (
+              <Link className="btn-primary" href={`/review/?id=${result.id}`} data-testid="review-invoice">
+                Review invoice
+              </Link>
+            )}
             {!editing ? (
               <button className="btn-secondary" onClick={() => (setDraft(current), setEditing(true), setMessage(null))}>
                 Correct values

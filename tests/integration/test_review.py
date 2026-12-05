@@ -176,9 +176,8 @@ def test_blocking_issues_prevent_approval(client):
     rev = client.post(
         f"/v1/extractions/{ext}/review/corrections", json={"changes": {"total_amount": None}}
     ).json()
-    assert {"severity": "blocking", "field": "total_amount", "message": "'total_amount' is required"} in rev[
-        "issues"
-    ]
+    blocking = {"severity": "blocking", "field": "total_amount", "message": "Required, but empty."}
+    assert blocking in rev["issues"]
     assert rev["fields"][0]["path"] == "total_amount" and rev["fields"][0]["status"] == "missing_required"
     r = client.post(
         f"/v1/extractions/{ext}/review/approve", json={"reviewer": "Dana", "acknowledge_issues": True}

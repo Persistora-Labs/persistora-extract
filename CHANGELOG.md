@@ -9,6 +9,14 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Invoice review and approval** in the web UI and API. A **Review invoice** button on an
+  invoice result opens a review screen: vendor, invoice number, invoice date, subtotal, tax and
+  total with missing and failing fields first, the page with each value's evidence box, and
+  validation re-run on the reviewed values. Corrections are stored apart from the extractor's
+  result, with the field, previous value, new value, reviewer name and time. An invoice is
+  approved by name; changing an approved value requires approval again. **Download approved
+  CSV** exports one row per approved invoice. The existing exports are unchanged. Endpoints:
+  `/v1/extractions/{id}/review` (see `docs/API.md`). Demo: `docs/pilot/REVIEW_DEMO.md`.
 - **Real-document benchmark** on 100 photographed receipts from the public CORD v2 test split
   (CC BY 4.0): `uv run --group bench python -m benchmarks.cord`. It scores totals, tax and line
   items, checks where the evidence points, and compares two runs receipt by receipt. Report:

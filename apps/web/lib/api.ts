@@ -7,6 +7,7 @@ import type {
   JsonSchema,
   Page,
   ProviderStatus,
+  ReviewState,
   Sample,
   SavedSchema,
   ServerSettings,
@@ -154,24 +155,38 @@ export const api = {
       `/v1/extractions/${id}/corrections`,
       { method: "PUT", ...body({ data }) },
     ),
-  download: async (id: string, format: "json" | "csv", corrected = true) => {
-    const res = await raw(`/v1/extractions/${id}/export?format=${format}&corrected=${corrected}`);
-    const blob = await res.blob();
-    const url = URL.createObjectURL(blob);
-    const a = document.createElement("a");
-    a.href = url;
-    a.download = `${id}.${format}`;
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-  },
+  download: (id: string, format: "json" | "csv", corrected = true) =>
+    saveFile(`/v1/extractions/${id}/export?format=${format}&corrected=${corrected}`, `${id}${corrected ? "" : "-original"}.${format}`),
+
+  review: (id: string) => json<ReviewState>(`/v1/extractions/${id}/review`),
+  reviewCorrect: (id: string, changes: Record<string, unknown>, reviewer: string) =>
+    json<ReviewState>(`/v1/extractions/${id}/review/corrections`, { method: "POST", ...body({ changes, reviewer: reviewer || null }) }),
+  reviewApprove: (id: string, reviewer: string, acknowledgeIssues: boolean) =>
+    json<ReviewState>(`/v1/extractions/${id}/review/approve`, {
+      method: "POST",
+      ...body({ reviewer, acknowledge_issues: acknowledgeIssues }),
+    }),
+  downloadApproved: (id: string) => saveFile(`/v1/extractions/${id}/review/export?format=csv`, `${id}-approved.csv`),
 
   schemas: () => json<Page<SavedSchema>>("/v1/schemas?limit=100").then((r) => r.data),
   createSchema: (name: string, schema: JsonSchema, rules: Record<string, unknown>[], description = "") =>
     json<SavedSchema>("/v1/schemas", { method: "POST", ...body({ name, description, schema, rules }) }),
   deleteSchema: (id: string) => json<void>(`/v1/schemas/${id}`, { method: "DELETE" }),
 };
+
+/** Fetch a file from the API (with the API key) and hand it to the browser as a download. */
+async function saveFile(path: string, filename: string): Promise<void> {
+  const res = await raw(path);
+  const blob = await res.blob();
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
 
 export const TERMINAL = ["succeeded", "failed", "cancelled"];
 

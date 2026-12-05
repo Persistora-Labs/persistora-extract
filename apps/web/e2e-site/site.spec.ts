@@ -234,10 +234,12 @@ test("pages, images and internal links resolve under the base path", async ({ pa
 
 test("server-only pages explain how to run the app instead of calling an API", async ({ page }) => {
   const problems = watch(page);
-  await page.goto(`${BASE}/playground/`);
-  await expect(page.getByRole("heading", { name: "This page is part of the self-hosted app" })).toBeVisible();
-  await page.goto(`${BASE}/settings/`);
-  await expect(page.getByRole("heading", { name: "This page is part of the self-hosted app" })).toBeVisible();
+  for (const path of ["/playground/", "/settings/", "/review/?id=ext_example"]) {
+    await page.goto(`${BASE}${path}`);
+    await expect(page.getByRole("heading", { name: "This page is part of the self-hosted app" })).toBeVisible();
+    // Let link prefetches finish: leaving mid-request would abort them and count as a failure.
+    await page.waitForLoadState("networkidle");
+  }
   expect(problems).toEqual([]);
 });
 
