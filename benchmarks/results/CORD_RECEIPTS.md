@@ -36,6 +36,7 @@ For the baseline, run the same command with the engine source of commit `902642c
 | Baseline code | `ae9f5d3`: the benchmark harness on the unmodified engine (engine source identical to `902642c` on `main`) |
 | Candidate code | `cde9569` (receipt reader, rupiah amounts) plus `6ad01a0` (currency evidence for rupiah, which no scored field uses); results recorded at `1dedb15` |
 | Machine | Intel Core, family 6 model 142 (8 logical CPUs), 15.8 GB RAM, Windows 11, Python 3.12.10, CPU only. RapidOCR 3.10.0, onnxruntime 1.32.0, Pillow 13.0.0. |
+| Where the commits are | The work was squash-merged into `main` as `e3dc487` ([#7](https://github.com/Persistora-Labs/persistora-extract/pull/7)), so `ae9f5d3`, `cde9569`, `6ad01a0` and `1dedb15` are not on `main`. They remain reachable from the pull request: `git fetch origin pull/7/head`. `main` at `e3dc487` holds the candidate engine. |
 
 **Matching.** Amounts match within ±0.01 after parsing; annotated amounts are read with
 Indonesian grouping ("60.000" = 60,000). Text matches after case, whitespace and

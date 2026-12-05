@@ -169,8 +169,14 @@ were not benchmarked for this release.
 **Real receipts.** On 100 photographed Indonesian receipts (the public CORD v2 test split,
 CC BY 4.0), the default local pipeline scores F1 68.6% on the total, 80.3% on the subtotal,
 32.0% on tax and 63.8% on line-item amounts, 56.0% over all scored fields. These figures
-apply to this receipt type only. No real invoices have been measured yet. Method, failures
-and how to reproduce: [benchmarks/results/CORD_RECEIPTS.md](benchmarks/results/CORD_RECEIPTS.md).
+apply to this receipt type only. Method, failures and how to reproduce:
+[benchmarks/results/CORD_RECEIPTS.md](benchmarks/results/CORD_RECEIPTS.md).
+
+**Generated invoices from another team.** No real invoices have been measured yet. On 1,250
+invoices from FATURA's test split (generated from 50 layouts by another research team; CC BY
+4.0), field F1 is 90.5%. Invoice number, dates, subtotal and total score 99–100%, and none of
+1,050 totals was wrong. Vendor name scores 57.8% and tax 0.0%: the tax rate printed inside
+the label is not handled yet. Details: [benchmarks/results/INVOICES.md](benchmarks/results/INVOICES.md).
 
 ## Security and privacy
 
@@ -189,8 +195,10 @@ See [SECURITY.md](SECURITY.md) and the [threat model](docs/security/THREAT_MODEL
 ## Limitations
 
 - Real-document accuracy has been measured only on photographed Indonesian receipts (CORD v2,
-  overall F1 56%). All other figures, invoices included, come from synthetic documents. Expect
-  lower accuracy on layouts you have not tuned aliases for.
+  overall F1 56%). All other figures, invoices included, come from synthetic documents (ours,
+  and FATURA's generated invoices). Expect lower accuracy on layouts you have not tuned
+  aliases for. On invoices, supplier names and tax lines with a printed rate are known weak
+  spots.
 - Quality scores are heuristics, not calibrated probabilities.
 - No handwriting recognition; OCR is tuned for printed Latin-script text.
 - Multi-column scientific papers, charts, formulas and complex merged-cell tables are out of
