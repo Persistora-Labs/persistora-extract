@@ -11,13 +11,13 @@ test-fast:          ## Skip OCR and slow tests
 	uv run pytest -q -m "not ocr and not slow"
 
 lint:
-	uv run ruff check src tests benchmarks scripts sdk
-	uv run ruff format --check src tests benchmarks scripts sdk
+	uv run ruff check src tests benchmarks scripts sdk examples
+	uv run ruff format --check src tests benchmarks scripts sdk examples
 	cd apps/web && npm run typecheck
 
 format:
-	uv run ruff check --fix src tests benchmarks scripts sdk
-	uv run ruff format src tests benchmarks scripts sdk
+	uv run ruff check --fix src tests benchmarks scripts sdk examples
+	uv run ruff format src tests benchmarks scripts sdk examples
 
 web:                ## Build the web UI into apps/web/out
 	cd apps/web && npm run build

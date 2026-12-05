@@ -1,0 +1,19 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Invoice (minimal)",
+  "type": "object",
+  "required": ["invoice_number", "total"],
+  "properties": {
+    "invoice_number": {
+      "type": "string",
+      "description": "Invoice identifier as printed",
+      "x-persistora": { "value": "token", "aliases": ["invoice number", "invoice no", "invoice #", "reference"] }
+    },
+    "invoice_date": { "type": "string", "format": "date", "x-persistora": { "aliases": ["invoice date", "date issued", "issued"] } },
+    "customer": { "type": "string", "description": "Billed party", "x-persistora": { "aliases": ["bill to", "billed to", "customer", "sold to"] } },
+    "total": {
+      "type": "number",
+      "x-persistora": { "aliases": ["total due", "amount due", "total", "balance due", "please remit"] }
+    }
+  }
+}

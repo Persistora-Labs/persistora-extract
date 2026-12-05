@@ -22,8 +22,8 @@ jobs:
         with:
           version: "0.13.13"
       - run: uv sync --frozen
-      - run: uv run ruff check src tests benchmarks scripts sdk
-      - run: uv run ruff format --check src tests benchmarks scripts sdk
+      - run: uv run ruff check src tests benchmarks scripts sdk examples
+      - run: uv run ruff format --check src tests benchmarks scripts sdk examples
 
   test:
     name: test (${{ matrix.os }}, py${{ matrix.python }})
@@ -122,6 +122,10 @@ jobs:
             persistora-extract:ci
       - name: Smoke test
         run: python3 scripts/smoke_test.py http://127.0.0.1:8000
+      - name: curl example against the container
+        run: bash examples/curl.sh tests/fixtures/invoice.pdf invoice
+        env:
+          PERSISTORA_URL: http://127.0.0.1:8000
       - name: Container runs as non-root
         run: test "$(docker exec persistora id -u)" != "0"
       - if: always()
