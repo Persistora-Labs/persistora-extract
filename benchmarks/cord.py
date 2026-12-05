@@ -631,6 +631,62 @@ def markdown(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def compare_runs(base_dir: Path, cand_dir: Path) -> str:
+    """Markdown comparison of two runs on the same split, with per-receipt gains and regressions."""
+    base = json.loads((base_dir / "summary.json").read_text(encoding="utf-8"))
+    cand = json.loads((cand_dir / "summary.json").read_text(encoding="utf-8"))
+    if base["config"]["split"] != cand["config"]["split"]:
+        raise SystemExit("runs are on different splits")
+    bdocs = {d["image_id"]: d for d in json.loads((base_dir / "documents.json").read_text(encoding="utf-8"))}
+    cdocs = {d["image_id"]: d for d in json.loads((cand_dir / "documents.json").read_text(encoding="utf-8"))}
+    lines = [
+        f"## {cand['config']['split']} split: {base['config']['label']} "
+        f"({str(base['code']['commit'])[:7]}) vs {cand['config']['label']} ({str(cand['code']['commit'])[:7]})",
+        "",
+        "| Field | Annotated | Correct (base → cand) | Returned, none annotated | F1 base | F1 cand | "
+        "Receipts gained | Receipts regressed |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+
+    def correct(m: dict) -> int:
+        c = m["counts"]
+        return c["pred_present"] - c["wrong"] - c["spurious"]
+
+    for f in [*SCORED_FIELDS, "all scored fields"]:
+        bm = base["results"]["overall"] if f == "all scored fields" else base["results"]["per_field"][f]
+        cm = cand["results"]["overall"] if f == "all scored fields" else cand["results"]["per_field"][f]
+        gained = regressed = 0
+        for i in bdocs.keys() & cdocs.keys():
+            if bdocs[i]["status"] != "ok" or cdocs[i]["status"] != "ok":
+                continue
+            fs = SCORED_FIELDS if f == "all scored fields" else [f]
+            btp = sum(bdocs[i]["fields"][x]["tp"] for x in fs)
+            ctp = sum(cdocs[i]["fields"][x]["tp"] for x in fs)
+            bsp = sum(bdocs[i]["fields"][x]["spurious"] + bdocs[i]["fields"][x]["wrong"] for x in fs)
+            csp = sum(cdocs[i]["fields"][x]["spurious"] + cdocs[i]["fields"][x]["wrong"] for x in fs)
+            gained += ctp > btp
+            regressed += ctp < btp or (ctp == btp and csp > bsp)
+        lines.append(
+            f"| {f} | {cm['counts']['truth_present']} | {correct(bm)} → {correct(cm)} | "
+            f"{bm['counts']['spurious']} → {cm['counts']['spurious']} | {_pct(bm['f1'])} | {_pct(cm['f1'])} | "
+            f"{gained} | {regressed} |"
+        )
+    bl, cl = base["results"]["line_items"], cand["results"]["line_items"]
+    bt, ct = base["results"]["latency_s"], cand["results"]["latency_s"]
+    lines += [
+        "",
+        f"Line items fully correct: {bl['rows_exact']} → {cl['rows_exact']} of {cl['truth_rows']} annotated rows "
+        f"(returned {bl['pred_rows']} → {cl['pred_rows']}). Processing failures: "
+        f"{len(base['results']['failures'])} → {len(cand['results']['failures'])}. Latency p50 {bt['p50']} → "
+        f"{ct['p50']} s, p95 {bt['p95']} → {ct['p95']} s.",
+        "",
+        "A receipt *gained* when more of its annotated values are correct; it *regressed* when fewer are, or",
+        "when as many are correct but more values are wrong or returned without an annotation.",
+        "",
+    ]
+    return "\n".join(lines)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--split", choices=sorted(FILES), default="test")
@@ -641,8 +697,19 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("--out", type=Path, default=ROOT / "results" / "cord-v2")
     ap.add_argument("--download-only", action="store_true")
+    ap.add_argument(
+        "--compare",
+        nargs=2,
+        metavar=("BASE", "CANDIDATE"),
+        help="print a comparison of two finished runs, e.g. test-baseline test-candidate",
+    )
     ap.add_argument("--verbose", "-v", action="store_true")
     args = ap.parse_args(argv)
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8")  # reports use non-ASCII arrows and dots
+    if args.compare:
+        print(compare_runs(args.out / args.compare[0], args.out / args.compare[1]))
+        return 0
     directory = data_dir(args.data_dir)
     download(args.split, directory, verbose=args.verbose)
     if args.download_only:
