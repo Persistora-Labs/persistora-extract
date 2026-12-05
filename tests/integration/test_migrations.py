@@ -24,6 +24,7 @@ def test_upgrade_creates_schema_matching_models(tmp_path):
             "schemas",
             "extractions",
             "idempotency_records",
+            "review_events",
             "alembic_version",
         } <= tables
         for name, table in Base.metadata.tables.items():

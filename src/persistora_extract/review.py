@@ -1,0 +1,278 @@
+"""Human review of an extraction: corrections with history, re-validation and approval.
+
+The extractor's result is never changed. The reviewed values live next to it (the
+extraction's ``corrected_data``), and every change and approval is appended to the
+``review_events`` table. This module holds the pure logic; the API routes do the storage.
+"""
+
+from __future__ import annotations
+
+import copy
+import csv
+import io
+import math
+import re
+from datetime import date
+from typing import Any
+
+from .export import _csv_safe
+from .validation import run_rules, validate_instance
+
+# Fields a reviewer checks and approves, per template, in the order a bookkeeper reads them.
+# Only these are editable on the review screen and exported as approved values.
+REVIEW_FIELDS: dict[str, list[str]] = {
+    "invoice": ["vendor_name", "invoice_number", "invoice_date", "subtotal", "tax", "total_amount"],
+}
+
+# Columns of the approved CSV: one row per approved invoice.
+APPROVED_CSV_META = ["corrected_fields", "approved_by", "approved_at", "document", "extraction_id"]
+
+MAX_TEXT = 500
+MAX_REVIEWER = 100
+_PLAIN_NUMBER = re.compile(r"^-?\d+(?:\.\d+)?$")
+
+
+class ReviewValueError(ValueError):
+    """A submitted value does not fit the field's type."""
+
+    def __init__(self, field: str, message: str):
+        super().__init__(message)
+        self.field = field
+
+
+def review_fields(template: str | None) -> list[str] | None:
+    return REVIEW_FIELDS.get(template or "")
+
+
+def _field_schema(schema: dict, field: str) -> dict:
+    return (schema.get("properties") or {}).get(field) or {}
+
+
+def _type_of(sub: dict) -> str:
+    t = sub.get("type", "string")
+    if isinstance(t, list):
+        t = next((x for x in t if x != "null"), "string")
+    return t
+
+
+def field_kind(schema: dict, field: str) -> str:
+    """'number', 'date' or 'text': how the review screen edits and the CSV prints the field."""
+    sub = _field_schema(schema, field)
+    if _type_of(sub) in ("number", "integer"):
+        return "number"
+    if sub.get("format") == "date":
+        return "date"
+    return "text"
+
+
+def normalize_value(schema: dict, field: str, value: Any) -> Any:
+    """Check and normalise one submitted value. Empty means "not on the invoice" (None)."""
+    kind = field_kind(schema, field)
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    if kind == "number":
+        if isinstance(value, bool):
+            raise ReviewValueError(field, f"'{field}' must be a number")
+        if isinstance(value, str):
+            text = value.strip()
+            if not _PLAIN_NUMBER.match(text):
+                raise ReviewValueError(field, f"'{field}' must be a number such as 52.00 (no separators)")
+            value = float(text)
+        if not isinstance(value, int | float) or not math.isfinite(value):
+            raise ReviewValueError(field, f"'{field}' must be a number")
+        return round(float(value), 4)
+    if not isinstance(value, str):
+        raise ReviewValueError(field, f"'{field}' must be text")
+    text = value.strip()
+    if kind == "date":
+        try:
+            parsed = date.fromisoformat(text) if len(text) == 10 else None
+        except ValueError:
+            parsed = None
+        if parsed is None:
+            raise ReviewValueError(field, f"'{field}' must be a date as YYYY-MM-DD")
+        return parsed.isoformat()
+    if len(text) > MAX_TEXT:
+        raise ReviewValueError(field, f"'{field}' is longer than {MAX_TEXT} characters")
+    return text
+
+
+def same_value(a: Any, b: Any) -> bool:
+    if isinstance(a, int | float) and isinstance(b, int | float) and not isinstance(a, bool):
+        return abs(float(a) - float(b)) < 1e-9
+    return a == b
+
+
+def current_data(result: dict, corrected: dict | None) -> dict:
+    """The values under review: the corrections if any were saved, else the extractor's."""
+    return copy.deepcopy(corrected if corrected is not None else result.get("data") or {})
+
+
+def changed_top_level(before: dict, after: dict) -> list[tuple[str, Any, Any]]:
+    """(field, previous, new) for every top-level key whose value differs."""
+    keys = list(dict.fromkeys([*before.keys(), *after.keys()]))
+    return [(k, before.get(k), after.get(k)) for k in keys if not same_value(before.get(k), after.get(k))]
+
+
+def _covers(rule_field: str, path: str) -> bool:
+    return rule_field == path or path.startswith(rule_field + "[") or path.startswith(rule_field + ".")
+
+
+def evaluate(result: dict, rules: list[dict], data: dict, fields: list[str]) -> dict[str, Any]:
+    """Re-run schema validation and the template's rules on the reviewed values.
+
+    Returns the per-field view (issues first), the rule results and the unresolved issues.
+    ``blocking`` issues prevent approval; ``warning`` issues must be acknowledged.
+    """
+    schema = result.get("schema") or {}
+    required = set(schema.get("required") or [])
+    errors = validate_instance(schema, data)
+    rule_results = run_rules(rules, data)
+    original = result.get("data") or {}
+    extracted = {f["path"]: f for f in result.get("fields", [])}
+    failed_rules = [r for r in rule_results if r["status"] == "failed"]
+
+    view = []
+    for order, name in enumerate(fields):
+        value = data.get(name)
+        f = extracted.get(name) or {}
+        messages = [e["message"] for e in errors if e["path"] == name]
+        rule_msgs = [
+            f"{r.get('description') or r['id']}: {r.get('message')}"
+            for r in failed_rules
+            if any(_covers(rf, name) for rf in r.get("fields", []))
+        ]
+        if value is None:
+            status = "missing_required" if name in required else "missing"
+        elif messages:
+            status = "invalid"
+        elif rule_msgs:
+            status = "rule_failed"
+        else:
+            status = "valid"
+        corrected = not same_value(value, original.get(name))
+        quality = f.get("quality") or None
+        view.append(
+            {
+                "path": name,
+                "kind": field_kind(schema, name),
+                "required": name in required,
+                "value": value,
+                "original_value": original.get(name),
+                "corrected": corrected,
+                "extraction_status": f.get("status", "missing"),
+                "evidence": f.get("evidence"),
+                "method": f.get("method"),
+                "quality": quality,
+                "status": status,
+                "messages": messages + rule_msgs,
+                "_order": order,
+            }
+        )
+
+    # Blocking problems first, then values that are missing, then values a rule disputes, then
+    # extracted values with low heuristic quality (likely wrong but not flagged by any rule).
+    rank = {"missing_required": 0, "invalid": 0, "missing": 1, "rule_failed": 2}
+
+    def sort_key(item: dict) -> tuple[int, int]:
+        if item["status"] in rank:
+            return (rank[item["status"]], item["_order"])
+        low = not item["corrected"] and (item["quality"] or {}).get("level") == "low"
+        return (3 if low else 4, item["_order"])
+
+    view.sort(key=sort_key)
+    for item in view:
+        item.pop("_order")
+
+    issues: list[dict[str, Any]] = []
+    for item in view:
+        label = item["path"]
+        if item["status"] == "missing_required":
+            issues.append({"severity": "blocking", "field": label, "message": f"'{label}' is required"})
+        elif item["status"] == "invalid":
+            for m in item["messages"]:
+                issues.append({"severity": "blocking", "field": label, "message": m})
+        elif item["status"] == "missing":
+            issues.append(
+                {
+                    "severity": "warning",
+                    "field": label,
+                    "message": f"'{label}' was not found. Enter it from the document, or 0 if the invoice has none.",
+                }
+            )
+    for e in errors:
+        if e["path"] not in fields:
+            issues.append({"severity": "warning", "field": e["path"], "message": e["message"]})
+    for r in failed_rules:
+        issues.append(
+            {
+                "severity": "warning",
+                "field": None,
+                "rule": r["id"],
+                "message": f"Rule failed: {r.get('description') or r['id']}. {r.get('message') or ''}".strip(),
+            }
+        )
+    return {
+        "fields": view,
+        "rules": rule_results,
+        "schema_valid": not errors,
+        "issues": issues,
+    }
+
+
+def snapshot(data: dict, fields: list[str]) -> dict[str, Any]:
+    return {name: data.get(name) for name in fields}
+
+
+def review_status(events: list[Any], fields: list[str]) -> tuple[str, Any | None]:
+    """Status from the event log, oldest first: (status, the latest approval event or None).
+
+    An approval stays valid only until a reviewed field is corrected after it.
+    """
+    approval = None
+    corrected_since = False
+    any_correction = False
+    for ev in events:
+        if ev.kind == "approval":
+            approval, corrected_since = ev, False
+        elif ev.kind == "correction" and ev.field in fields:
+            any_correction = True
+            if approval is not None:
+                corrected_since = True
+    if approval is not None:
+        return ("changed_after_approval" if corrected_since else "approved"), approval
+    return ("in_review" if any_correction else "not_reviewed"), None
+
+
+def _csv_value(kind: str, value: Any) -> str:
+    if kind == "number" and isinstance(value, int | float) and not isinstance(value, bool):
+        return f"{value:.2f}"
+    return _csv_safe(value)
+
+
+def approved_csv(
+    schema: dict,
+    fields: list[str],
+    values: dict[str, Any],
+    original: dict[str, Any],
+    approved_by: str | None,
+    approved_at: str,
+    document: str,
+    extraction_id: str,
+) -> bytes:
+    """One header row and one row per approved invoice, ready for a spreadsheet or an import."""
+    buf = io.StringIO()
+    writer = csv.writer(buf, lineterminator="\n")
+    writer.writerow([*fields, *APPROVED_CSV_META])
+    corrected = [f for f in fields if not same_value(values.get(f), original.get(f))]
+    writer.writerow(
+        [
+            *[_csv_value(field_kind(schema, f), values.get(f)) for f in fields],
+            _csv_safe(" ".join(corrected)),
+            _csv_safe(approved_by),
+            approved_at,
+            _csv_safe(document),
+            extraction_id,
+        ]
+    )
+    return buf.getvalue().encode("utf-8")

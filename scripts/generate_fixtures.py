@@ -96,6 +96,91 @@ def injection_pdf() -> bytes:
     return buf.getvalue()
 
 
+REVIEW_DEMO_ITEMS = [
+    ("Printer toner cartridge, black", 2, 89.00),
+    ("Copy paper, case of 10 reams", 5, 38.00),
+    ("Menu printing and laminating", 1, 282.00),
+]
+
+
+def review_demo_invoice(tax_label: str = "8% Sales Tax") -> bytes:
+    """Fictional invoice for the review demo: 650.00 + 8% sales tax 52.00 = 702.00.
+
+    The tax line prints its rate before the label ("8% Sales Tax"), a wording the
+    deterministic engine does not read yet, so a reviewer has to enter the tax by hand.
+    """
+    from reportlab.lib.pagesizes import LETTER
+    from reportlab.pdfgen import canvas
+
+    buf = io.BytesIO()
+    c = canvas.Canvas(buf, pagesize=LETTER, invariant=1)
+    c.setTitle("Fictional sample invoice LPP-2041")
+    c.setFont("Helvetica-Bold", 18)
+    c.drawString(72, 720, "Larkspur Paper & Print Co.")
+    c.setFont("Helvetica", 10)
+    c.drawString(72, 704, "418 Alder Row, Suite 2, Brookfield, OR 97000")
+    c.drawString(72, 690, "billing@larkspur-print.example")
+    c.setFont("Helvetica-Bold", 22)
+    c.drawRightString(540, 716, "INVOICE")
+    c.setFont("Helvetica", 10)
+    for i, (label, value) in enumerate(
+        [
+            ("Invoice Number:", "LPP-2041"),
+            ("Invoice Date:", "2026-11-03"),
+            ("Due Date:", "2026-12-03"),
+            ("PO Number:", "JSB-118"),
+        ]
+    ):
+        c.drawString(380, 690 - 15 * i, label)
+        c.drawRightString(540, 690 - 15 * i, value)
+    c.setFont("Helvetica-Bold", 10)
+    c.drawString(72, 630, "Bill To:")
+    c.setFont("Helvetica", 10)
+    c.drawString(72, 615, "Juniper Street Bakery")
+    c.drawString(72, 601, "77 Juniper Street, Brookfield, OR 97000")
+
+    y = 550
+    c.setFont("Helvetica-Bold", 10)
+    c.drawString(72, y, "Description")
+    c.drawRightString(380, y, "Qty")
+    c.drawRightString(460, y, "Unit Price")
+    c.drawRightString(540, y, "Amount")
+    c.line(72, y - 6, 540, y - 6)
+    c.setFont("Helvetica", 10)
+    subtotal = 0.0
+    for desc, qty, price in REVIEW_DEMO_ITEMS:
+        y -= 22
+        amount = qty * price
+        subtotal += amount
+        c.drawString(72, y, desc)
+        c.drawRightString(380, y, str(qty))
+        c.drawRightString(460, y, f"{price:.2f}")
+        c.drawRightString(540, y, f"{amount:.2f}")
+    c.line(72, y - 10, 540, y - 10)
+    tax = round(subtotal * 0.08, 2)
+    y -= 32
+    for label, value, bold in [
+        ("Subtotal", subtotal, False),
+        (tax_label, tax, False),
+        ("Total Due (USD)", subtotal + tax, True),
+    ]:
+        c.setFont("Helvetica-Bold" if bold else "Helvetica", 10)
+        c.drawString(380, y, label)
+        c.drawRightString(540, y, f"{value:.2f}")
+        y -= 18
+    c.setFont("Helvetica", 10)
+    c.drawString(72, y - 30, "Payment Terms: Net 30")
+    c.setFont("Helvetica-Oblique", 8)
+    c.drawString(
+        72,
+        72,
+        "Fictional sample for demonstrations. Larkspur Paper & Print Co. and Juniper Street Bakery are not real businesses.",
+    )
+    c.showPage()
+    c.save()
+    return buf.getvalue()
+
+
 def docx_invoice() -> bytes:
     import docx
 
@@ -224,6 +309,7 @@ def main() -> None:
     write("invoice.txt", TXT_INVOICE)
     write("items.csv", CSV_ITEMS)
     write("invoice.html", HTML_INVOICE)
+    write("invoice_review_demo.pdf", review_demo_invoice())
     print(f"fixtures written to {OUT}")
 
 

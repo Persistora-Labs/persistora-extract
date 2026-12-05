@@ -127,6 +127,28 @@ class Extraction(Base):
     duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
 
 
+class ReviewEvent(Base):
+    """Append-only review history of one extraction: field corrections and approvals.
+
+    ``kind`` is "correction" (``field``, ``previous_value``, ``new_value``) or "approval"
+    (``new_value`` holds the approved values and any issues the reviewer acknowledged).
+    ``reviewer`` is the name the reviewer typed in; it is not an authenticated identity.
+    """
+
+    __tablename__ = "review_events"
+    __table_args__ = (Index("ix_review_events_extraction", "extraction_id", "id"),)
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    extraction_id: Mapped[str] = mapped_column(String(40), ForeignKey("extractions.id", ondelete="CASCADE"))
+    kind: Mapped[str] = mapped_column(String(16))
+    field: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    previous_value: Mapped[Any | None] = mapped_column(JSON, nullable=True)
+    new_value: Mapped[Any | None] = mapped_column(JSON, nullable=True)
+    reviewer: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    source: Mapped[str] = mapped_column(String(32))
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+
+
 class IdempotencyRecord(Base):
     __tablename__ = "idempotency_records"
     __table_args__ = (UniqueConstraint("tenant_id", "endpoint", "key", name="uq_idempotency"),)
