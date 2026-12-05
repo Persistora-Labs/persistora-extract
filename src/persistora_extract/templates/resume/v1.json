@@ -1,0 +1,157 @@
+{
+  "name": "resume",
+  "version": "1.0.0",
+  "title": "Resume",
+  "priority": "P1",
+  "description": "Resumes / CVs: contact details, summary and skills. Work history needs an AI mode.",
+  "keywords": [
+    "resume",
+    "curriculum vitae",
+    "experience",
+    "education",
+    "skills",
+    "summary",
+    "objective",
+    "employment"
+  ],
+  "schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "Resume",
+    "type": "object",
+    "required": [
+      "full_name"
+    ],
+    "properties": {
+      "full_name": {
+        "type": "string",
+        "x-persistora": {
+          "strategy": "header_block",
+          "aliases": [
+            "name",
+            "full name",
+            "candidate"
+          ]
+        }
+      },
+      "email": {
+        "type": "string",
+        "pattern": "[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\\.[A-Za-z]{2,}",
+        "x-persistora": {
+          "strategy": "pattern",
+          "aliases": [
+            "email",
+            "e-mail",
+            "email address"
+          ]
+        }
+      },
+      "phone": {
+        "type": "string",
+        "pattern": "\\+?\\d[\\d\\s().-]{7,}\\d",
+        "x-persistora": {
+          "strategy": "pattern",
+          "aliases": [
+            "phone",
+            "mobile",
+            "tel",
+            "telephone",
+            "cell"
+          ]
+        }
+      },
+      "location": {
+        "type": "string",
+        "x-persistora": {
+          "aliases": [
+            "location",
+            "address",
+            "city"
+          ]
+        }
+      },
+      "summary": {
+        "type": "string",
+        "x-persistora": {
+          "strategy": "section_text",
+          "aliases": [
+            "summary",
+            "professional summary",
+            "profile",
+            "objective",
+            "about me",
+            "about"
+          ]
+        }
+      },
+      "skills": {
+        "type": "array",
+        "items": {
+          "type": "string"
+        },
+        "x-persistora": {
+          "aliases": [
+            "skills",
+            "technical skills",
+            "core skills",
+            "core competencies",
+            "key skills"
+          ]
+        }
+      },
+      "work_experience": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "company": {
+              "type": "string",
+              "x-persistora": {
+                "aliases": [
+                  "company",
+                  "employer",
+                  "organization"
+                ]
+              }
+            },
+            "title": {
+              "type": "string",
+              "x-persistora": {
+                "aliases": [
+                  "title",
+                  "position",
+                  "role"
+                ]
+              }
+            },
+            "start_date": {
+              "type": "string",
+              "x-persistora": {
+                "aliases": [
+                  "start",
+                  "from"
+                ]
+              }
+            },
+            "end_date": {
+              "type": "string",
+              "x-persistora": {
+                "aliases": [
+                  "end",
+                  "to"
+                ]
+              }
+            }
+          }
+        },
+        "x-persistora": {
+          "stop": [
+            "education",
+            "skills",
+            "certifications"
+          ]
+        }
+      }
+    }
+  },
+  "rules": []
+}

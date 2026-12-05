@@ -1,0 +1,230 @@
+{
+  "name": "receipt",
+  "version": "1.0.0",
+  "title": "Receipt",
+  "priority": "P0",
+  "description": "Retail and restaurant receipts: merchant, date, items, tax and total.",
+  "keywords": [
+    "receipt",
+    "cashier",
+    "change",
+    "thank you",
+    "tender",
+    "visa",
+    "subtotal",
+    "store",
+    "register",
+    "transaction"
+  ],
+  "schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "Receipt",
+    "type": "object",
+    "required": [
+      "total_amount"
+    ],
+    "properties": {
+      "merchant_name": {
+        "type": "string",
+        "x-persistora": {
+          "strategy": "header_block",
+          "aliases": [
+            "merchant",
+            "store",
+            "sold by"
+          ]
+        }
+      },
+      "receipt_number": {
+        "type": "string",
+        "x-persistora": {
+          "value": "token",
+          "aliases": [
+            "receipt number",
+            "receipt no",
+            "receipt #",
+            "transaction id",
+            "transaction #",
+            "trans #",
+            "order number",
+            "order #",
+            "ticket #",
+            "check #"
+          ]
+        }
+      },
+      "transaction_date": {
+        "type": "string",
+        "format": "date",
+        "x-persistora": {
+          "aliases": [
+            "transaction date",
+            "date of purchase",
+            "purchase date",
+            "date"
+          ]
+        }
+      },
+      "payment_method": {
+        "type": "string",
+        "x-persistora": {
+          "aliases": [
+            "payment method",
+            "paid by",
+            "payment type",
+            "tender",
+            "card type",
+            "paid with"
+          ]
+        }
+      },
+      "currency": {
+        "type": "string",
+        "pattern": "^[A-Z]{3}$",
+        "description": "ISO 4217 code. Only filled when an explicit code or unambiguous symbol appears in the document.",
+        "x-persistora": {
+          "strategy": "currency",
+          "aliases": [
+            "currency"
+          ]
+        }
+      },
+      "line_items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "description": {
+              "type": "string",
+              "x-persistora": {
+                "aliases": [
+                  "description",
+                  "item",
+                  "items",
+                  "product"
+                ]
+              }
+            },
+            "quantity": {
+              "type": "number",
+              "x-persistora": {
+                "aliases": [
+                  "quantity",
+                  "qty"
+                ]
+              }
+            },
+            "amount": {
+              "type": "number",
+              "x-persistora": {
+                "aliases": [
+                  "amount",
+                  "price",
+                  "total"
+                ]
+              }
+            }
+          }
+        },
+        "x-persistora": {
+          "stop": [
+            "subtotal",
+            "sub total",
+            "total",
+            "tax",
+            "vat",
+            "gst",
+            "shipping",
+            "freight",
+            "discount",
+            "balance",
+            "amount due",
+            "notes",
+            "terms",
+            "thank you",
+            "payment",
+            "grand total",
+            "net total"
+          ],
+          "headerless": true
+        }
+      },
+      "subtotal": {
+        "type": "number",
+        "x-persistora": {
+          "aliases": [
+            "subtotal",
+            "sub total",
+            "net total"
+          ]
+        }
+      },
+      "tax": {
+        "type": "number",
+        "x-persistora": {
+          "aliases": [
+            "sales tax",
+            "tax",
+            "vat",
+            "gst"
+          ]
+        }
+      },
+      "tip": {
+        "type": "number",
+        "x-persistora": {
+          "aliases": [
+            "tip",
+            "gratuity"
+          ]
+        }
+      },
+      "total_amount": {
+        "type": "number",
+        "x-persistora": {
+          "pick": "last",
+          "aliases": [
+            "grand total",
+            "total due",
+            "amount due",
+            "total",
+            "balance due",
+            "amount paid"
+          ]
+        }
+      }
+    }
+  },
+  "rules": [
+    {
+      "id": "totals_reconcile",
+      "type": "sum",
+      "terms": [
+        {
+          "field": "subtotal"
+        },
+        {
+          "field": "tax",
+          "optional": true
+        },
+        {
+          "field": "tip",
+          "optional": true
+        }
+      ],
+      "equals": "total_amount",
+      "tolerance": 0.02,
+      "description": "subtotal + tax (+ tip) equals total_amount"
+    },
+    {
+      "id": "line_items_sum",
+      "type": "array_sum",
+      "array": "line_items",
+      "item_field": "amount",
+      "equals": "subtotal",
+      "fallback_equals": "total_amount",
+      "tolerance": 0.05,
+      "description": "sum of item amounts equals subtotal"
+    }
+  ]
+}

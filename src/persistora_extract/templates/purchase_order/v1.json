@@ -1,0 +1,311 @@
+{
+  "name": "purchase_order",
+  "version": "1.0.0",
+  "title": "Purchase order",
+  "priority": "P0",
+  "description": "Purchase orders: PO number, buyer, supplier, delivery details, items and totals.",
+  "keywords": [
+    "purchase order",
+    "po number",
+    "ship to",
+    "vendor",
+    "order date",
+    "delivery date",
+    "requisition",
+    "buyer"
+  ],
+  "schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "Purchase order",
+    "type": "object",
+    "required": [
+      "po_number"
+    ],
+    "properties": {
+      "po_number": {
+        "type": "string",
+        "x-persistora": {
+          "value": "token",
+          "aliases": [
+            "purchase order number",
+            "purchase order no",
+            "purchase order #",
+            "po number",
+            "po no",
+            "po #",
+            "p.o. number",
+            "order number"
+          ]
+        }
+      },
+      "order_date": {
+        "type": "string",
+        "format": "date",
+        "x-persistora": {
+          "aliases": [
+            "order date",
+            "po date",
+            "date of order",
+            "date issued",
+            "date"
+          ]
+        }
+      },
+      "delivery_date": {
+        "type": "string",
+        "format": "date",
+        "x-persistora": {
+          "aliases": [
+            "delivery date",
+            "required by",
+            "deliver by",
+            "ship date",
+            "expected delivery",
+            "need by"
+          ]
+        }
+      },
+      "buyer_name": {
+        "type": "string",
+        "x-persistora": {
+          "strategy": "header_block",
+          "aliases": [
+            "buyer",
+            "purchaser",
+            "ordered by",
+            "bill to",
+            "from"
+          ]
+        }
+      },
+      "supplier_name": {
+        "type": "string",
+        "x-persistora": {
+          "aliases": [
+            "vendor",
+            "supplier",
+            "seller",
+            "to"
+          ]
+        }
+      },
+      "ship_to": {
+        "type": "string",
+        "x-persistora": {
+          "lines": 2,
+          "aliases": [
+            "ship to",
+            "deliver to",
+            "delivery address",
+            "shipping address"
+          ]
+        }
+      },
+      "payment_terms": {
+        "type": "string",
+        "x-persistora": {
+          "aliases": [
+            "payment terms",
+            "terms"
+          ]
+        }
+      },
+      "currency": {
+        "type": "string",
+        "pattern": "^[A-Z]{3}$",
+        "description": "ISO 4217 code. Only filled when an explicit code or unambiguous symbol appears in the document.",
+        "x-persistora": {
+          "strategy": "currency",
+          "aliases": [
+            "currency"
+          ]
+        }
+      },
+      "line_items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "item_code": {
+              "type": "string",
+              "x-persistora": {
+                "aliases": [
+                  "item code",
+                  "sku",
+                  "part number",
+                  "part no",
+                  "item #",
+                  "product code",
+                  "code"
+                ]
+              }
+            },
+            "description": {
+              "type": "string",
+              "x-persistora": {
+                "aliases": [
+                  "description",
+                  "item description",
+                  "item",
+                  "product"
+                ]
+              }
+            },
+            "quantity": {
+              "type": "number",
+              "x-persistora": {
+                "aliases": [
+                  "quantity",
+                  "qty",
+                  "units"
+                ]
+              }
+            },
+            "unit_price": {
+              "type": "number",
+              "x-persistora": {
+                "aliases": [
+                  "unit price",
+                  "unit cost",
+                  "price",
+                  "rate"
+                ]
+              }
+            },
+            "amount": {
+              "type": "number",
+              "x-persistora": {
+                "aliases": [
+                  "amount",
+                  "line total",
+                  "total",
+                  "extended price",
+                  "ext price"
+                ]
+              }
+            }
+          }
+        },
+        "x-persistora": {
+          "stop": [
+            "subtotal",
+            "sub total",
+            "total",
+            "tax",
+            "vat",
+            "gst",
+            "shipping",
+            "freight",
+            "discount",
+            "balance",
+            "amount due",
+            "notes",
+            "terms",
+            "thank you",
+            "payment",
+            "grand total",
+            "net total"
+          ]
+        }
+      },
+      "subtotal": {
+        "type": "number",
+        "x-persistora": {
+          "aliases": [
+            "subtotal",
+            "sub total",
+            "net total"
+          ]
+        }
+      },
+      "tax": {
+        "type": "number",
+        "x-persistora": {
+          "aliases": [
+            "tax amount",
+            "sales tax",
+            "tax",
+            "vat",
+            "gst"
+          ]
+        }
+      },
+      "shipping": {
+        "type": "number",
+        "x-persistora": {
+          "aliases": [
+            "shipping",
+            "freight",
+            "shipping and handling",
+            "delivery charge"
+          ]
+        }
+      },
+      "total_amount": {
+        "type": "number",
+        "x-persistora": {
+          "pick": "last",
+          "aliases": [
+            "total amount",
+            "grand total",
+            "order total",
+            "po total",
+            "total due",
+            "total"
+          ]
+        }
+      }
+    }
+  },
+  "rules": [
+    {
+      "id": "totals_reconcile",
+      "type": "sum",
+      "terms": [
+        {
+          "field": "subtotal"
+        },
+        {
+          "field": "tax",
+          "optional": true
+        },
+        {
+          "field": "shipping",
+          "optional": true
+        }
+      ],
+      "equals": "total_amount",
+      "tolerance": 0.02,
+      "description": "subtotal + tax + shipping equals total_amount"
+    },
+    {
+      "id": "line_items_sum",
+      "type": "array_sum",
+      "array": "line_items",
+      "item_field": "amount",
+      "equals": "subtotal",
+      "fallback_equals": "total_amount",
+      "tolerance": 0.05,
+      "description": "sum of line amounts equals subtotal"
+    },
+    {
+      "id": "line_item_math",
+      "type": "array_product",
+      "array": "line_items",
+      "factors": [
+        "quantity",
+        "unit_price"
+      ],
+      "equals": "amount",
+      "tolerance": 0.02,
+      "description": "quantity × unit_price equals amount"
+    },
+    {
+      "id": "delivery_after_order",
+      "type": "date_order",
+      "before": "order_date",
+      "after": "delivery_date",
+      "description": "delivery_date is on or after order_date"
+    }
+  ]
+}

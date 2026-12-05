@@ -1,0 +1,154 @@
+{
+  "name": "insurance_document",
+  "version": "1.0.0",
+  "title": "Insurance document",
+  "priority": "P1",
+  "description": "Policy declarations and certificates: policy, insured, period, premium and limits.",
+  "keywords": [
+    "policy",
+    "insured",
+    "premium",
+    "coverage",
+    "deductible",
+    "insurer",
+    "declarations",
+    "policyholder",
+    "endorsement"
+  ],
+  "schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "Insurance document",
+    "type": "object",
+    "required": [
+      "policy_number"
+    ],
+    "properties": {
+      "insurer_name": {
+        "type": "string",
+        "x-persistora": {
+          "strategy": "header_block",
+          "aliases": [
+            "insurer",
+            "insurance company",
+            "underwriter",
+            "issued by",
+            "carrier"
+          ]
+        }
+      },
+      "policy_number": {
+        "type": "string",
+        "x-persistora": {
+          "value": "token",
+          "aliases": [
+            "policy number",
+            "policy no",
+            "policy #",
+            "certificate number"
+          ]
+        }
+      },
+      "policyholder_name": {
+        "type": "string",
+        "x-persistora": {
+          "aliases": [
+            "policyholder",
+            "policy holder",
+            "named insured",
+            "insured name",
+            "insured"
+          ]
+        }
+      },
+      "policy_type": {
+        "type": "string",
+        "x-persistora": {
+          "aliases": [
+            "policy type",
+            "type of policy",
+            "coverage type",
+            "line of business"
+          ]
+        }
+      },
+      "effective_date": {
+        "type": "string",
+        "format": "date",
+        "x-persistora": {
+          "aliases": [
+            "effective date",
+            "policy effective date",
+            "coverage start",
+            "policy period",
+            "inception date",
+            "from"
+          ]
+        }
+      },
+      "expiration_date": {
+        "type": "string",
+        "format": "date",
+        "x-persistora": {
+          "aliases": [
+            "expiration date",
+            "policy expiration date",
+            "expiry date",
+            "coverage end",
+            "to"
+          ]
+        }
+      },
+      "premium_amount": {
+        "type": "number",
+        "x-persistora": {
+          "aliases": [
+            "total premium",
+            "annual premium",
+            "premium amount",
+            "premium"
+          ]
+        }
+      },
+      "deductible": {
+        "type": "number",
+        "x-persistora": {
+          "aliases": [
+            "deductible"
+          ]
+        }
+      },
+      "coverage_limit": {
+        "type": "number",
+        "x-persistora": {
+          "aliases": [
+            "coverage limit",
+            "limit of liability",
+            "sum insured",
+            "coverage amount",
+            "limit"
+          ]
+        }
+      },
+      "currency": {
+        "type": "string",
+        "pattern": "^[A-Z]{3}$",
+        "description": "ISO 4217 code. Only filled when an explicit code or unambiguous symbol appears in the document.",
+        "x-persistora": {
+          "strategy": "currency",
+          "aliases": [
+            "currency"
+          ]
+        }
+      }
+    }
+  },
+  "rules": [
+    {
+      "id": "period_order",
+      "type": "date_order",
+      "before": "effective_date",
+      "after": "expiration_date",
+      "description": "effective_date is on or before expiration_date"
+    }
+  ]
+}

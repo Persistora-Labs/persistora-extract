@@ -1,0 +1,212 @@
+{
+  "name": "utility_bill",
+  "version": "1.0.0",
+  "title": "Utility bill",
+  "priority": "P1",
+  "description": "Electricity, gas, water and telecom bills: account, period, usage and amounts.",
+  "keywords": [
+    "utility",
+    "electricity",
+    "kwh",
+    "usage",
+    "meter",
+    "service address",
+    "billing period",
+    "account number",
+    "water",
+    "gas"
+  ],
+  "schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "Utility bill",
+    "type": "object",
+    "required": [
+      "total_amount_due"
+    ],
+    "properties": {
+      "provider_name": {
+        "type": "string",
+        "x-persistora": {
+          "strategy": "header_block",
+          "aliases": [
+            "provider",
+            "utility",
+            "supplier"
+          ]
+        }
+      },
+      "account_number": {
+        "type": "string",
+        "x-persistora": {
+          "value": "token",
+          "aliases": [
+            "account number",
+            "account no",
+            "account #",
+            "customer number"
+          ]
+        }
+      },
+      "customer_name": {
+        "type": "string",
+        "x-persistora": {
+          "aliases": [
+            "customer name",
+            "account name",
+            "account holder",
+            "service for",
+            "bill to",
+            "name"
+          ]
+        }
+      },
+      "service_address": {
+        "type": "string",
+        "x-persistora": {
+          "aliases": [
+            "service address",
+            "service location",
+            "supply address",
+            "premises"
+          ]
+        }
+      },
+      "bill_date": {
+        "type": "string",
+        "format": "date",
+        "x-persistora": {
+          "aliases": [
+            "bill date",
+            "statement date",
+            "date of bill",
+            "issue date",
+            "date"
+          ]
+        }
+      },
+      "due_date": {
+        "type": "string",
+        "format": "date",
+        "x-persistora": {
+          "aliases": [
+            "due date",
+            "payment due",
+            "pay by",
+            "due by"
+          ]
+        }
+      },
+      "billing_period_start": {
+        "type": "string",
+        "format": "date",
+        "x-persistora": {
+          "aliases": [
+            "billing period",
+            "service period",
+            "period from",
+            "period"
+          ]
+        }
+      },
+      "usage_quantity": {
+        "type": "number",
+        "x-persistora": {
+          "aliases": [
+            "total usage",
+            "usage",
+            "consumption",
+            "kwh used",
+            "units used"
+          ]
+        }
+      },
+      "previous_balance": {
+        "type": "number",
+        "x-persistora": {
+          "aliases": [
+            "previous balance",
+            "balance forward",
+            "prior balance"
+          ]
+        }
+      },
+      "payments_received": {
+        "type": "number",
+        "x-persistora": {
+          "aliases": [
+            "payments received",
+            "payment received",
+            "payments",
+            "payment"
+          ]
+        }
+      },
+      "current_charges": {
+        "type": "number",
+        "x-persistora": {
+          "aliases": [
+            "total current charges",
+            "current charges",
+            "new charges",
+            "charges this period"
+          ]
+        }
+      },
+      "total_amount_due": {
+        "type": "number",
+        "x-persistora": {
+          "pick": "last",
+          "aliases": [
+            "total amount due",
+            "amount due",
+            "total due",
+            "please pay",
+            "balance due",
+            "amount payable"
+          ]
+        }
+      },
+      "currency": {
+        "type": "string",
+        "pattern": "^[A-Z]{3}$",
+        "description": "ISO 4217 code. Only filled when an explicit code or unambiguous symbol appears in the document.",
+        "x-persistora": {
+          "strategy": "currency",
+          "aliases": [
+            "currency"
+          ]
+        }
+      }
+    }
+  },
+  "rules": [
+    {
+      "id": "balance_reconcile",
+      "type": "sum",
+      "terms": [
+        {
+          "field": "previous_balance",
+          "optional": true
+        },
+        {
+          "field": "payments_received",
+          "sign": -1,
+          "optional": true
+        },
+        {
+          "field": "current_charges"
+        }
+      ],
+      "equals": "total_amount_due",
+      "tolerance": 0.02,
+      "description": "previous balance − payments + current charges equals amount due"
+    },
+    {
+      "id": "due_after_bill",
+      "type": "date_order",
+      "before": "bill_date",
+      "after": "due_date",
+      "description": "due_date is on or after bill_date"
+    }
+  ]
+}

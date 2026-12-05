@@ -1,0 +1,310 @@
+{
+  "name": "invoice",
+  "version": "1.0.0",
+  "title": "Invoice",
+  "priority": "P0",
+  "description": "Commercial invoices: identifiers, parties, dates, line items and totals.",
+  "keywords": [
+    "invoice",
+    "invoice number",
+    "bill to",
+    "due date",
+    "amount due",
+    "invoice date",
+    "remit"
+  ],
+  "schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "Invoice",
+    "type": "object",
+    "required": [
+      "invoice_number",
+      "total_amount"
+    ],
+    "properties": {
+      "invoice_number": {
+        "type": "string",
+        "description": "Invoice identifier as printed.",
+        "x-persistora": {
+          "value": "token",
+          "aliases": [
+            "invoice number",
+            "invoice no",
+            "invoice #",
+            "invoice num",
+            "invoice id",
+            "inv no",
+            "inv #",
+            "bill number",
+            "bill no"
+          ]
+        }
+      },
+      "invoice_date": {
+        "type": "string",
+        "format": "date",
+        "x-persistora": {
+          "aliases": [
+            "invoice date",
+            "date of issue",
+            "issue date",
+            "date issued",
+            "bill date",
+            "dated",
+            "date"
+          ]
+        }
+      },
+      "due_date": {
+        "type": "string",
+        "format": "date",
+        "x-persistora": {
+          "aliases": [
+            "due date",
+            "payment due",
+            "due by",
+            "pay by",
+            "payment due date"
+          ]
+        }
+      },
+      "vendor_name": {
+        "type": "string",
+        "description": "Business issuing the invoice.",
+        "x-persistora": {
+          "strategy": "header_block",
+          "aliases": [
+            "vendor",
+            "supplier",
+            "seller",
+            "from",
+            "sold by",
+            "remit to",
+            "issued by"
+          ]
+        }
+      },
+      "customer_name": {
+        "type": "string",
+        "description": "Business or person being billed.",
+        "x-persistora": {
+          "aliases": [
+            "bill to",
+            "billed to",
+            "invoice to",
+            "customer name",
+            "customer",
+            "client",
+            "sold to",
+            "buyer"
+          ]
+        }
+      },
+      "po_number": {
+        "type": "string",
+        "x-persistora": {
+          "value": "token",
+          "aliases": [
+            "po number",
+            "po no",
+            "po #",
+            "p.o. number",
+            "purchase order number",
+            "purchase order no",
+            "purchase order"
+          ]
+        }
+      },
+      "payment_terms": {
+        "type": "string",
+        "x-persistora": {
+          "aliases": [
+            "payment terms",
+            "terms"
+          ]
+        }
+      },
+      "currency": {
+        "type": "string",
+        "pattern": "^[A-Z]{3}$",
+        "description": "ISO 4217 code. Only filled when an explicit code or unambiguous symbol appears in the document.",
+        "x-persistora": {
+          "strategy": "currency",
+          "aliases": [
+            "currency"
+          ]
+        }
+      },
+      "line_items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "description": {
+              "type": "string",
+              "x-persistora": {
+                "aliases": [
+                  "description",
+                  "item description",
+                  "item",
+                  "items",
+                  "product",
+                  "service",
+                  "details",
+                  "particulars"
+                ]
+              }
+            },
+            "quantity": {
+              "type": "number",
+              "x-persistora": {
+                "aliases": [
+                  "quantity",
+                  "qty",
+                  "units",
+                  "hours",
+                  "hrs"
+                ]
+              }
+            },
+            "unit_price": {
+              "type": "number",
+              "x-persistora": {
+                "aliases": [
+                  "unit price",
+                  "unit cost",
+                  "price",
+                  "rate"
+                ]
+              }
+            },
+            "amount": {
+              "type": "number",
+              "x-persistora": {
+                "aliases": [
+                  "amount",
+                  "line total",
+                  "total",
+                  "ext price",
+                  "extended price",
+                  "net amount"
+                ]
+              }
+            }
+          }
+        },
+        "x-persistora": {
+          "stop": [
+            "subtotal",
+            "sub total",
+            "total",
+            "tax",
+            "vat",
+            "gst",
+            "shipping",
+            "freight",
+            "discount",
+            "balance",
+            "amount due",
+            "notes",
+            "terms",
+            "thank you",
+            "payment",
+            "grand total",
+            "net total"
+          ]
+        }
+      },
+      "subtotal": {
+        "type": "number",
+        "x-persistora": {
+          "aliases": [
+            "subtotal",
+            "sub total",
+            "net total",
+            "total before tax",
+            "total excl tax",
+            "total excluding tax"
+          ]
+        }
+      },
+      "tax": {
+        "type": "number",
+        "x-persistora": {
+          "aliases": [
+            "tax amount",
+            "total tax",
+            "sales tax",
+            "tax",
+            "vat",
+            "gst"
+          ]
+        }
+      },
+      "total_amount": {
+        "type": "number",
+        "x-persistora": {
+          "pick": "last",
+          "aliases": [
+            "total due",
+            "amount due",
+            "balance due",
+            "grand total",
+            "invoice total",
+            "total amount",
+            "total payable",
+            "amount payable",
+            "total"
+          ]
+        }
+      }
+    }
+  },
+  "rules": [
+    {
+      "id": "totals_reconcile",
+      "type": "sum",
+      "terms": [
+        {
+          "field": "subtotal"
+        },
+        {
+          "field": "tax",
+          "optional": true
+        }
+      ],
+      "equals": "total_amount",
+      "tolerance": 0.02,
+      "description": "subtotal + tax equals total_amount"
+    },
+    {
+      "id": "line_items_sum",
+      "type": "array_sum",
+      "array": "line_items",
+      "item_field": "amount",
+      "equals": "subtotal",
+      "fallback_equals": "total_amount",
+      "tolerance": 0.05,
+      "description": "sum of line item amounts equals subtotal (or total when no subtotal)"
+    },
+    {
+      "id": "line_item_math",
+      "type": "array_product",
+      "array": "line_items",
+      "factors": [
+        "quantity",
+        "unit_price"
+      ],
+      "equals": "amount",
+      "tolerance": 0.02,
+      "description": "quantity × unit_price equals amount for each line"
+    },
+    {
+      "id": "due_after_issue",
+      "type": "date_order",
+      "before": "invoice_date",
+      "after": "due_date",
+      "description": "due_date is on or after invoice_date"
+    }
+  ]
+}

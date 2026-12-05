@@ -1,0 +1,204 @@
+{
+  "name": "shipping_document",
+  "version": "1.0.0",
+  "title": "Shipping document",
+  "priority": "P1",
+  "description": "Bills of lading, packing lists and waybills: parties, carrier, packages and weights.",
+  "keywords": [
+    "bill of lading",
+    "shipper",
+    "consignee",
+    "carrier",
+    "packing list",
+    "waybill",
+    "freight",
+    "packages",
+    "weight",
+    "tracking"
+  ],
+  "schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "Shipping document",
+    "type": "object",
+    "required": [
+      "document_number"
+    ],
+    "properties": {
+      "document_number": {
+        "type": "string",
+        "x-persistora": {
+          "value": "token",
+          "aliases": [
+            "bill of lading number",
+            "bill of lading no",
+            "b/l number",
+            "b/l no",
+            "bol number",
+            "bol #",
+            "waybill number",
+            "packing list number",
+            "document number",
+            "shipment number"
+          ]
+        }
+      },
+      "ship_date": {
+        "type": "string",
+        "format": "date",
+        "x-persistora": {
+          "aliases": [
+            "ship date",
+            "shipping date",
+            "date shipped",
+            "shipment date",
+            "date"
+          ]
+        }
+      },
+      "shipper_name": {
+        "type": "string",
+        "x-persistora": {
+          "aliases": [
+            "shipper",
+            "ship from",
+            "sender",
+            "consignor",
+            "exporter"
+          ]
+        }
+      },
+      "consignee_name": {
+        "type": "string",
+        "x-persistora": {
+          "aliases": [
+            "consignee",
+            "ship to",
+            "recipient",
+            "deliver to",
+            "importer"
+          ]
+        }
+      },
+      "carrier": {
+        "type": "string",
+        "x-persistora": {
+          "aliases": [
+            "carrier",
+            "carrier name",
+            "shipping carrier",
+            "transported by"
+          ]
+        }
+      },
+      "tracking_number": {
+        "type": "string",
+        "x-persistora": {
+          "value": "token",
+          "aliases": [
+            "tracking number",
+            "tracking no",
+            "tracking #",
+            "pro number"
+          ]
+        }
+      },
+      "number_of_packages": {
+        "type": "integer",
+        "x-persistora": {
+          "aliases": [
+            "total packages",
+            "number of packages",
+            "no of packages",
+            "total pieces",
+            "packages",
+            "pieces"
+          ]
+        }
+      },
+      "total_weight": {
+        "type": "number",
+        "x-persistora": {
+          "aliases": [
+            "total gross weight",
+            "total weight",
+            "gross weight",
+            "weight"
+          ]
+        }
+      },
+      "items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "description": {
+              "type": "string",
+              "x-persistora": {
+                "aliases": [
+                  "description",
+                  "description of goods",
+                  "item",
+                  "commodity",
+                  "goods"
+                ]
+              }
+            },
+            "quantity": {
+              "type": "number",
+              "x-persistora": {
+                "aliases": [
+                  "quantity",
+                  "qty",
+                  "packages",
+                  "pieces",
+                  "pcs"
+                ]
+              }
+            },
+            "weight": {
+              "type": "number",
+              "x-persistora": {
+                "aliases": [
+                  "weight",
+                  "gross weight",
+                  "weight kg",
+                  "weight lbs"
+                ]
+              }
+            }
+          }
+        },
+        "x-persistora": {
+          "stop": [
+            "total",
+            "totals",
+            "total packages",
+            "total weight",
+            "signature",
+            "declared value"
+          ]
+        }
+      }
+    }
+  },
+  "rules": [
+    {
+      "id": "weight_sum",
+      "type": "array_sum",
+      "array": "items",
+      "item_field": "weight",
+      "equals": "total_weight",
+      "tolerance": 0.5,
+      "description": "sum of item weights equals total weight"
+    },
+    {
+      "id": "package_sum",
+      "type": "array_sum",
+      "array": "items",
+      "item_field": "quantity",
+      "equals": "number_of_packages",
+      "tolerance": 0.0,
+      "description": "sum of item quantities equals number of packages"
+    }
+  ]
+}

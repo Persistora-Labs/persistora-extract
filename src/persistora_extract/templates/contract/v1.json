@@ -1,0 +1,155 @@
+{
+  "name": "contract",
+  "version": "1.0.0",
+  "title": "Contract",
+  "priority": "P1",
+  "description": "Commercial agreements: parties, key dates, value, governing law and terms.",
+  "keywords": [
+    "agreement",
+    "contract",
+    "parties",
+    "effective date",
+    "governing law",
+    "termination",
+    "hereby",
+    "whereas",
+    "party"
+  ],
+  "schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "Contract",
+    "type": "object",
+    "required": [
+      "effective_date"
+    ],
+    "properties": {
+      "title": {
+        "type": "string",
+        "x-persistora": {
+          "strategy": "header_block",
+          "aliases": [
+            "agreement title",
+            "title"
+          ]
+        }
+      },
+      "party_a": {
+        "type": "string",
+        "x-persistora": {
+          "aliases": [
+            "party a",
+            "first party",
+            "client",
+            "customer",
+            "buyer",
+            "licensor",
+            "employer"
+          ]
+        }
+      },
+      "party_b": {
+        "type": "string",
+        "x-persistora": {
+          "aliases": [
+            "party b",
+            "second party",
+            "provider",
+            "service provider",
+            "contractor",
+            "vendor",
+            "supplier",
+            "licensee",
+            "consultant"
+          ]
+        }
+      },
+      "effective_date": {
+        "type": "string",
+        "format": "date",
+        "x-persistora": {
+          "aliases": [
+            "effective date",
+            "commencement date",
+            "start date",
+            "dated",
+            "made on"
+          ]
+        }
+      },
+      "expiration_date": {
+        "type": "string",
+        "format": "date",
+        "x-persistora": {
+          "aliases": [
+            "expiration date",
+            "expiry date",
+            "termination date",
+            "end date",
+            "expires"
+          ]
+        }
+      },
+      "contract_value": {
+        "type": "number",
+        "x-persistora": {
+          "aliases": [
+            "contract value",
+            "total contract value",
+            "total fee",
+            "total fees",
+            "contract price",
+            "fee"
+          ]
+        }
+      },
+      "currency": {
+        "type": "string",
+        "pattern": "^[A-Z]{3}$",
+        "description": "ISO 4217 code. Only filled when an explicit code or unambiguous symbol appears in the document.",
+        "x-persistora": {
+          "strategy": "currency",
+          "aliases": [
+            "currency"
+          ]
+        }
+      },
+      "payment_terms": {
+        "type": "string",
+        "x-persistora": {
+          "aliases": [
+            "payment terms"
+          ]
+        }
+      },
+      "governing_law": {
+        "type": "string",
+        "x-persistora": {
+          "strategy": "section_text",
+          "aliases": [
+            "governing law",
+            "jurisdiction",
+            "applicable law"
+          ]
+        }
+      },
+      "termination_notice_days": {
+        "type": "integer",
+        "x-persistora": {
+          "aliases": [
+            "termination notice",
+            "notice period"
+          ]
+        }
+      }
+    }
+  },
+  "rules": [
+    {
+      "id": "term_order",
+      "type": "date_order",
+      "before": "effective_date",
+      "after": "expiration_date",
+      "description": "effective_date is on or before expiration_date"
+    }
+  ]
+}

@@ -1,0 +1,254 @@
+{
+  "name": "bank_statement",
+  "version": "1.0.0",
+  "title": "Bank statement",
+  "priority": "P1",
+  "description": "Account statements: account details, period, balances and transactions.",
+  "keywords": [
+    "statement",
+    "account number",
+    "opening balance",
+    "closing balance",
+    "deposits",
+    "withdrawals",
+    "statement period",
+    "bank"
+  ],
+  "schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "Bank statement",
+    "type": "object",
+    "required": [
+      "account_number"
+    ],
+    "properties": {
+      "bank_name": {
+        "type": "string",
+        "x-persistora": {
+          "strategy": "header_block",
+          "aliases": [
+            "bank",
+            "financial institution"
+          ]
+        }
+      },
+      "account_holder": {
+        "type": "string",
+        "x-persistora": {
+          "aliases": [
+            "account holder",
+            "account name",
+            "customer name",
+            "name"
+          ]
+        }
+      },
+      "account_number": {
+        "type": "string",
+        "x-persistora": {
+          "value": "token",
+          "aliases": [
+            "account number",
+            "account no",
+            "acct no",
+            "account #",
+            "acct #"
+          ]
+        }
+      },
+      "statement_date": {
+        "type": "string",
+        "format": "date",
+        "x-persistora": {
+          "aliases": [
+            "statement date",
+            "date issued"
+          ]
+        }
+      },
+      "period_start": {
+        "type": "string",
+        "format": "date",
+        "x-persistora": {
+          "aliases": [
+            "statement period",
+            "period from",
+            "period",
+            "from"
+          ]
+        }
+      },
+      "period_end": {
+        "type": "string",
+        "format": "date",
+        "x-persistora": {
+          "aliases": [
+            "period to",
+            "period end",
+            "to",
+            "through"
+          ]
+        }
+      },
+      "currency": {
+        "type": "string",
+        "pattern": "^[A-Z]{3}$",
+        "description": "ISO 4217 code. Only filled when an explicit code or unambiguous symbol appears in the document.",
+        "x-persistora": {
+          "strategy": "currency",
+          "aliases": [
+            "currency"
+          ]
+        }
+      },
+      "opening_balance": {
+        "type": "number",
+        "x-persistora": {
+          "aliases": [
+            "opening balance",
+            "beginning balance",
+            "previous balance",
+            "balance brought forward",
+            "starting balance"
+          ]
+        }
+      },
+      "total_credits": {
+        "type": "number",
+        "x-persistora": {
+          "aliases": [
+            "total credits",
+            "total deposits",
+            "deposits and credits",
+            "credits"
+          ]
+        }
+      },
+      "total_debits": {
+        "type": "number",
+        "x-persistora": {
+          "aliases": [
+            "total debits",
+            "total withdrawals",
+            "withdrawals and debits",
+            "debits"
+          ]
+        }
+      },
+      "closing_balance": {
+        "type": "number",
+        "x-persistora": {
+          "aliases": [
+            "closing balance",
+            "ending balance",
+            "new balance",
+            "balance carried forward",
+            "final balance"
+          ]
+        }
+      },
+      "transactions": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "date": {
+              "type": "string",
+              "format": "date",
+              "x-persistora": {
+                "aliases": [
+                  "date",
+                  "posting date",
+                  "transaction date",
+                  "value date"
+                ]
+              }
+            },
+            "description": {
+              "type": "string",
+              "x-persistora": {
+                "aliases": [
+                  "description",
+                  "details",
+                  "transaction",
+                  "particulars",
+                  "narrative"
+                ]
+              }
+            },
+            "debit": {
+              "type": "number",
+              "x-persistora": {
+                "aliases": [
+                  "debit",
+                  "debits",
+                  "withdrawal",
+                  "withdrawals",
+                  "paid out"
+                ]
+              }
+            },
+            "credit": {
+              "type": "number",
+              "x-persistora": {
+                "aliases": [
+                  "credit",
+                  "credits",
+                  "deposit",
+                  "deposits",
+                  "paid in"
+                ]
+              }
+            },
+            "balance": {
+              "type": "number",
+              "x-persistora": {
+                "aliases": [
+                  "balance",
+                  "running balance"
+                ]
+              }
+            }
+          }
+        },
+        "x-persistora": {
+          "stop": [
+            "closing balance",
+            "ending balance",
+            "total",
+            "totals",
+            "summary"
+          ]
+        }
+      }
+    }
+  },
+  "rules": [
+    {
+      "id": "balance_reconcile",
+      "type": "sum",
+      "terms": [
+        {
+          "field": "opening_balance"
+        },
+        {
+          "field": "total_credits"
+        },
+        {
+          "field": "total_debits",
+          "sign": -1
+        }
+      ],
+      "equals": "closing_balance",
+      "tolerance": 0.02,
+      "description": "opening + credits − debits equals closing balance"
+    },
+    {
+      "id": "period_order",
+      "type": "date_order",
+      "before": "period_start",
+      "after": "period_end",
+      "description": "period_start is on or before period_end"
+    }
+  ]
+}
