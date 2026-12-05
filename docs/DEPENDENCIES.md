@@ -49,6 +49,7 @@ Direct dependencies (from `pyproject.toml`) in bold.
 | **python-docx** | 1.2.0 | MIT | |
 | **openpyxl** | 3.1.5 | MIT | |
 | **typer** | 0.29.3 | MIT | |
+| **defusedxml** | 0.7.1 | PSF-2.0 | makes openpyxl refuse XML entity declarations (XXE, entity expansion) |
 | **prometheus-client** | 0.26.0 | Apache-2.0 AND BSD-2-Clause | |
 | **rapidocr** | 3.10.0 | Apache-2.0 | bundles PP-OCR ONNX models (Apache-2.0 upstream) |
 | **onnxruntime** | 1.32.0 | MIT | |

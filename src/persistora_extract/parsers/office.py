@@ -106,6 +106,8 @@ def parse_xlsx(data: bytes, options) -> ParsedDocument:
             if cells_seen > max_cells:
                 break
         sheet_names = list(wb.sheetnames)
+    except Exception as exc:  # malformed sheet XML is only read lazily, while iterating
+        raise CorruptDocument("The XLSX file could not be read") from exc
     finally:
         wb.close()
     return ParsedDocument(

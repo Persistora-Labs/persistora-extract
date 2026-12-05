@@ -41,6 +41,7 @@ dependencies = [
     # Local OCR (Apache-2.0, bundles PP-OCR ONNX models in the wheel; no runtime download)
     "rapidocr>=3.4",
     "onnxruntime>=1.18",
+    "defusedxml>=0.7.1",
 ]
 
 [project.optional-dependencies]
