@@ -54,6 +54,10 @@ class Settings(BaseSettings):
     isolation: Literal["process", "thread"] = Field(
         default="process", description="Run each job in a child process (killable on timeout) or a thread."
     )
+    job_memory_limit_mb: int = Field(
+        default=4096,
+        description="Address-space limit for each job's child process on Linux/macOS (0 disables; ignored on Windows).",
+    )
     max_attempts: int = 3
     poll_interval_seconds: float = 0.5
 

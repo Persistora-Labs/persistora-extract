@@ -51,6 +51,8 @@ def settings_payload(settings: Settings) -> dict[str, Any]:
 
 
 def _apply_child_limits(memory_mb: int) -> None:
+    if memory_mb <= 0:
+        return
     try:
         import resource  # POSIX only
 
@@ -390,7 +392,15 @@ class JobWorker:
         parent, child = ctx.Pipe(duplex=False)
         proc = ctx.Process(
             target=_child_main,
-            args=(child, data, filename, file_type, spec_dict, settings_payload(self.settings), 4096),
+            args=(
+                child,
+                data,
+                filename,
+                file_type,
+                spec_dict,
+                settings_payload(self.settings),
+                self.settings.job_memory_limit_mb,
+            ),
             daemon=True,
         )
         proc.start()
