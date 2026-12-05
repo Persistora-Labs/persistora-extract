@@ -7,13 +7,19 @@ from __future__ import annotations
 
 import json
 import sys
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import typer
 
 from . import __version__
 from .config import Settings, get_settings
 from .errors import PersistoraError
+
+if TYPE_CHECKING:
+    from sqlalchemy.orm import sessionmaker
 
 app = typer.Typer(
     name="persistora-extract",
@@ -230,35 +236,37 @@ def serve(
     uvicorn.run(create_app(settings), host=host, port=port, log_level="info")
 
 
+@contextmanager
+def _key_store() -> Iterator[sessionmaker]:
+    """A session factory on the migrated database; the engine is disposed afterwards."""
+    from .db import make_engine, make_session_factory, migrate
+
+    settings = get_settings()
+    settings.data_dir.mkdir(parents=True, exist_ok=True)
+    migrate(settings.resolved_database_url)
+    engine = make_engine(settings.resolved_database_url)
+    try:
+        yield make_session_factory(engine)
+    finally:
+        engine.dispose()
+
+
 @keys_app.command("create")
 def keys_create(
     tenant: str = typer.Option(..., help="Tenant identifier"), name: str = typer.Option("", help="Label")
 ) -> None:
     """Create an API key (printed once; only its hash is stored)."""
     from .api.deps import create_api_key
-    from .db import make_engine, make_session_factory, migrate
 
-    settings = get_settings()
-    settings.data_dir.mkdir(parents=True, exist_ok=True)
-    migrate(settings.resolved_database_url)
-    Session = make_session_factory(make_engine(settings.resolved_database_url))
-    try:
-        key, rec = create_api_key(Session, tenant, name)
-    except PersistoraError as exc:
-        _fail(exc)
+    with _key_store() as Session:
+        try:
+            key, rec = create_api_key(Session, tenant, name)
+        except PersistoraError as exc:
+            _fail(exc)
     typer.echo(key)
     typer.secho(
         f"created key {rec.id} for tenant '{tenant}'. Store it now; it cannot be shown again.", err=True
     )
-
-
-def _key_sessions():
-    from .db import make_engine, make_session_factory, migrate
-
-    settings = get_settings()
-    settings.data_dir.mkdir(parents=True, exist_ok=True)
-    migrate(settings.resolved_database_url)
-    return make_session_factory(make_engine(settings.resolved_database_url))
 
 
 @keys_app.command("list")
@@ -268,7 +276,7 @@ def keys_list(tenant: str | None = typer.Option(None, help="Only keys of this te
 
     from .db import ApiKey
 
-    with _key_sessions()() as s:
+    with _key_store() as Session, Session() as s:
         query = select(ApiKey).order_by(ApiKey.created_at)
         if tenant:
             query = query.where(ApiKey.tenant_id == tenant)
@@ -284,7 +292,7 @@ def keys_revoke(key_id: str = typer.Argument(..., help="Key id from 'keys list'"
     """Revoke an API key. Requests with it are rejected immediately."""
     from .db import ApiKey, utcnow
 
-    with _key_sessions()() as s:
+    with _key_store() as Session, Session() as s:
         rec = s.get(ApiKey, key_id)
         if rec is None:
             typer.secho(f"error: no key with id {key_id}", fg=typer.colors.RED, err=True)

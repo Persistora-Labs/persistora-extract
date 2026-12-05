@@ -14,6 +14,21 @@ from persistora_extract.storage import LocalStorage, document_key
 from persistora_extract.worker import JobWorker, wait_for_job
 from tests.conftest import fresh_test_database, load_fixture
 
+_engines: list = []
+
+
+@pytest.fixture(autouse=True)
+def _dispose_engines():
+    yield
+    while _engines:
+        _engines.pop().dispose()
+
+
+def _engine(url: str):
+    engine = make_engine(url)
+    _engines.append(engine)
+    return engine
+
 
 def setup(tmp_path, **kw):
     base = dict(
@@ -28,7 +43,7 @@ def setup(tmp_path, **kw):
     s = Settings(**base)
     url = s.resolved_database_url
     migrate(url)
-    Session = make_session_factory(make_engine(url))
+    Session = make_session_factory(_engine(url))
     storage = LocalStorage(tmp_path / "files")
     return s, Session, storage
 
@@ -215,7 +230,7 @@ def test_jobs_survive_restart(tmp_path):
     s, Session, storage = setup(tmp_path)
     _, job_id = add_job(Session, storage)
     # New engine/session factory = a "restarted" process using the same database.
-    Session2 = make_session_factory(make_engine(s.resolved_database_url))
+    Session2 = make_session_factory(_engine(s.resolved_database_url))
     w = JobWorker(s, Session2, storage)
     w.start()
     try:
