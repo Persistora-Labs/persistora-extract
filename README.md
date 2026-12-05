@@ -1,3 +1,216 @@
 # Persistora Extract
 
-(work in progress)
+**Any document. Structured data. Your infrastructure.**
+
+Open-source, privacy-first document intelligence. Persistora Extract turns PDFs, scans, photos
+and business documents into **validated JSON that matches your schema**, with **evidence for
+every value** (page, supporting text and bounding box). It runs on your own machine or server.
+By default nothing leaves it: extraction works without any AI model, and local or cloud models
+are optional add-ons you configure yourself.
+
+[![CI](https://github.com/Persistora-Labs/persistora-extract/actions/workflows/ci.yml/badge.svg)](https://github.com/Persistora-Labs/persistora-extract/actions/workflows/ci.yml)
+[![License: Apache-2.0](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+![Status: alpha](https://img.shields.io/badge/status-alpha-orange.svg)
+
+![A scanned invoice with evidence boxes next to the extracted, validated fields](docs/screenshots/result-scanned-invoice.png)
+
+> **Alpha software (v0.1.0-alpha.1).** It works end to end and is covered by automated tests,
+> but accuracy has only been measured on synthetic documents, and the deterministic engine
+> misses many fields on layouts with unfamiliar label wording. Read
+> [what it is and is not](#limitations) before relying on it.
+
+## Why
+
+- **Your documents stay with you.** Self-hosted by default. Local-only mode blocks every
+  outbound model request that is not on your machine or private network, unless you turn it off.
+- **No AI subscription needed.** Rules, layout analysis and bundled local OCR handle known
+  layouts with no model at all. Add [Ollama](https://ollama.com) or an OpenAI-compatible local
+  server, or your own OpenAI, Anthropic or Gemini key, for harder documents.
+- **Verifiable output.** Every value carries its page, source text and box, a validation
+  status and a quality level that is clearly labelled as a heuristic. Values a model returns
+  that cannot be found in the document are flagged, never silently trusted.
+- **Your schema, validated.** Nine built-in templates or any JSON Schema, plus cross-field
+  rules: totals add up, line items multiply out, due dates follow issue dates.
+- **API, SDK, CLI and web UI** over one pipeline, in one container, under Apache-2.0 with no
+  GPL or AGPL code in the core ([licence review](docs/DEPENDENCIES.md)).
+
+## Quickstart
+
+### Docker (API and web UI)
+
+```bash
+git clone https://github.com/Persistora-Labs/persistora-extract
+cd persistora-extract
+docker compose up -d          # builds the image; then open http://localhost:8000
+```
+
+Open <http://localhost:8000>, click a sample on the landing page, and inspect the result:
+every value is linked to a box on the page. Then try your own document in the **Playground**.
+Configuration: copy [`.env.example`](.env.example) to `.env`.
+
+### From source
+
+Prerequisites: Python 3.11–3.13 and [uv](https://docs.astral.sh/uv/). Node.js 22+ only if you
+want the web UI.
+
+```bash
+uv sync
+uv run persistora-extract extract tests/fixtures/invoice.pdf --template invoice --format data
+
+# API server (docs at http://127.0.0.1:8000/docs)
+uv run persistora-extract serve
+
+# API + web UI
+cd apps/web && npm ci && npm run build && cd ../..
+uv run persistora-extract serve --web-dir apps/web/out
+```
+
+The packages are not on PyPI yet. `pip install .` from a clone works as well.
+
+### API, SDK and CLI
+
+```bash
+curl -F file=@invoice.pdf http://localhost:8000/v1/documents                         # → {"id": "doc_..."}
+curl -H 'Content-Type: application/json' -d '{"document_id": "doc_...", "template": "invoice"}' \
+  http://localhost:8000/v1/extractions                                                # → 202 {"id": "ext_...", "status": "queued"}
+curl http://localhost:8000/v1/extractions/ext_.../result                              # once status is "succeeded"
+```
+
+```python
+from persistora_extract_sdk import PersistoraClient
+
+with PersistoraClient("http://localhost:8000") as client:
+    result = client.extract_file("invoice.pdf", template="invoice")
+    print(result["data"]["total_amount"], result["validation"]["schema_valid"])
+```
+
+```bash
+persistora-extract extract scan.jpg --schema my-schema.json --output result.json
+persistora-extract extract invoice.pdf -t invoice --format csv -o invoice.csv --strict   # exit 3 if validation fails
+```
+
+More: [API reference](docs/API.md) · [runnable examples](examples/) · interactive docs at `/docs`.
+
+## What you get back
+
+```jsonc
+{
+  "data": {"invoice_number": "43777", "invoice_date": "2025-05-31", "total_amount": 2000.0, "line_items": [ ... ]},
+  "fields": [{
+    "path": "invoice_number", "value": "43777", "status": "extracted",
+    "method": "deterministic:next_segment",
+    "evidence": {"page": 1, "text": "Bill To: Invoice Number: 43777", "bbox": [536.98, 112.86, 562.0, 121.86]},
+    "validation": {"status": "valid", "messages": []},
+    "quality": {"kind": "heuristic", "score": 0.88, "level": "high", "signals": ["method=next_segment", "alias_rank=0"]}
+  }, ...],
+  "validation": {"schema_valid": true, "rules": [{"id": "totals_reconcile", "status": "passed", ...}], ...},
+  "document": {"file_type": "pdf", "page_count": 1, "ocr_used": false, ...},
+  "quality_note": "Quality scores are heuristic indicators ... not statistically calibrated probabilities."
+}
+```
+
+## Supported documents
+
+| Format | Notes | Tested |
+|---|---|---|
+| PDF with a text layer | text, words with positions, tables, page previews | yes |
+| Scanned PDF | per-page OCR when a page has no text layer | yes |
+| PNG, JPEG | OCR, previews | yes |
+| DOCX | paragraphs and tables; no page geometry | yes |
+| XLSX | sheets as tables | yes |
+| CSV / TSV, TXT, HTML | text and tables; scripts and styles ignored | yes |
+
+Not supported yet (clear `415` error): TIFF, GIF, WebP, BMP, legacy `.doc`/`.xls`, PPTX,
+archives, password-protected PDFs. File types are detected from content, not from the name.
+
+**Templates:** invoice, receipt, purchase order (P0); bank statement, resume, contract, utility
+bill, shipping document, insurance document (P1). Each is a versioned JSON Schema with label
+aliases and validation rules. Build your own in the schema builder or as a JSON file.
+
+## Extraction modes
+
+| Mode | Provider | Where data goes | Notes |
+|---|---|---|---|
+| `deterministic` (default) | none | nowhere | Label aliases, layout positions, patterns, table columns. Same input, same output |
+| `local_ai` | `ollama`, `openai_compatible` | your machine or private network | Allowed in local-only mode |
+| `cloud_ai` | `openai`, `anthropic`, `gemini` | the provider you configure | Needs `PERSISTORA_LOCAL_ONLY=false` and your key |
+
+OCR uses [RapidOCR](https://github.com/RapidAI/RapidOCR) (ONNX, CPU, models bundled) by
+default, with Tesseract as an option. Model-based extraction sends the document text inside
+delimiters with instructions to treat it as data; returned values are grounded against the
+document and then validated exactly like deterministic results.
+
+## Benchmarks
+
+Measured with `python -m benchmarks.run` on one laptop (8 logical CPUs, CPU only) on
+**synthetic** documents generated by the same team that wrote the rules. Full report, method
+and per-layout rows: [benchmarks/results/LATEST.md](benchmarks/results/LATEST.md).
+
+| Path | Field F1 | Hallucination rate | Table rows correct | Latency p50 per document | Peak memory |
+|---|---|---|---|---|---|
+| Native PDF, deterministic (90 docs) | 99.2% | 0.0% | 100% | 0.027 s | 78 MB |
+| Scanned PNG, deterministic + OCR (36 docs) | 99.1% | 0.0% | 100% | 4.4 s | 561 MB |
+| Unfamiliar invoice wording (`invoice/holdout`, 2 docs) | **46.2%** | 0.0% | 100% | 0.039 s | |
+
+The holdout row is the honest picture for new layouts: the deterministic engine leaves
+fields empty rather than guessing, and AI modes exist for that case. Local and cloud AI modes
+were not benchmarked for this release. No public real-world dataset has been evaluated yet.
+
+## Security and privacy
+
+- Uploads are untrusted: content-based type detection, size, page, pixel, text and
+  ZIP-expansion limits, XML entity protection, and each job runs in a separate process with a
+  timeout and memory limit.
+- Text inside a document is data, never instructions. The pipeline has no tool calling, and
+  documents cannot trigger commands or network requests.
+- Provider keys stay on the server and are redacted from errors and logs.
+- Optional API-key authentication with per-tenant isolation; retention-based deletion.
+- No compliance certification is claimed. Self-hosting keeps data under your control; making
+  your deployment compliant is your responsibility.
+
+See [SECURITY.md](SECURITY.md) and the [threat model](docs/security/THREAT_MODEL.md).
+
+## Limitations
+
+- Accuracy figures are from synthetic documents only; expect lower accuracy on real-world
+  layouts you have not tuned aliases for.
+- Quality scores are heuristics, not calibrated probabilities.
+- No handwriting recognition; OCR is tuned for printed Latin-script text.
+- Multi-column scientific papers, charts, formulas and complex merged-cell tables are out of
+  scope for this alpha.
+- The built-in rate limiter is per process; use a reverse proxy for internet-facing setups.
+- The Docker image and PostgreSQL support are verified in CI, not on every platform.
+
+## Documentation
+
+| Topic | |
+|---|---|
+| Architecture, diagrams and decisions | [docs/architecture](docs/architecture/README.md), [ADRs](docs/adr/README.md) |
+| REST API | [docs/API.md](docs/API.md) (and `/docs` on a running server) |
+| Configuration | [docs/CONFIGURATION.md](docs/CONFIGURATION.md) |
+| Troubleshooting | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) |
+| Security | [SECURITY.md](SECURITY.md), [threat model](docs/security/THREAT_MODEL.md) |
+| Dependencies and licences | [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md) |
+| Benchmarks | [benchmarks/](benchmarks/README.md) |
+| Market research, strategy | [market research](docs/MARKET_RESEARCH.md), [growth](docs/GROWTH_STRATEGY.md), [business model](docs/BUSINESS_MODEL.md), [unit economics](docs/UNIT_ECONOMICS.md) |
+
+## Screenshots
+
+| Playground | Schema builder |
+|---|---|
+| ![Playground](docs/screenshots/playground.png) | ![Schema builder](docs/screenshots/schema-builder.png) |
+| **Templates** | **Job history** |
+| ![Templates](docs/screenshots/templates.png) | ![Jobs](docs/screenshots/jobs.png) |
+
+## Roadmap and contributing
+
+Next: real-world benchmarks, a review queue, webhooks, batch processing, S3-compatible storage
+and integrations (MCP, LangChain, LlamaIndex, n8n). See [ROADMAP.md](ROADMAP.md).
+
+Contributions are welcome: read [CONTRIBUTING.md](CONTRIBUTING.md) and the
+[Code of Conduct](CODE_OF_CONDUCT.md). Please never attach real customer documents to issues.
+
+## License
+
+[Apache License 2.0](LICENSE). Copyright 2026 Persistora Labs. See [NOTICE](NOTICE) for
+third-party attributions.

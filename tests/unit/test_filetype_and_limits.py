@@ -123,3 +123,13 @@ def test_xlsx_external_entities_are_not_resolved(tmp_path, settings):
     except CorruptDocument:
         return  # refused: fine
     assert "TOP-SECRET-XXE-CONTENT" not in doc.text
+
+
+def test_tsv_is_parsed_as_a_table(settings):
+    from persistora_extract.pipeline import parse_document
+
+    data = b"Item\tQty\tPrice\nWidget\t2\t4.50\nGadget\t1\t10.00\n"
+    assert detect_file_type(data, "items.tsv").file_type == FileType.CSV
+    doc = parse_document(data, "items.tsv", settings)
+    rows = doc.pages[0].tables[0].rows
+    assert rows[0] == ["Item", "Qty", "Price"] and rows[2] == ["Gadget", "1", "10.00"]
