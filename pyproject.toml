@@ -65,6 +65,10 @@ dev = [
     "psutil>=6.0",
     "persistora-extract-sdk",
 ]
+# Real-document benchmarks (benchmarks/cord.py): reads the CORD parquet files.
+bench = [
+    "pyarrow>=17",
+]
 
 [build-system]
 requires = ["hatchling>=1.25"]
