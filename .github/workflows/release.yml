@@ -66,7 +66,9 @@ jobs:
           uv run python scripts/bundle_web.py
         env:
           NEXT_TELEMETRY_DISABLED: "1"
-      - run: uv build
+      # Both from the source tree (plain `uv build` makes the wheel from the sdist), so the
+      # bundled UI reaches the wheel even for tags made before the sdist included it.
+      - run: uv build --sdist --wheel
       - run: uv build --package persistora-extract-sdk
       - name: Check the wheel serves the UI
         # A uv-managed Python inside the supported range: the runner's python3 may be newer.
