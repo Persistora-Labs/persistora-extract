@@ -2,6 +2,10 @@
 
 **Any document. Structured data. Your infrastructure.**
 
+**Website and live sample: <https://persistora-labs.github.io/persistora-extract/>.** Select an
+extracted invoice total and see where it came from in the original document, in your browser with
+nothing to install (a precomputed example; your own files need the self-hosted app below).
+
 Open-source, privacy-first document intelligence. Persistora Extract turns PDFs, scans, photos
 and business documents into **validated JSON that matches your schema**, with **evidence for
 every value** (page, supporting text and bounding box). It runs on your own machine or server.

@@ -45,6 +45,12 @@ For UI work with hot reload run `NEXT_PUBLIC_API_BASE=http://127.0.0.1:8000 npm 
 3000) next to `serve`. CORS allows `localhost:3000` by default. The API base can also be set in
 the UI under Settings.
 
+Public website (GitHub Pages): the same app built with `npm run build:site` into
+`apps/web/out-site`, served under `/persistora-extract/`. It has no backend: it shows a sample
+precomputed by `uv run python scripts/build_site_sample.py` (rerun it when the pipeline changes;
+CI fails while the committed sample is stale). Preview it with `npm run serve:site`, test it with
+`npm run e2e:site`. `.github/workflows/pages.yml` deploys it from `main`.
+
 The `Makefile` wraps the common commands (`make test`, `make lint`, `make web-e2e`, `make bench`).
 
 ## Tests
@@ -54,6 +60,7 @@ The `Makefile` wraps the common commands (`make test`, `make lint`, `make web-e2
 | Unit + integration | `uv run pytest -q` | includes OCR and process-isolation tests (`-m "not slow"` skips the slowest) |
 | PostgreSQL | `PERSISTORA_TEST_DATABASE_URL=postgresql+psycopg://... uv run pytest tests/integration` | needs `uv sync --extra postgres`; the database is reset |
 | Web e2e | `cd apps/web && npm run build && npx playwright test` | starts the real server; set `PERSISTORA_PYTHON` to `.venv`'s interpreter |
+| Website e2e | `cd apps/web && npm run build:site && npm run e2e:site` | static site only, desktop and mobile; no Python needed |
 | Docker smoke | `docker build -t pe . && docker run -p 8000:8000 pe` then `python scripts/smoke_test.py` | |
 | Benchmarks | `uv run python -m benchmarks.run` | writes `benchmarks/results/<date>/` |
 
