@@ -1,0 +1,19 @@
+[project]
+name = "persistora-extract-sdk"
+version = "0.1.0a1"
+description = "Python SDK for the Persistora Extract REST API."
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.10"
+authors = [{ name = "Persistora Labs" }]
+dependencies = ["httpx>=0.27"]
+
+[project.urls]
+Repository = "https://github.com/Persistora-Labs/persistora-extract"
+
+[build-system]
+requires = ["hatchling>=1.25"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/persistora_extract_sdk"]
