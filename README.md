@@ -65,7 +65,10 @@ cd apps/web && npm ci && npm run build && cd ../..
 uv run persistora-extract serve --web-dir apps/web/out
 ```
 
-The packages are not on PyPI yet. `pip install .` from a clone works as well.
+The packages are not on PyPI yet. The wheel attached to each GitHub release includes the
+web UI, so `pip install persistora_extract-<version>-py3-none-any.whl` followed by
+`persistora-extract serve` gives you the full app. `pip install .` from a clone works as well
+(API only unless you run `python scripts/bundle_web.py` after building the UI).
 
 ### API, SDK and CLI
 

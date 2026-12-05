@@ -72,6 +72,8 @@ build-backend = "hatchling.build"
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/persistora_extract"]
+# The web UI is built and copied in by scripts/bundle_web.py for releases (it is git-ignored).
+artifacts = ["src/persistora_extract/web/**"]
 
 [tool.hatch.build.targets.sdist]
 include = ["src/persistora_extract", "README.md", "LICENSE", "NOTICE"]

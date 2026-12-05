@@ -45,6 +45,12 @@ Errors share one shape: `{"error": {"code", "message", "request_id"}}`.
 """
 
 
+def bundled_web_dir() -> Path | None:
+    """The web UI shipped inside release wheels (``persistora_extract/web``), if present."""
+    path = Path(__file__).resolve().parent.parent / "web"
+    return path if (path / "index.html").is_file() else None
+
+
 class WebStaticFiles(StaticFiles):
     """Serves the exported web UI.
 
@@ -207,7 +213,7 @@ def create_app(settings: Settings | None = None, *, start_worker: bool | None = 
 
     app.include_router(router)
 
-    web_dir = settings.web_dir
+    web_dir = settings.web_dir or bundled_web_dir()
     if web_dir and Path(web_dir).is_dir():
         app.mount("/", WebStaticFiles(directory=str(web_dir), html=True), name="web")
     else:

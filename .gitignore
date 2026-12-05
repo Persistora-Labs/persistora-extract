@@ -43,3 +43,6 @@ Thumbs.db
 
 # Local tooling
 .claude/
+
+# Web UI bundled into release wheels by scripts/bundle_web.py
+src/persistora_extract/web/
