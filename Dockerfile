@@ -2,7 +2,7 @@
 # Persistora Extract: API + background worker + web UI in one image.
 
 # --- web UI (static export) ------------------------------------------------------------------
-FROM node:24-bookworm-slim AS web
+FROM node:26-bookworm-slim AS web
 WORKDIR /web
 ENV NEXT_TELEMETRY_DISABLED=1
 COPY apps/web/package.json apps/web/package-lock.json ./
