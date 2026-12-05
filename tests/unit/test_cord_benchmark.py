@@ -92,7 +92,7 @@ def test_score_document_counts_spurious_and_ignores_unannotated_fields():
         "rows_paired": 1,
         "pred_rows_matching_sub_items": 0,
     }
-    assert s["unscored_returned"] == {"merchant_name": "Warung"}
+    assert s["unscored_returned"] == ["merchant_name"]  # which field, never the store name
 
 
 def test_alignment_keeps_document_order_and_skips_unmatched_rows():

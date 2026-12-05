@@ -363,7 +363,9 @@ def score_document(pred: dict[str, Any], truth: dict[str, Any]) -> dict[str, Any
                 where = f"line_items[{i if i is not None else '-'}/{j if j is not None else '-'}].{col}"
                 mismatches.append({"field": where, "expected": tv, "got": pv})
         rows["rows_exact"] += exact
-    unscored = {f: pred.get(f) for f in NOT_ANNOTATED if pred.get(f) not in (None, "", [])}
+    # Names only: CORD v2 withheld store and payment labels, so the store names and payment
+    # details the engine reads from the images are not written into the published results.
+    unscored = [f for f in NOT_ANNOTATED if pred.get(f) not in (None, "", [])]
     return {
         "fields": {f: t.__dict__ for f, t in tallies.items()},
         "rows": rows,
