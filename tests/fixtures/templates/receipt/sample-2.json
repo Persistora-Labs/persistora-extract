@@ -1,0 +1,26 @@
+{
+  "layout": "retail",
+  "truth": {
+    "merchant_name": "Maple Grove Bakery",
+    "receipt_number": "452934",
+    "transaction_date": "2025-07-10",
+    "payment_method": "Debit",
+    "currency": "GBP",
+    "line_items": [
+      {
+        "description": "Chocolate cookie",
+        "quantity": null,
+        "amount": 3.25
+      },
+      {
+        "description": "Croissant",
+        "quantity": null,
+        "amount": 6.95
+      }
+    ],
+    "subtotal": 10.2,
+    "tax": 0.84,
+    "tip": null,
+    "total_amount": 11.04
+  }
+}

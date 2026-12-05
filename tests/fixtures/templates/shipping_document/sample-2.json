@@ -1,0 +1,25 @@
+{
+  "layout": "standard",
+  "truth": {
+    "document_number": "BOL806157",
+    "ship_date": "2025-07-02",
+    "shipper_name": "Maple Grove Bakery",
+    "consignee_name": "Atlas Fabrication Ltd",
+    "carrier": "Northstar Carriers",
+    "tracking_number": "1Z6675625581",
+    "number_of_packages": 11,
+    "total_weight": 337.0,
+    "items": [
+      {
+        "description": "Printer paper",
+        "quantity": 4.0,
+        "weight": 219.0
+      },
+      {
+        "description": "Steel brackets",
+        "quantity": 7.0,
+        "weight": 118.0
+      }
+    ]
+  }
+}

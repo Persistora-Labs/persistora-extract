@@ -1,0 +1,40 @@
+{
+  "layout": "alt_labels",
+  "truth": {
+    "po_number": "PO-2024517",
+    "order_date": "2024-04-29",
+    "delivery_date": "2024-05-20",
+    "buyer_name": "Juniper Cloud Services",
+    "supplier_name": "Silverline Logistics",
+    "ship_to": "1756 Harbor Road, Springfield, IL 62704",
+    "payment_terms": "Net 30",
+    "currency": null,
+    "line_items": [
+      {
+        "item_code": "SKU-7101",
+        "description": "Design workshop",
+        "quantity": 10,
+        "unit_price": 35,
+        "amount": 350
+      },
+      {
+        "item_code": "SKU-4217",
+        "description": "Wireless keyboard",
+        "quantity": 1,
+        "unit_price": 89,
+        "amount": 89
+      },
+      {
+        "item_code": "SKU-2135",
+        "description": "Data migration",
+        "quantity": 5,
+        "unit_price": 19.99,
+        "amount": 99.95
+      }
+    ],
+    "subtotal": 538.95,
+    "tax": 37.73,
+    "shipping": 25.0,
+    "total_amount": 601.68
+  }
+}

@@ -1,0 +1,36 @@
+{
+  "layout": "classic",
+  "truth": {
+    "invoice_number": "43777",
+    "invoice_date": "2025-05-31",
+    "due_date": "2025-06-30",
+    "vendor_name": "Atlas Fabrication Ltd",
+    "customer_name": "Juniper Cloud Services",
+    "po_number": null,
+    "payment_terms": "Due on receipt",
+    "currency": null,
+    "line_items": [
+      {
+        "description": "Training session (half day)",
+        "quantity": 12,
+        "unit_price": 35,
+        "amount": 420
+      },
+      {
+        "description": "Design workshop",
+        "quantity": 12,
+        "unit_price": 120,
+        "amount": 1440
+      },
+      {
+        "description": "USB-C docking station",
+        "quantity": 4,
+        "unit_price": 35,
+        "amount": 140
+      }
+    ],
+    "subtotal": 2000,
+    "tax": 0.0,
+    "total_amount": 2000.0
+  }
+}

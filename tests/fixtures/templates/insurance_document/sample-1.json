@@ -1,0 +1,15 @@
+{
+  "layout": "standard",
+  "truth": {
+    "insurer_name": "Keystone Mutual Insurance",
+    "policy_number": "POL-1653736",
+    "policyholder_name": "Copperleaf Studio",
+    "policy_type": "General Liability",
+    "effective_date": "2024-12-13",
+    "expiration_date": "2025-12-13",
+    "premium_amount": 1200.0,
+    "deductible": 2500.0,
+    "coverage_limit": 1000000.0,
+    "currency": null
+  }
+}

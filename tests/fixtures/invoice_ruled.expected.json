@@ -1,0 +1,33 @@
+{
+  "invoice_number": "INV-86007",
+  "invoice_date": "2025-04-16",
+  "due_date": "2025-05-31",
+  "vendor_name": "Juniper Cloud Services",
+  "customer_name": "Northwind Traders",
+  "po_number": null,
+  "payment_terms": "Net 15",
+  "currency": "USD",
+  "line_items": [
+    {
+      "description": "Security audit",
+      "quantity": 4,
+      "unit_price": 133.5,
+      "amount": 534.0
+    },
+    {
+      "description": "Training session (half day)",
+      "quantity": 12,
+      "unit_price": 1250,
+      "amount": 15000
+    },
+    {
+      "description": "Network switch 24-port",
+      "quantity": 2,
+      "unit_price": 19.99,
+      "amount": 39.98
+    }
+  ],
+  "subtotal": 15573.98,
+  "tax": 1557.4,
+  "total_amount": 17131.38
+}

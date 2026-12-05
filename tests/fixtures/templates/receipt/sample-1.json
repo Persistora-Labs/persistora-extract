@@ -1,0 +1,31 @@
+{
+  "layout": "cafe",
+  "truth": {
+    "merchant_name": "Granite Peak Outfitters",
+    "receipt_number": "558721",
+    "transaction_date": "2024-12-13",
+    "payment_method": "Cash",
+    "currency": null,
+    "line_items": [
+      {
+        "description": "Green tea",
+        "quantity": 2,
+        "amount": 5.0
+      },
+      {
+        "description": "Chocolate cookie",
+        "quantity": null,
+        "amount": 3.75
+      },
+      {
+        "description": "Orange juice",
+        "quantity": null,
+        "amount": 3.25
+      }
+    ],
+    "subtotal": 12.0,
+    "tax": 0.99,
+    "tip": 1.8,
+    "total_amount": 14.79
+  }
+}

@@ -1,0 +1,35 @@
+{
+  "layout": "standard",
+  "truth": {
+    "document_number": "BOL488122",
+    "ship_date": "2024-03-10",
+    "shipper_name": "Atlas Fabrication Ltd",
+    "consignee_name": "Maple Grove Bakery",
+    "carrier": "Blue Line Freight",
+    "tracking_number": "1Z9542322072",
+    "number_of_packages": 36,
+    "total_weight": 514.0,
+    "items": [
+      {
+        "description": "LED panels",
+        "quantity": 12.0,
+        "weight": 87.0
+      },
+      {
+        "description": "Cable reels",
+        "quantity": 11.0,
+        "weight": 195.0
+      },
+      {
+        "description": "Printer paper",
+        "quantity": 12.0,
+        "weight": 42.0
+      },
+      {
+        "description": "Steel brackets",
+        "quantity": 1.0,
+        "weight": 190.0
+      }
+    ]
+  }
+}

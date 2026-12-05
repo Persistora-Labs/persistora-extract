@@ -1,0 +1,60 @@
+{
+  "layout": "standard",
+  "truth": {
+    "bank_name": "First Harbor Bank",
+    "account_holder": "Priya Raman",
+    "account_number": "2458530773",
+    "statement_date": null,
+    "period_start": "2024-03-01",
+    "period_end": "2024-03-31",
+    "currency": null,
+    "opening_balance": 5582.21,
+    "total_credits": 1434.8,
+    "total_debits": 1049.55,
+    "closing_balance": 5967.46,
+    "transactions": [
+      {
+        "date": "2024-03-05",
+        "description": "ATM withdrawal",
+        "debit": 359.46,
+        "credit": null,
+        "balance": 5222.75
+      },
+      {
+        "date": "2024-03-08",
+        "description": "Online subscription",
+        "debit": 61.6,
+        "credit": null,
+        "balance": 5161.15
+      },
+      {
+        "date": "2024-03-11",
+        "description": "Transfer from savings",
+        "debit": null,
+        "credit": 1434.8,
+        "balance": 6595.95
+      },
+      {
+        "date": "2024-03-13",
+        "description": "Online subscription",
+        "debit": 155.21,
+        "credit": null,
+        "balance": 6440.74
+      },
+      {
+        "date": "2024-03-16",
+        "description": "Grocery store",
+        "debit": 307.5,
+        "credit": null,
+        "balance": 6133.24
+      },
+      {
+        "date": "2024-03-18",
+        "description": "Online subscription",
+        "debit": 165.78,
+        "credit": null,
+        "balance": 5967.46
+      }
+    ]
+  }
+}

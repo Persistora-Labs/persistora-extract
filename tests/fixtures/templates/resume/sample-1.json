@@ -1,0 +1,16 @@
+{
+  "layout": "standard",
+  "truth": {
+    "full_name": "Avery Johnson",
+    "email": "avery.johnson@example.com",
+    "phone": "+1 555 168 6501",
+    "summary": "Software engineer with experience building data platforms and APIs for finance teams.",
+    "skills": [
+      "SQL",
+      "Git",
+      "Machine learning",
+      "Python",
+      "Kubernetes"
+    ]
+  }
+}

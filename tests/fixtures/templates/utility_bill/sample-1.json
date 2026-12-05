@@ -1,0 +1,18 @@
+{
+  "layout": "standard",
+  "truth": {
+    "provider_name": "Metro Water Utility",
+    "account_number": "922-729120",
+    "customer_name": "Lena Fischer",
+    "service_address": "3484 Oak Avenue, Toronto, ON M5V 2T6",
+    "bill_date": "2024-05-09",
+    "due_date": "2024-05-30",
+    "billing_period_start": "2024-04-08",
+    "usage_quantity": 309.0,
+    "previous_balance": 80.17,
+    "payments_received": 80.17,
+    "current_charges": 55.76,
+    "total_amount_due": 55.76,
+    "currency": null
+  }
+}

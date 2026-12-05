@@ -1,0 +1,67 @@
+{
+  "layout": "standard",
+  "truth": {
+    "bank_name": "Summit Federal Credit Union",
+    "account_holder": "Arjun Mehta",
+    "account_number": "8778457006",
+    "statement_date": null,
+    "period_start": "2024-10-01",
+    "period_end": "2024-10-31",
+    "currency": null,
+    "opening_balance": 5010.43,
+    "total_credits": 5505.55,
+    "total_debits": 1325.39,
+    "closing_balance": 9190.59,
+    "transactions": [
+      {
+        "date": "2024-10-04",
+        "description": "Transfer from savings",
+        "debit": null,
+        "credit": 2380.96,
+        "balance": 7391.39
+      },
+      {
+        "date": "2024-10-08",
+        "description": "Transfer from savings",
+        "debit": null,
+        "credit": 1098.32,
+        "balance": 8489.71
+      },
+      {
+        "date": "2024-10-12",
+        "description": "Online subscription",
+        "debit": 212.02,
+        "credit": null,
+        "balance": 8277.69
+      },
+      {
+        "date": "2024-10-15",
+        "description": "Refund",
+        "debit": null,
+        "credit": 2026.27,
+        "balance": 10303.96
+      },
+      {
+        "date": "2024-10-18",
+        "description": "Electric utility",
+        "debit": 349.78,
+        "credit": null,
+        "balance": 9954.18
+      },
+      {
+        "date": "2024-10-20",
+        "description": "Grocery store",
+        "debit": 370.11,
+        "credit": null,
+        "balance": 9584.07
+      },
+      {
+        "date": "2024-10-23",
+        "description": "Card purchase",
+        "debit": 393.48,
+        "credit": null,
+        "balance": 9190.59
+      }
+    ]
+  }
+}

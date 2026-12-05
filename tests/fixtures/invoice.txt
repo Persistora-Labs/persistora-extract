@@ -1,0 +1,15 @@
+Maple Grove Bakery
+INVOICE
+
+Invoice Number: MG-3301
+Invoice Date: 03/14/2024
+Due Date: 04/13/2024
+Bill To: Riverbend Coffee Roasters
+
+Description          Qty    Unit Price    Amount
+Sourdough loaves      20          4.50     90.00
+Croissants (dozen)     5         18.00     90.00
+
+Subtotal: 180.00
+Tax: 14.40
+Total Due: 194.40

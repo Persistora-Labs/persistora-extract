@@ -1,0 +1,15 @@
+{
+  "layout": "standard",
+  "truth": {
+    "insurer_name": "Keystone Mutual Insurance",
+    "policy_number": "POL-5096481",
+    "policyholder_name": "Bluebird Analytics LLC",
+    "policy_type": "General Liability",
+    "effective_date": "2024-06-03",
+    "expiration_date": "2025-06-03",
+    "premium_amount": 1200.0,
+    "deductible": 1000.0,
+    "coverage_limit": 1000000.0,
+    "currency": null
+  }
+}

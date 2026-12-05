@@ -1,0 +1,44 @@
+{
+  "po_number": "PO-2024446",
+  "order_date": "2025-07-12",
+  "delivery_date": "2025-08-11",
+  "buyer_name": "Kestrel Engineering",
+  "supplier_name": "Harbor & Pine Supply Co.",
+  "ship_to": "8841 Elm Drive, Springfield, IL 62704",
+  "payment_terms": "Net 30",
+  "currency": "USD",
+  "line_items": [
+    {
+      "item_code": "SKU-4088",
+      "description": "USB-C docking station",
+      "quantity": 3,
+      "unit_price": 49.5,
+      "amount": 148.5
+    },
+    {
+      "item_code": "SKU-4450",
+      "description": "Consulting services",
+      "quantity": 5,
+      "unit_price": 1875.0,
+      "amount": 9375.0
+    },
+    {
+      "item_code": "SKU-2433",
+      "description": "Office chairs",
+      "quantity": 2,
+      "unit_price": 4.5,
+      "amount": 9.0
+    },
+    {
+      "item_code": "SKU-6428",
+      "description": "Network switch 24-port",
+      "quantity": 12,
+      "unit_price": 52.5,
+      "amount": 630.0
+    }
+  ],
+  "subtotal": 10162.5,
+  "tax": 711.38,
+  "shipping": 0.0,
+  "total_amount": 10873.88
+}
