@@ -1,0 +1,67 @@
+# Changelog
+
+All notable changes to this project are documented here. The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the project uses
+[Semantic Versioning](https://semver.org/) (Python packages use the PEP 440 spelling, e.g.
+`0.1.0a1` for `v0.1.0-alpha.1`).
+
+## [Unreleased]
+
+## [0.1.0-alpha.1] - 2026-12-05
+
+First public alpha. Everything below is implemented and covered by automated tests; see
+`docs/REPORT.md` for the test and benchmark runs behind this release.
+
+### Added
+
+- **Document parsing** for native PDF, scanned PDF, PNG, JPEG, DOCX, XLSX, CSV/TSV, TXT and HTML:
+  text per page with line and word geometry (PDF and images), tables, key-value pairs, metadata,
+  page previews and keyword-based document classification. File type is detected from content.
+- **Local OCR** with RapidOCR (ONNX, CPU; Apache-2.0) by default, Tesseract as an optional
+  engine, automatic per-page OCR for pages without a text layer.
+- **Schema-driven extraction** from built-in templates or any JSON Schema (2020-12 subset), in
+  three modes: `deterministic` (rules and layout, no AI), `local_ai` (Ollama or any
+  OpenAI-compatible local server) and `cloud_ai` (OpenAI, Anthropic, Gemini; bring your own key).
+- **Per-field results**: value, status, method, evidence (page, text, bounding box), validation
+  messages and a *heuristic* quality score that is labelled as not calibrated. AI results are
+  grounded against the document text; values that cannot be found are flagged, never silently
+  kept as verified.
+- **Validation**: JSON Schema validation, type normalisation (dates, amounts with US/EU
+  separators, currencies) and cross-field rules (sums, line-item math, date order).
+- **Nine templates**: invoice, receipt and purchase order (P0); bank statement, resume,
+  contract, utility bill, shipping document and insurance document (P1).
+- **REST API** (FastAPI, OpenAPI at `/docs`): documents, asynchronous extraction jobs with
+  cancellation, results, manual corrections, JSON/CSV export, templates, saved schemas,
+  settings, providers and bundled samples. Request IDs, idempotency keys, cursor pagination,
+  per-client and per-tenant rate limits, a structured error envelope, `/health`, `/ready` and `/metrics`.
+- **Durable job worker** backed by the database (SQLite or PostgreSQL) with heartbeats, automatic
+  retries with backoff, stale-job recovery, timeouts, process isolation and data retention.
+- **Optional API-key authentication** with per-key tenant isolation (`persistora-extract keys`).
+- **Web UI** (Next.js static export served by the API): landing page with a live demo on bundled
+  samples, playground with evidence highlighting on page previews, corrections and export,
+  schema builder, template gallery, job history, results page, settings and quickstart.
+- **CLI** (`persistora-extract parse|extract|serve|templates|keys|db`) and a **Python SDK**
+  (`persistora-extract-sdk`, synchronous client).
+- **Security controls**: upload size, page, pixel, text and ZIP-expansion limits; local-only
+  network guard for AI providers; secrets redaction; filename sanitisation; CSV formula
+  injection protection; security headers.
+- **Benchmarks**: synthetic dataset generator for all templates and a benchmark runner with
+  field, table, latency, throughput and memory metrics. Results in `benchmarks/results/`.
+- **Deployment**: Docker image (non-root, read-only root filesystem), Docker Compose with
+  optional PostgreSQL and Ollama profiles, `.env.example`, Makefile.
+- **CI**: lint, tests on Linux/Windows/macOS and Python 3.11–3.13, PostgreSQL, Playwright
+  end-to-end tests and a Docker smoke test.
+
+### Known limitations
+
+- Accuracy figures come from a synthetic dataset written by the same team as the rules; no
+  public real-world benchmark has been run yet. The deterministic engine misses many fields on
+  layouts with unfamiliar label wording (see the `invoice/holdout` benchmark row).
+- Local and cloud AI modes are tested against recorded provider responses, not live models, in
+  CI. They were not benchmarked for this release.
+- Handwriting, rotated scans beyond small angles, multi-column scientific papers, charts and
+  formulas are out of scope for this alpha.
+- See [SECURITY.md](SECURITY.md) and `docs/security/THREAT_MODEL.md` for security limitations.
+
+[Unreleased]: https://github.com/Persistora-Labs/persistora-extract/compare/v0.1.0-alpha.1...HEAD
+[0.1.0-alpha.1]: https://github.com/Persistora-Labs/persistora-extract/releases/tag/v0.1.0-alpha.1
