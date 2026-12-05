@@ -1,0 +1,38 @@
+name: Release
+
+# Builds the Python package, the SDK and the container image for a version tag and attaches
+# the distributions to a draft GitHub release. Publishing to PyPI or a container registry is
+# intentionally not automated yet: it needs a configured trusted publisher and owner approval.
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: astral-sh/setup-uv@v10
+        with:
+          version: "0.13.13"
+      - run: uv sync --frozen
+      - run: uv run pytest -q -m "not slow"
+      - run: uv build
+      - run: uv build --package persistora-extract-sdk
+      - uses: actions/upload-artifact@v7
+        with:
+          name: dist
+          path: dist/
+      - name: Draft GitHub release with distributions
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v3
+        with:
+          draft: true
+          prerelease: ${{ contains(github.ref_name, 'alpha') || contains(github.ref_name, 'beta') || contains(github.ref_name, 'rc') }}
+          files: dist/*
+          body_path: docs/releases/${{ github.ref_name }}.md

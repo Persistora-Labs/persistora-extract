@@ -1,0 +1,49 @@
+name: Bug report
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting. **Never attach real customer or personal documents.** If a document is needed to
+        reproduce the problem, please create a synthetic one (see `benchmarks/synthetic.py`) or redact it.
+        Security problems: please follow SECURITY.md instead of opening an issue.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What did you do, what did you expect, and what happened instead?
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. persistora-extract extract sample.pdf --template invoice
+        2. ...
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Version
+      placeholder: "persistora-extract version  →  0.1.0a1"
+    validations:
+      required: true
+  - type: dropdown
+    id: surface
+    attributes:
+      label: Where
+      options: [Web UI, REST API, Python SDK, CLI, Docker image, Other]
+  - type: input
+    id: env
+    attributes:
+      label: Environment
+      placeholder: OS, Python version, Docker or pip, extraction mode/provider
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant output
+      description: Error codes and request IDs help. Remove secrets and personal data.
+      render: text
