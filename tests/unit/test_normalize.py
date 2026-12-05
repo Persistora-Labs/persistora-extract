@@ -24,6 +24,9 @@ from persistora_extract.extraction.normalize import (
         ("1 234,56", 1234.56, None),
         ("12", 12.0, None),
         ("1,234,567.89", 1234567.89, None),
+        ("Rp 39.600", 39600.0, "IDR"),  # Indonesian rupiah: whole amounts, dot grouping
+        ("Rp224,908", 224908.0, "IDR"),
+        ("RP. 12.000", 12000.0, "IDR"),
     ],
 )
 def test_parse_number(text, value, currency):
@@ -79,5 +82,7 @@ def test_currency_and_enum():
     assert find_currency_code("Amount due EUR 12,00") == "EUR"
     assert find_currency_code("Total $12.00") is None  # '$' alone is ambiguous: never guessed
     assert find_currency_code("Total ₹ 500") == "INR"
+    assert find_currency_code("Total Rp 39.600") == "IDR"
+    assert find_currency_code("Corporate Rpt 5") is None  # only "Rp" right before an amount
     assert match_enum("paid", ["Paid", "Unpaid"]) == "Paid"
     assert match_enum("other", ["Paid"]) is None
