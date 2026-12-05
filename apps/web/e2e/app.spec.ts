@@ -21,6 +21,9 @@ test("landing page demo runs a real extraction on a bundled sample", async ({ pa
   await expect(page.getByTestId("schema-valid")).toHaveText("Schema valid");
   // Evidence boxes are drawn on the rendered page preview.
   await expect(page.getByTestId("page-preview").locator("button").first()).toBeVisible();
+  // The honest comparison and integration examples are part of the landing page.
+  await expect(page.getByTestId("comparison")).toContainText("Alpha. Measured on synthetic documents only");
+  await expect(page.getByTestId("integration-examples")).toContainText("extract_file");
 });
 
 test("playground: upload, extract, inspect evidence, correct, export, delete", async ({ page, request }) => {

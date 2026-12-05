@@ -31,7 +31,73 @@ const FEATURES = [
   ["Honest quality signals", "Per-field heuristic quality from method, OCR confidence, grounding and validation. Labelled as heuristic, not as calibrated confidence."],
   ["Schema-driven", "Nine versioned templates, or any JSON Schema with aliases and cross-field rules."],
   ["API, SDK and CLI", "REST API with idempotency keys, pagination and async jobs; Python SDK; a CLI for batch scripts."],
-  ["Open source", "Apache-2.0. Permissively licensed dependencies; no AGPL components in the core."],
+  ["Open source", "Apache-2.0. No GPL or AGPL code in the core; every dependency licence is reviewed and documented."],
+];
+
+const REPO = "https://github.com/Persistora-Labs/persistora-extract";
+
+const INTEGRATION: { label: string; code: string }[] = [
+  {
+    label: "Python SDK",
+    code: `from persistora_extract_sdk import PersistoraClient
+
+with PersistoraClient("http://localhost:8000") as client:
+    result = client.extract_file("invoice.pdf", template="invoice")
+    print(result["data"]["total_amount"])`,
+  },
+  {
+    label: "REST API",
+    code: `curl -F file=@invoice.pdf http://localhost:8000/v1/documents
+curl -H 'Content-Type: application/json' \\
+  -d '{"document_id": "<id>", "template": "invoice"}' \\
+  http://localhost:8000/v1/extractions
+curl http://localhost:8000/v1/extractions/<job>/result`,
+  },
+  {
+    label: "CLI",
+    code: `# from a clone of the repository (PyPI package not published yet)
+pip install .
+persistora-extract extract invoice.pdf --template invoice --format data`,
+  },
+];
+
+// Facts only: deployment and pricing as published by each vendor (docs/MARKET_RESEARCH.md, accessed 2026-12-05).
+const COMPARISON: { row: string; ours: string; cloud: string; hosted: string; oss: string }[] = [
+  {
+    row: "Where documents are processed",
+    ours: "Your machine or server, by default",
+    cloud: "Provider cloud (Azure also offers containers, with approval and a commitment)",
+    hosted: "Vendor cloud; VPC or on-prem on enterprise contracts",
+    oss: "Your machine",
+  },
+  {
+    row: "Output",
+    ours: "Your schema as validated JSON, with evidence per field",
+    cloud: "Text, layout and prebuilt document models",
+    hosted: "Parsed documents and schema extraction",
+    oss: "Parsed text, layout and tables; extraction into your schema is up to you",
+  },
+  {
+    row: "Works with no AI model",
+    ours: "Yes: rules, layout and local OCR",
+    cloud: "Not applicable (managed models)",
+    hosted: "No",
+    oss: "Yes (parsing)",
+  },
+  {
+    row: "Maturity",
+    ours: "Alpha. Measured on synthetic documents only",
+    cloud: "Production services",
+    hosted: "Production services",
+    oss: "Established projects with large communities",
+  },
+  {
+    row: "Published price",
+    ours: "Free (Apache-2.0); you pay for your own compute and any model key you add",
+    cloud: "From about $1.50 per 1,000 pages for OCR; prebuilt extraction about $10 per 1,000 pages",
+    hosted: "Per page or credit, with free allowances",
+    oss: "Free (check each licence and model weights licence)",
+  },
 ];
 
 export default function Home() {
@@ -74,7 +140,7 @@ export default function Home() {
           <Link href="/quickstart/" className="btn-secondary px-5 py-2.5">
             Quickstart
           </Link>
-          <a href="https://github.com/Persistora-Labs/persistora-extract" className="btn-secondary px-5 py-2.5">
+          <a href={REPO} className="btn-secondary px-5 py-2.5">
             GitHub
           </a>
         </div>
@@ -138,6 +204,94 @@ export default function Home() {
         </div>
       </section>
 
+      <section className="pb-12" aria-labelledby="integrate">
+        <h2 id="integrate" className="text-center text-2xl font-semibold text-slate-900">
+          Integrate in a few lines
+        </h2>
+        <p className="mx-auto mt-2 max-w-2xl text-center text-sm text-slate-600">
+          The same pipeline behind the REST API, the Python SDK and the CLI.{" "}
+          <Link href="/quickstart/" className="text-brand-700 underline">
+            Full quickstart
+          </Link>{" "}
+          · interactive API reference at <a href="/docs" className="text-brand-700 underline">/docs</a>
+        </p>
+        <div className="mx-auto mt-6 grid max-w-4xl gap-3" data-testid="integration-examples">
+          {INTEGRATION.map((ex) => (
+            <div key={ex.label} className="card min-w-0 p-4">
+              <h3 className="text-sm font-medium text-slate-900">{ex.label}</h3>
+              <pre className="code mt-2 text-xs">{ex.code}</pre>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="pb-12" aria-labelledby="compare">
+        <h2 id="compare" className="text-center text-2xl font-semibold text-slate-900">
+          How it compares
+        </h2>
+        <p className="mx-auto mt-2 max-w-3xl text-center text-sm text-slate-600">
+          An honest picture. If you need the best accuracy on varied real-world documents today and may send documents to a cloud
+          provider, a mature cloud service is likely the better choice. Persistora Extract is for teams that need documents to stay on
+          their own infrastructure, with output they can verify.
+        </p>
+        <div className="card mt-6 overflow-x-auto">
+          <table className="w-full min-w-[760px] text-left text-sm" data-testid="comparison">
+            <thead className="bg-slate-50 text-xs text-slate-600">
+              <tr>
+                <th className="p-3 font-medium"></th>
+                <th className="p-3 font-semibold text-slate-900">Persistora Extract</th>
+                <th className="p-3 font-medium">Cloud document APIs (AWS Textract, Azure Document Intelligence, Google Document AI)</th>
+                <th className="p-3 font-medium">Hosted parsing APIs (e.g. Reducto, LlamaParse, Extend)</th>
+                <th className="p-3 font-medium">Open-source parsers (e.g. Docling, Unstructured, Marker)</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 align-top">
+              {COMPARISON.map((c) => (
+                <tr key={c.row}>
+                  <th className="p-3 text-xs font-medium text-slate-600">{c.row}</th>
+                  <td className="p-3 text-slate-900">{c.ours}</td>
+                  <td className="p-3 text-slate-700">{c.cloud}</td>
+                  <td className="p-3 text-slate-700">{c.hosted}</td>
+                  <td className="p-3 text-slate-700">{c.oss}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <p className="mt-2 text-xs text-slate-500">
+          Deployment options and prices as published by each vendor, reviewed 2026-12-05 (sources in docs/MARKET_RESEARCH.md). Prices
+          change; check the vendor before deciding.
+        </p>
+      </section>
+
+      <section className="mb-12 grid gap-3 md:grid-cols-2" aria-labelledby="roadmap">
+        <div className="card p-6">
+          <h2 id="roadmap" className="text-lg font-semibold text-slate-900">
+            Community roadmap
+          </h2>
+          <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-slate-700">
+            <li>Benchmarks on licensed public real-world datasets, and on local models</li>
+            <li>Review queue for low-quality fields, with an audit trail of corrections</li>
+            <li>Webhooks, batch processing and S3-compatible storage</li>
+            <li>Integrations: MCP server, LangChain and LlamaIndex loaders, n8n node</li>
+            <li>More formats: multi-page TIFF, WebP, PPTX, email</li>
+          </ul>
+          <a href={`${REPO}/blob/main/ROADMAP.md`} className="mt-3 inline-block text-sm text-brand-700 underline">
+            Full roadmap
+          </a>
+        </div>
+        <div className="card p-6">
+          <h2 className="text-lg font-semibold text-slate-900">Managed services (exploratory)</h2>
+          <p className="mt-3 text-sm text-slate-700">
+            The open-source edition is complete on its own and stays free. For teams that would rather not run it, we are exploring
+            managed hosting, a hosted extraction API, team review workflows and support. Nothing is for sale yet.
+          </p>
+          <a href={`${REPO}/discussions`} className="mt-3 inline-block text-sm text-brand-700 underline">
+            Tell us what you need
+          </a>
+        </div>
+      </section>
+
       <section className="card mb-4 p-6">
         <h2 className="text-lg font-semibold text-slate-900">What this alpha is, and is not</h2>
         <ul className="mt-3 grid gap-2 text-sm text-slate-700 md:grid-cols-2">
@@ -149,7 +303,15 @@ export default function Home() {
           <li>✗ No compliance certification (SOC 2, HIPAA, …). Self-hosting keeps data under your control; compliance is your deployment&apos;s responsibility.</li>
         </ul>
         <p className="mt-3 text-sm text-slate-600">
-          Benchmark method and numbers: <code>benchmarks/results/LATEST.md</code> in the repository.
+          Benchmark method and numbers:{" "}
+          <a href={`${REPO}/blob/main/benchmarks/results/LATEST.md`} className="text-brand-700 underline">
+            benchmarks/results/LATEST.md
+          </a>
+          . Dependency licences:{" "}
+          <a href={`${REPO}/blob/main/docs/DEPENDENCIES.md`} className="text-brand-700 underline">
+            docs/DEPENDENCIES.md
+          </a>
+          .
         </p>
       </section>
     </div>
