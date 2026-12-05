@@ -157,7 +157,13 @@ and per-layout rows: [benchmarks/results/LATEST.md](benchmarks/results/LATEST.md
 
 The holdout row is the honest picture for new layouts: the deterministic engine leaves
 fields empty rather than guessing, and AI modes exist for that case. Local and cloud AI modes
-were not benchmarked for this release. No public real-world dataset has been evaluated yet.
+were not benchmarked for this release.
+
+**Real receipts.** On 100 photographed Indonesian receipts (the public CORD v2 test split,
+CC BY 4.0), the default local pipeline scores F1 68.6% on the total, 80.3% on the subtotal,
+32.0% on tax and 63.8% on line-item amounts, 56.0% over all scored fields. These figures
+apply to this receipt type only. No real invoices have been measured yet. Method, failures
+and how to reproduce: [benchmarks/results/CORD_RECEIPTS.md](benchmarks/results/CORD_RECEIPTS.md).
 
 ## Security and privacy
 
@@ -175,8 +181,9 @@ See [SECURITY.md](SECURITY.md) and the [threat model](docs/security/THREAT_MODEL
 
 ## Limitations
 
-- Accuracy figures are from synthetic documents only; expect lower accuracy on real-world
-  layouts you have not tuned aliases for.
+- Real-document accuracy has been measured only on photographed Indonesian receipts (CORD v2,
+  overall F1 56%). All other figures, invoices included, come from synthetic documents. Expect
+  lower accuracy on layouts you have not tuned aliases for.
 - Quality scores are heuristics, not calibrated probabilities.
 - No handwriting recognition; OCR is tuned for printed Latin-script text.
 - Multi-column scientific papers, charts, formulas and complex merged-cell tables are out of

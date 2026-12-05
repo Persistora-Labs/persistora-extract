@@ -19,8 +19,11 @@ The five foundation milestones are done (details in [CHANGELOG.md](CHANGELOG.md)
 
 Accuracy and evidence first, then integrations.
 
-1. **Real-world evaluation.** Benchmark on public datasets whose licences allow it (candidates:
-   FUNSD, CORD, SROIE; each needs a licence review) and publish the results, good or bad.
+1. **Real-world evaluation.** Benchmark on public datasets whose licences allow it and publish
+   the results, good or bad. Done for photographed receipts: CORD v2 (CC BY 4.0), see
+   [benchmarks/results/CORD_RECEIPTS.md](benchmarks/results/CORD_RECEIPTS.md). Still open:
+   a real invoice set with clear terms. DocILE needs an access request for research use, and
+   SROIE's terms could not be confirmed at the source. FUNSD (forms) also remains.
 2. **Live local-model benchmark.** Measure `local_ai` with Ollama models on the synthetic and
    public sets, including latency and memory on CPU-only machines.
 3. **Better deterministic coverage** of unfamiliar label wording (the `invoice/holdout` gap),

@@ -1,0 +1,283 @@
+{
+  "config": {
+    "split": "test",
+    "label": "candidate",
+    "limit": null,
+    "template": "receipt",
+    "mode": "deterministic",
+    "ocr": "auto (RapidOCR)"
+  },
+  "dataset": {
+    "name": "naver-clova-ix/cord-v2",
+    "revision": "7f0115a4b758a71d6473b8d085751692da2fef98",
+    "file": "data/test-00000-of-00001-9c204eb3f4e11791.parquet",
+    "sha256": "51c65f1788faff392abe2a0b55b023eb23e9be551c509138eaa3a832514224e7",
+    "license": "CC BY 4.0",
+    "source": "https://github.com/clovaai/cord"
+  },
+  "code": {
+    "commit": "1dedb15d69ebad355c058cb0f4538397ce4486c2",
+    "src_modified": false
+  },
+  "environment": {
+    "timestamp_utc": "2026-12-05T15:08:39+00:00",
+    "os": "Windows-11-10.0.26300-SP0",
+    "cpu": "Intel64 Family 6 Model 142 Stepping 10, GenuineIntel",
+    "logical_cpus": 8,
+    "ram_gb": 15.8,
+    "python": "3.12.10",
+    "packages": {
+      "persistora-extract": "0.1.0a1",
+      "pdfplumber": "0.11.11",
+      "pypdfium2": "5.15.2",
+      "rapidocr": "3.10.0",
+      "onnxruntime": "1.32.0",
+      "pillow": "13.0.0"
+    },
+    "gpu_used": false
+  },
+  "peak_rss_mb": 2172.2,
+  "wall_time_s": 211.38,
+  "results": {
+    "documents": 100,
+    "processed": 100,
+    "failures": [],
+    "overall": {
+      "leaves": 1276,
+      "precision": 0.6583,
+      "recall": 0.4869,
+      "f1": 0.5598,
+      "exact_accuracy": 0.511,
+      "normalized_accuracy": 0.5118,
+      "missing_rate": 0.4259,
+      "wrong_value_rate": 0.1178,
+      "hallucination_rate": 0.2239,
+      "counts": {
+        "truth_present": 918,
+        "pred_present": 679,
+        "missing": 391,
+        "wrong": 80,
+        "spurious": 152
+      }
+    },
+    "per_field": {
+      "total_amount": {
+        "leaves": 100,
+        "precision": 0.7838,
+        "recall": 0.6105,
+        "f1": 0.6864,
+        "exact_accuracy": 0.62,
+        "normalized_accuracy": 0.62,
+        "missing_rate": 0.2316,
+        "wrong_value_rate": 0.2027,
+        "hallucination_rate": 0.0135,
+        "counts": {
+          "truth_present": 95,
+          "pred_present": 74,
+          "missing": 22,
+          "wrong": 15,
+          "spurious": 1
+        }
+      },
+      "subtotal": {
+        "leaves": 100,
+        "precision": 0.9574,
+        "recall": 0.6923,
+        "f1": 0.8035,
+        "exact_accuracy": 0.78,
+        "normalized_accuracy": 0.78,
+        "missing_rate": 0.3077,
+        "wrong_value_rate": 0.0,
+        "hallucination_rate": 0.0426,
+        "counts": {
+          "truth_present": 65,
+          "pred_present": 47,
+          "missing": 20,
+          "wrong": 0,
+          "spurious": 2
+        }
+      },
+      "tax": {
+        "leaves": 98,
+        "precision": 0.8889,
+        "recall": 0.1951,
+        "f1": 0.32,
+        "exact_accuracy": 0.6633,
+        "normalized_accuracy": 0.6633,
+        "missing_rate": 0.7805,
+        "wrong_value_rate": 0.1111,
+        "hallucination_rate": 0.0,
+        "counts": {
+          "truth_present": 41,
+          "pred_present": 9,
+          "missing": 32,
+          "wrong": 1,
+          "spurious": 0
+        }
+      },
+      "line_items.description": {
+        "leaves": 326,
+        "precision": 0.4534,
+        "recall": 0.4263,
+        "f1": 0.4394,
+        "exact_accuracy": 0.3282,
+        "normalized_accuracy": 0.3313,
+        "missing_rate": 0.3546,
+        "wrong_value_rate": 0.2331,
+        "hallucination_rate": 0.3136,
+        "counts": {
+          "truth_present": 251,
+          "pred_present": 236,
+          "missing": 89,
+          "wrong": 55,
+          "spurious": 74
+        }
+      },
+      "line_items.quantity": {
+        "leaves": 326,
+        "precision": 0.9868,
+        "recall": 0.3409,
+        "f1": 0.5067,
+        "exact_accuracy": 0.5521,
+        "normalized_accuracy": 0.5521,
+        "missing_rate": 0.6591,
+        "wrong_value_rate": 0.0,
+        "hallucination_rate": 0.0132,
+        "counts": {
+          "truth_present": 220,
+          "pred_present": 76,
+          "missing": 145,
+          "wrong": 0,
+          "spurious": 1
+        }
+      },
+      "line_items.amount": {
+        "leaves": 326,
+        "precision": 0.6498,
+        "recall": 0.626,
+        "f1": 0.6377,
+        "exact_accuracy": 0.4908,
+        "normalized_accuracy": 0.4908,
+        "missing_rate": 0.3374,
+        "wrong_value_rate": 0.038,
+        "hallucination_rate": 0.3122,
+        "counts": {
+          "truth_present": 246,
+          "pred_present": 237,
+          "missing": 83,
+          "wrong": 9,
+          "spurious": 74
+        }
+      }
+    },
+    "receipts_without_annotation": {
+      "total_amount": 5,
+      "subtotal": 35,
+      "tax": 57
+    },
+    "line_items": {
+      "truth_rows": 251,
+      "pred_rows": 239,
+      "rows_exact": 68,
+      "rows_paired": 163,
+      "pred_rows_matching_sub_items": 1
+    },
+    "evidence": {
+      "total_amount": {
+        "checked": 73,
+        "page_ok": 73,
+        "region_ok": 62,
+        "correct_value_checked": 58,
+        "correct_value_region_ok": 58,
+        "region_rate": 0.8493,
+        "correct_value_region_rate": 1.0
+      },
+      "subtotal": {
+        "checked": 45,
+        "page_ok": 45,
+        "region_ok": 45,
+        "correct_value_checked": 45,
+        "correct_value_region_ok": 45,
+        "region_rate": 1.0,
+        "correct_value_region_rate": 1.0
+      },
+      "tax": {
+        "checked": 9,
+        "page_ok": 9,
+        "region_ok": 9,
+        "correct_value_checked": 8,
+        "correct_value_region_ok": 8,
+        "region_rate": 1.0,
+        "correct_value_region_rate": 1.0
+      },
+      "line_items.description": {
+        "checked": 237,
+        "page_ok": 237,
+        "region_ok": 165,
+        "correct_value_checked": 107,
+        "correct_value_region_ok": 107,
+        "region_rate": 0.6962,
+        "correct_value_region_rate": 1.0
+      },
+      "line_items.quantity": {
+        "checked": 76,
+        "page_ok": 76,
+        "region_ok": 75,
+        "correct_value_checked": 75,
+        "correct_value_region_ok": 75,
+        "region_rate": 0.9868,
+        "correct_value_region_rate": 1.0
+      },
+      "line_items.amount": {
+        "checked": 237,
+        "page_ok": 237,
+        "region_ok": 169,
+        "correct_value_checked": 168,
+        "correct_value_region_ok": 157,
+        "region_rate": 0.7131,
+        "correct_value_region_rate": 0.9345
+      }
+    },
+    "evidence_skipped_documents": 0,
+    "unscored_fields_returned": {
+      "merchant_name": 7,
+      "receipt_number": 0,
+      "transaction_date": 0,
+      "payment_method": 0,
+      "currency": 8,
+      "tip": 0
+    },
+    "schema_valid_rate": 0.74,
+    "exclusions": [
+      {
+        "file": "cord-test-0013",
+        "notes": [
+          "subtotal: 2 annotated values; a match with any counts"
+        ]
+      },
+      {
+        "file": "cord-test-0060",
+        "notes": [
+          "tax: annotated text '-' is not an amount; not scored"
+        ]
+      },
+      {
+        "file": "cord-test-0065",
+        "notes": [
+          "tax: annotated text '-' is not an amount; not scored"
+        ]
+      },
+      {
+        "file": "cord-test-0099",
+        "notes": [
+          "tax: 2 annotated values; a match with any counts"
+        ]
+      }
+    ],
+    "latency_s": {
+      "p50": 1.747,
+      "p95": 3.698,
+      "mean": 2.055
+    }
+  }
+}
