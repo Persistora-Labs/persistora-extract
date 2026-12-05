@@ -20,7 +20,7 @@ private** (nothing leaves the machine unless the operator configures it).
 
 ## Development setup
 
-Prerequisites: Python 3.11–3.13, [uv](https://docs.astral.sh/uv/), Node.js 22+ (24 recommended)
+Prerequisites: Python 3.11–3.13, [uv](https://docs.astral.sh/uv/), Node.js 22+ (26 recommended)
 for the web UI.
 
 ```bash
