@@ -88,7 +88,7 @@ flowchart TD
     C -->|unknown / unsupported / bomb| X2["415 unsupported_file_type<br/>422 limit_exceeded / empty_document"]
     C --> D["Parser for the type"]
     D --> E{"Page has a text layer?"}
-    E -->|no, or ocr=force| F["Render page → OCR<br/>(RapidOCR / Tesseract)"]
+    E -->|"no, or ocr=force"| F["Render page → OCR<br/>(RapidOCR / Tesseract)"]
     E -->|yes| G["Words with boxes"]
     F --> G
     G --> H["Layout: lines, segments, tables, key-values"]
