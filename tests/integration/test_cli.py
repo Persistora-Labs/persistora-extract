@@ -114,3 +114,25 @@ def test_templates_and_keys_and_db():
     r = runner.invoke(app, ["keys", "create", "--tenant", "acme"])
     assert r.exit_code == 0 and r.stdout.strip().startswith("pex_")
     assert runner.invoke(app, ["keys", "create", "--tenant", "../x"]).exit_code == 2
+
+
+def test_keys_list_and_revoke_blocks_requests():
+    from fastapi.testclient import TestClient
+
+    from persistora_extract.api.app import create_app
+    from persistora_extract.config import Settings
+
+    key = runner.invoke(app, ["keys", "create", "--tenant", "acme", "--name", "ci"]).stdout.strip()
+    listing = runner.invoke(app, ["keys", "list"])
+    assert listing.exit_code == 0 and "acme" in listing.stdout and key[:8] in listing.stdout
+    assert key not in listing.stdout  # the secret itself is never shown
+    key_id = listing.stdout.split("\t", 1)[0]
+
+    settings = Settings(auth_enabled=True, worker_enabled=False)
+    with TestClient(create_app(settings)) as client:
+        headers = {"Authorization": f"Bearer {key}"}
+        assert client.get("/v1/documents", headers=headers).status_code == 200
+        r = runner.invoke(app, ["keys", "revoke", key_id])
+        assert r.exit_code == 0 and "revoked" in r.stdout
+        assert client.get("/v1/documents", headers=headers).status_code == 401
+    assert runner.invoke(app, ["keys", "revoke", "key_missing"]).exit_code == 2

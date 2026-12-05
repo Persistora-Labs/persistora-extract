@@ -252,6 +252,49 @@ def keys_create(
     )
 
 
+def _key_sessions():
+    from .db import make_engine, make_session_factory, migrate
+
+    settings = get_settings()
+    settings.data_dir.mkdir(parents=True, exist_ok=True)
+    migrate(settings.resolved_database_url)
+    return make_session_factory(make_engine(settings.resolved_database_url))
+
+
+@keys_app.command("list")
+def keys_list(tenant: str | None = typer.Option(None, help="Only keys of this tenant")) -> None:
+    """List API keys (id, tenant, prefix, name, created, revoked). Keys themselves are never shown."""
+    from sqlalchemy import select
+
+    from .db import ApiKey
+
+    with _key_sessions()() as s:
+        query = select(ApiKey).order_by(ApiKey.created_at)
+        if tenant:
+            query = query.where(ApiKey.tenant_id == tenant)
+        for k in s.scalars(query):
+            revoked = k.revoked_at.isoformat() if k.revoked_at else "-"
+            typer.echo(
+                f"{k.id}	{k.tenant_id}	{k.prefix}…	{k.name or '-'}	{k.created_at.isoformat()}	{revoked}"
+            )
+
+
+@keys_app.command("revoke")
+def keys_revoke(key_id: str = typer.Argument(..., help="Key id from 'keys list'")) -> None:
+    """Revoke an API key. Requests with it are rejected immediately."""
+    from .db import ApiKey, utcnow
+
+    with _key_sessions()() as s:
+        rec = s.get(ApiKey, key_id)
+        if rec is None:
+            typer.secho(f"error: no key with id {key_id}", fg=typer.colors.RED, err=True)
+            raise typer.Exit(EXIT_USAGE)
+        if rec.revoked_at is None:
+            rec.revoked_at = utcnow()
+            s.commit()
+        typer.echo(f"revoked {key_id} (tenant '{rec.tenant_id}')")
+
+
 @db_app.command("upgrade")
 def db_upgrade() -> None:
     """Apply database migrations."""
