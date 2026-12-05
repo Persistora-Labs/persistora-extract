@@ -43,6 +43,9 @@ jobs:
         with:
           version: "0.13.13"
           python-version: ${{ matrix.python }}
+      - name: Install Tesseract (optional OCR engine) on one job
+        if: matrix.os == 'ubuntu-latest' && matrix.python == '3.12'
+        run: sudo apt-get update -q && sudo apt-get install -y -q tesseract-ocr
       - run: uv sync --frozen
       # Core tests never call paid AI APIs: providers are exercised with fake HTTP transports.
       - run: uv run pytest -q --cov=persistora_extract --cov-report=term-missing:skip-covered
