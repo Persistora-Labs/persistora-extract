@@ -7,6 +7,22 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Real-document benchmark** on 100 photographed receipts from the public CORD v2 test split
+  (CC BY 4.0): `uv run --group bench python -m benchmarks.cord`. It scores totals, tax and line
+  items, checks where the evidence points, and compares two runs receipt by receipt. Report:
+  `benchmarks/results/CORD_RECEIPTS.md`. The dataset is downloaded at a pinned revision and
+  never committed.
+
+### Fixed
+
+- Receipts in zero-decimal currencies such as Indonesian rupiah: item rows with whole amounts
+  ("25.000", "16,500") are now read, "Rp" amounts parse and give currency IDR, and a totals
+  line with an amount ends the item block even when no item row was read before it. On the
+  CORD test split, overall F1 rose from 19.8% to 56.0%. Totals and payment lines can still be
+  returned as items when the totals label is misread (see the report).
+
 ## [0.1.0-alpha.1] - 2026-12-05
 
 First public alpha. Everything below is implemented and covered by automated tests; see

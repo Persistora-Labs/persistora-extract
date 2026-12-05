@@ -453,8 +453,11 @@ def _currency_candidates(spec: FieldSpec, index: DocIndex) -> list[Candidate]:
         return []
     symbol_for = {v: k for k, v in {"€": "EUR", "£": "GBP", "₹": "INR"}.items()}
     for ref in index.all:
-        if re.search(rf"\b{code}\b", ref.line.text) or (
-            code in symbol_for and symbol_for[code] in ref.line.text
+        text = ref.line.text
+        if (
+            re.search(rf"\b{code}\b", text)
+            or (code in symbol_for and symbol_for[code] in text)
+            or (code == "IDR" and re.search(r"\b[Rr][Pp]\.?\s?\d", text))  # "Rp 39.600"
         ):
             return [
                 Candidate(
@@ -914,13 +917,20 @@ def _rows_headerless(spec: TableSpec, index: DocIndex) -> list[_Row]:
     if amount_col is None or desc_col is None:
         return []
     rows: list[_Row] = []
-    money_rx = re.compile(r"(?:[$€£₹]\s?)?-?\d{1,3}(?:[,.]\d{3})*[.,]\d{2}\b")
+    # An amount with cents (4.50, 1,234.56), or a whole amount with thousands grouping as
+    # printed in zero-decimal currencies (16,500 or 40.000 in IDR). A leading zero is not an
+    # amount (phone numbers such as 021.555.123); plain integers stay quantities.
+    money_rx = re.compile(
+        r"(?:(?:[$€£₹]|[Rr][Pp]\.?)\s?)?-?"
+        r"(?:\d{1,3}(?:[,.]\d{3})*[.,]\d{2}\b|(?<![\d.,])[1-9]\d{0,2}(?:[,.]\d{3})+(?![\d.,]))"
+    )
     started = False
     for ref in index.all:
         text = ref.line.text.strip()
-        if _is_stop(text, stop_norms):
-            if started:
-                break
+        # "4 Total 31.000": a leading item count does not hide the totals label.
+        if _is_stop(text, stop_norms) or _is_stop(re.sub(r"^\d{1,3}\s+", "", text), stop_norms):
+            if started or money_rx.search(text):
+                break  # items come before the totals block; what follows is payment detail
             continue
         if index.looks_like_label(text.split(":")[0] + ":") and ":" in text:
             continue

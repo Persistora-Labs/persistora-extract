@@ -16,7 +16,7 @@
 
   These effective prices sit between raw cloud OCR ($1.50 per 1,000 pages) and mainstream extraction APIs ($10–$20 per 1,000) (§6.1, §3.1).
 - **Margins.** With deterministic and OCR processing, every tier models at a **74–87% gross margin** at 50% and 100% quota use. Business drops below 70% only at full use with a very high OCR share. Managed mid-tier LLM calls cannot be included in a flat price (UNIT_ECONOMICS.md §7).
-- **The biggest unknowns** are whether self-hosters' organisations will pay for support, whether privacy-bound buyers will trust any hosted version, and whether accuracy on real-world documents is good enough. So far accuracy has been measured on synthetic data only.
+- **The biggest unknowns** are whether self-hosters' organisations will pay for support, whether privacy-bound buyers will trust any hosted version, and whether accuracy on real-world documents is good enough. So far accuracy has been measured on synthetic data and on one public set of photographed receipts (CORD v2, overall F1 56%; `benchmarks/results/CORD_RECEIPTS.md`). Real invoices have not been measured.
 
 ## 2. Model: open-source core plus optional services
 

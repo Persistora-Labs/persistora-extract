@@ -68,7 +68,7 @@ ISO_CURRENCIES = {
     "BGN",
 }
 
-_CUR_PREFIX = r"(?:[A-Z]{3}\s?|[$€£¥₹₩₦₱₺₪]\s?|R\$\s?)"
+_CUR_PREFIX = r"(?:[A-Z]{3}\s?|[Rr][Pp]\.?\s?|[$€£¥₹₩₦₱₺₪]\s?|R\$\s?)"
 _NUM = r"\d{1,3}(?:[,.\u00a0\u202f'\u2019]\d{3})+(?:[.,]\d{1,4})?|\d+(?:[.,]\d{1,4})?"
 _NUMBER_RX = re.compile(
     rf"^\s*(?P<pre>{_CUR_PREFIX})?(?P<neg>[-−(]|\-\s)?\s*(?P<pre2>{_CUR_PREFIX})?(?P<num>{_NUM})"
@@ -119,6 +119,8 @@ def _currency_of(token: str | None) -> str | None:
     token = token.strip()
     if token.upper() in ISO_CURRENCIES and token.isupper():
         return token.upper()
+    if token.rstrip(".").lower() == "rp":  # Indonesian rupiah: "Rp", "Rp.", "RP"
+        return "IDR"
     return CURRENCY_SYMBOLS.get(token)
 
 
@@ -130,7 +132,7 @@ def parse_number(text: str, decimal_hint: str | None = None) -> ParsedNumber | N
     if not m:
         return None
     pre = (m.group("pre") or m.group("pre2") or "").strip()
-    if pre and pre.isalpha() and pre.upper() not in ISO_CURRENCIES:
+    if pre and pre.isalpha() and pre.upper() not in ISO_CURRENCIES and _currency_of(pre) is None:
         return None  # e.g. "INV 123" is not money
     end_idx = m.end("num")
     tail = text[end_idx : end_idx + 1]
@@ -296,6 +298,8 @@ def find_currency_code(text: str) -> str | None:
     for sym, code in CURRENCY_SYMBOLS.items():
         if sym in text:
             return code
+    if re.search(r"\b[Rr][Pp]\.?\s?\d", text):  # Indonesian rupiah before an amount
+        return "IDR"
     return None
 
 

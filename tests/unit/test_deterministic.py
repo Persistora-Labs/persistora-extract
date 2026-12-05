@@ -123,6 +123,37 @@ def test_receipt_headerless_items():
     assert data["merchant_name"] == "CORNER DELI"
 
 
+def test_receipt_headerless_items_in_a_zero_decimal_currency():
+    # Rupiah receipts print whole amounts with thousands grouping and no cents.
+    doc = text_doc(
+        "WARUNG KOPI\nTelp 021.555.123\n1 Nasi Goreng 25.000\n2 Es Teh 10,000\nKopi Susu Rp 18.000\n"
+        "3 Total 53.000\nCash 100.000\nChange 47.000"
+    )
+    data, _, _ = extract_deterministic(doc, get_template("receipt")["schema"])
+    assert data["line_items"] == [
+        {"description": "Nasi Goreng", "quantity": 1, "amount": 25000.0},
+        {"description": "Es Teh", "quantity": 2, "amount": 10000.0},
+        {"description": "Kopi Susu", "quantity": None, "amount": 18000.0},
+    ]  # the phone number is not an item; the counted total line ends the items
+
+
+def test_receipt_currency_from_rupiah_prefix():
+    doc = text_doc("WARUNG KOPI\nNasi Goreng 25.000\nTotal Rp 25.000")
+    data, fields, _ = extract_deterministic(doc, get_template("receipt")["schema"])
+    assert data["currency"] == "IDR"
+    assert {f.path: f for f in fields}["currency"].evidence.text == "Total Rp 25.000"
+    assert data["total_amount"] == 25000.0
+
+
+def test_receipt_payment_lines_are_not_items_when_items_cannot_be_read():
+    doc = text_doc(
+        "SHOP\n20.000 20.000\n1 Ovaltine\nSubtotal: 18.182\nTotal: 20.000\nCash 100.000\nChange 80.000"
+    )
+    data, _, _ = extract_deterministic(doc, get_template("receipt")["schema"])
+    assert not data["line_items"]
+    assert data["total_amount"] == 20000.0
+
+
 def test_resume_sections_and_patterns():
     doc = text_doc(
         "Jane Doe\njane@example.com | +1 555 123 4567\nSKILLS\nPython, SQL, Docker\nEXPERIENCE\nEngineer at X"

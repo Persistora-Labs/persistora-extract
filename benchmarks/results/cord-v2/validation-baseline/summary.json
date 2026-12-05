@@ -1,0 +1,258 @@
+{
+  "config": {
+    "split": "validation",
+    "label": "baseline",
+    "limit": null,
+    "template": "receipt",
+    "mode": "deterministic",
+    "ocr": "auto (RapidOCR)"
+  },
+  "dataset": {
+    "name": "naver-clova-ix/cord-v2",
+    "revision": "7f0115a4b758a71d6473b8d085751692da2fef98",
+    "file": "data/validation-00000-of-00001-cc3c5779fe22e8ca.parquet",
+    "sha256": "0d0f6dac11fdcc549de2746aa9f53136a3bc22a2a1aff2b0b847f7622ad60c15",
+    "license": "CC BY 4.0",
+    "source": "https://github.com/clovaai/cord"
+  },
+  "code": {
+    "commit": "ae9f5d3ab24c4ae2fdb4b151aacc9cf340de0101",
+    "src_modified": false
+  },
+  "environment": {
+    "timestamp_utc": "2026-12-05T14:42:53+00:00",
+    "os": "Windows-11-10.0.26300-SP0",
+    "cpu": "Intel64 Family 6 Model 142 Stepping 10, GenuineIntel",
+    "logical_cpus": 8,
+    "ram_gb": 15.8,
+    "python": "3.12.10",
+    "packages": {
+      "persistora-extract": "0.1.0a1",
+      "pdfplumber": "0.11.11",
+      "pypdfium2": "5.15.2",
+      "rapidocr": "3.10.0",
+      "onnxruntime": "1.32.0",
+      "pillow": "13.0.0"
+    },
+    "gpu_used": false
+  },
+  "peak_rss_mb": 2060.8,
+  "wall_time_s": 196.55,
+  "results": {
+    "documents": 100,
+    "processed": 100,
+    "failures": [],
+    "overall": {
+      "leaves": 987,
+      "precision": 0.78,
+      "recall": 0.1356,
+      "f1": 0.231,
+      "exact_accuracy": 0.228,
+      "normalized_accuracy": 0.228,
+      "missing_rate": 0.8447,
+      "wrong_value_rate": 0.1133,
+      "hallucination_rate": 0.1067,
+      "counts": {
+        "truth_present": 863,
+        "pred_present": 150,
+        "missing": 729,
+        "wrong": 17,
+        "spurious": 16
+      }
+    },
+    "per_field": {
+      "total_amount": {
+        "leaves": 100,
+        "precision": 0.8553,
+        "recall": 0.6633,
+        "f1": 0.7472,
+        "exact_accuracy": 0.67,
+        "normalized_accuracy": 0.67,
+        "missing_rate": 0.2245,
+        "wrong_value_rate": 0.1447,
+        "hallucination_rate": 0.0,
+        "counts": {
+          "truth_present": 98,
+          "pred_present": 76,
+          "missing": 22,
+          "wrong": 11,
+          "spurious": 0
+        }
+      },
+      "subtotal": {
+        "leaves": 100,
+        "precision": 0.9333,
+        "recall": 0.6269,
+        "f1": 0.75,
+        "exact_accuracy": 0.75,
+        "normalized_accuracy": 0.75,
+        "missing_rate": 0.3284,
+        "wrong_value_rate": 0.0667,
+        "hallucination_rate": 0.0,
+        "counts": {
+          "truth_present": 67,
+          "pred_present": 45,
+          "missing": 22,
+          "wrong": 3,
+          "spurious": 0
+        }
+      },
+      "tax": {
+        "leaves": 100,
+        "precision": 0.8182,
+        "recall": 0.1915,
+        "f1": 0.3104,
+        "exact_accuracy": 0.62,
+        "normalized_accuracy": 0.62,
+        "missing_rate": 0.766,
+        "wrong_value_rate": 0.1818,
+        "hallucination_rate": 0.0,
+        "counts": {
+          "truth_present": 47,
+          "pred_present": 11,
+          "missing": 36,
+          "wrong": 2,
+          "spurious": 0
+        }
+      },
+      "line_items.description": {
+        "leaves": 229,
+        "precision": 0.0,
+        "recall": 0.0,
+        "f1": 0.0,
+        "exact_accuracy": 0.0,
+        "normalized_accuracy": 0.0,
+        "missing_rate": 0.9955,
+        "wrong_value_rate": 0.1111,
+        "hallucination_rate": 0.8889,
+        "counts": {
+          "truth_present": 221,
+          "pred_present": 9,
+          "missing": 220,
+          "wrong": 1,
+          "spurious": 8
+        }
+      },
+      "line_items.quantity": {
+        "leaves": 229,
+        "precision": null,
+        "recall": 0.0,
+        "f1": null,
+        "exact_accuracy": 0.083,
+        "normalized_accuracy": 0.083,
+        "missing_rate": 1.0,
+        "wrong_value_rate": null,
+        "hallucination_rate": null,
+        "counts": {
+          "truth_present": 210,
+          "pred_present": 0,
+          "missing": 210,
+          "wrong": 0,
+          "spurious": 0
+        }
+      },
+      "line_items.amount": {
+        "leaves": 229,
+        "precision": 0.1111,
+        "recall": 0.0045,
+        "f1": 0.0086,
+        "exact_accuracy": 0.0087,
+        "normalized_accuracy": 0.0087,
+        "missing_rate": 0.9955,
+        "wrong_value_rate": 0.0,
+        "hallucination_rate": 0.8889,
+        "counts": {
+          "truth_present": 220,
+          "pred_present": 9,
+          "missing": 219,
+          "wrong": 0,
+          "spurious": 8
+        }
+      }
+    },
+    "receipts_without_annotation": {
+      "total_amount": 2,
+      "subtotal": 33,
+      "tax": 53
+    },
+    "line_items": {
+      "truth_rows": 221,
+      "pred_rows": 9,
+      "rows_exact": 0,
+      "rows_paired": 1,
+      "pred_rows_matching_sub_items": 0
+    },
+    "evidence": {
+      "total_amount": {
+        "checked": 76,
+        "page_ok": 76,
+        "region_ok": 71,
+        "correct_value_checked": 65,
+        "correct_value_region_ok": 65,
+        "region_rate": 0.9342,
+        "correct_value_region_rate": 1.0
+      },
+      "subtotal": {
+        "checked": 45,
+        "page_ok": 45,
+        "region_ok": 44,
+        "correct_value_checked": 42,
+        "correct_value_region_ok": 42,
+        "region_rate": 0.9778,
+        "correct_value_region_rate": 1.0
+      },
+      "tax": {
+        "checked": 11,
+        "page_ok": 11,
+        "region_ok": 11,
+        "correct_value_checked": 9,
+        "correct_value_region_ok": 9,
+        "region_rate": 1.0,
+        "correct_value_region_rate": 1.0
+      },
+      "line_items.description": {
+        "checked": 9,
+        "page_ok": 9,
+        "region_ok": 2,
+        "correct_value_checked": 0,
+        "correct_value_region_ok": 0,
+        "region_rate": 0.2222,
+        "correct_value_region_rate": null
+      },
+      "line_items.quantity": {
+        "checked": 0,
+        "page_ok": 0,
+        "region_ok": 0,
+        "correct_value_checked": 0,
+        "correct_value_region_ok": 0,
+        "region_rate": null,
+        "correct_value_region_rate": null
+      },
+      "line_items.amount": {
+        "checked": 9,
+        "page_ok": 9,
+        "region_ok": 2,
+        "correct_value_checked": 1,
+        "correct_value_region_ok": 0,
+        "region_rate": 0.2222,
+        "correct_value_region_rate": 0.0
+      }
+    },
+    "evidence_skipped_documents": 0,
+    "unscored_fields_returned": {
+      "merchant_name": 15,
+      "receipt_number": 0,
+      "transaction_date": 0,
+      "payment_method": 0,
+      "currency": 0,
+      "tip": 0
+    },
+    "schema_valid_rate": 0.76,
+    "exclusions": [],
+    "latency_s": {
+      "p50": 1.654,
+      "p95": 3.286,
+      "mean": 1.905
+    }
+  }
+}

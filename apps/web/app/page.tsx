@@ -86,7 +86,7 @@ const COMPARISON: { row: string; ours: string; cloud: string; hosted: string; os
   },
   {
     row: "Maturity",
-    ours: "Alpha. Measured on synthetic documents only",
+    ours: "Alpha. Measured on synthetic documents and one set of real receipts",
     cloud: "Production services",
     hosted: "Production services",
     oss: "Established projects with large communities",
@@ -270,7 +270,7 @@ export default function Home() {
             Community roadmap
           </h2>
           <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-slate-700">
-            <li>Benchmarks on licensed public real-world datasets, and on local models</li>
+            <li>Benchmarks on more licensed public datasets (real invoices next), and on local models</li>
             <li>Review queue for low-quality fields, with an audit trail of corrections</li>
             <li>Webhooks, batch processing and S3-compatible storage</li>
             <li>Integrations: MCP server, LangChain and LlamaIndex loaders, n8n node</li>
@@ -297,7 +297,7 @@ export default function Home() {
         <ul className="mt-3 grid gap-2 text-sm text-slate-700 md:grid-cols-2">
           <li>✓ Native and scanned PDF, PNG and JPEG; DOCX, XLSX, CSV, TXT and HTML.</li>
           <li>✓ Templates for invoices, receipts, purchase orders and six more document types.</li>
-          <li>✓ Accuracy is measured on synthetic documents only; real-world accuracy will be lower on unseen layouts.</li>
+          <li>✓ Accuracy is measured on synthetic documents and on one public set of real receipts (CORD v2, overall F1 56%); expect lower accuracy on unseen layouts.</li>
           <li>✓ Quality scores are heuristics, not calibrated probabilities.</li>
           <li>✗ No handwriting recognition, no multi-language OCR tuning yet.</li>
           <li>✗ No compliance certification (SOC 2, HIPAA, …). Self-hosting keeps data under your control; compliance is your deployment&apos;s responsibility.</li>
@@ -306,8 +306,12 @@ export default function Home() {
           Benchmark method and numbers:{" "}
           <a href={`${REPO}/blob/main/benchmarks/results/LATEST.md`} className="text-brand-700 underline">
             benchmarks/results/LATEST.md
-          </a>
-          . Dependency licences:{" "}
+          </a>{" "}
+          (synthetic) and{" "}
+          <a href={`${REPO}/blob/main/benchmarks/results/CORD_RECEIPTS.md`} className="text-brand-700 underline">
+            CORD_RECEIPTS.md
+          </a>{" "}
+          (real receipts). Dependency licences:{" "}
           <a href={`${REPO}/blob/main/docs/DEPENDENCIES.md`} className="text-brand-700 underline">
             docs/DEPENDENCIES.md
           </a>
