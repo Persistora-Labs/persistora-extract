@@ -11,7 +11,7 @@ COPY apps/web/ ./
 RUN npm run build
 
 # --- Python dependencies ---------------------------------------------------------------------
-FROM python:3.12-slim-bookworm AS build
+FROM python:3.15-slim-bookworm AS build
 COPY --from=ghcr.io/astral-sh/uv:0.13.13 /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 WORKDIR /app
@@ -23,7 +23,7 @@ COPY src ./src
 RUN uv sync --frozen --no-dev --extra postgres --no-editable
 
 # --- runtime ---------------------------------------------------------------------------------
-FROM python:3.12-slim-bookworm AS runtime
+FROM python:3.15-slim-bookworm AS runtime
 LABEL org.opencontainers.image.title="Persistora Extract" \
       org.opencontainers.image.description="Open-source, privacy-first document intelligence" \
       org.opencontainers.image.source="https://github.com/Persistora-Labs/persistora-extract" \
