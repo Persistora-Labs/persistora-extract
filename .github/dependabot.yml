@@ -24,3 +24,8 @@ updates:
     directory: /
     schedule:
       interval: weekly
+    ignore:
+      # The image's Python must stay inside requires-python in pyproject.toml (3.11 to 3.13).
+      # Python upgrades are made by hand together with that range and the CI matrix.
+      - dependency-name: python
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
