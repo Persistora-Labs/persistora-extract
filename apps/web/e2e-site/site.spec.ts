@@ -1,0 +1,250 @@
+import fs from "node:fs";
+import path from "node:path";
+
+import { expect, test, type Locator, type Page } from "@playwright/test";
+
+// The public website: a first-time visitor tries the precomputed sample, traces the total back
+// to the original document, downloads the JSON and finds the quickstart. No backend exists, so
+// any request outside the site (an API call, localhost, a CDN) is a failure.
+
+const BASE = process.env.PERSISTORA_BASE_PATH ?? "/persistora-extract";
+const ORIGIN = `http://127.0.0.1:${Number(process.env.SITE_PORT ?? 8798)}`;
+const SAMPLES = path.resolve(__dirname, "../site-assets/samples");
+
+type Bbox = [number, number, number, number];
+interface Field {
+  path: string;
+  value: unknown;
+  evidence: { page: number; text: string; bbox: Bbox } | null;
+}
+interface Result {
+  data: Record<string, unknown>;
+  fields: Field[];
+  document: { pages: { number: number; width: number; height: number }[] };
+}
+
+function sample(name: string): Result {
+  return JSON.parse(fs.readFileSync(path.join(SAMPLES, name, "result.json"), "utf8"));
+}
+
+function evidenceOf(result: Result, fieldPath: string) {
+  const f = result.fields.find((x) => x.path === fieldPath);
+  if (!f?.evidence) throw new Error(`no evidence for ${fieldPath}`);
+  const page = result.document.pages.find((p) => p.number === f.evidence!.page)!;
+  return { field: f, evidence: f.evidence, page };
+}
+
+/** Records console errors, failed requests, HTTP errors and any request that leaves the site. */
+function watch(page: Page, allow: (url: string, status: number) => boolean = () => false) {
+  const problems: string[] = [];
+  page.on("console", (m) => {
+    if (m.type() === "error" && !allow(m.location().url, 0)) problems.push(`console error: ${m.text()} (${m.location().url})`);
+  });
+  page.on("pageerror", (e) => problems.push(`page error: ${e.message}`));
+  page.on("request", (r) => {
+    const url = new URL(r.url());
+    if (url.protocol === "data:" || url.protocol === "blob:") return;
+    if (url.origin !== ORIGIN) problems.push(`request outside the site: ${r.url()}`);
+    else if (!url.pathname.startsWith(`${BASE}/`)) problems.push(`request outside ${BASE}/: ${r.url()}`);
+    if (/\/v1\/|\/health|\/ready/.test(url.pathname)) problems.push(`API request: ${r.url()}`);
+  });
+  page.on("requestfailed", (r) => {
+    // A download navigation is reported as aborted once the download takes over.
+    if (r.failure()?.errorText === "net::ERR_ABORTED" && r.url().endsWith(".json")) return;
+    problems.push(`request failed: ${r.url()} ${r.failure()?.errorText}`);
+  });
+  page.on("response", (r) => r.status() >= 400 && !allow(r.url(), r.status()) && problems.push(`HTTP ${r.status()}: ${r.url()}`));
+  return problems;
+}
+
+/** The box must sit on the page image exactly where the bounding box says (page units → pixels). */
+async function expectAligned(box: Locator, image: Locator, bbox: Bbox, page: { width: number; height: number }) {
+  const b = await box.boundingBox();
+  const i = await image.boundingBox();
+  expect(b, "box is rendered").not.toBeNull();
+  expect(i, "image is rendered").not.toBeNull();
+  const sx = i!.width / page.width;
+  const sy = i!.height / page.height;
+  const expected = { x: i!.x + bbox[0] * sx, y: i!.y + bbox[1] * sy, w: (bbox[2] - bbox[0]) * sx, h: (bbox[3] - bbox[1]) * sy };
+  for (const [k, actual] of Object.entries({ x: b!.x, y: b!.y, w: b!.width, h: b!.height })) {
+    expect(Math.abs(actual - expected[k as keyof typeof expected]), `${k}: ${actual} vs ${expected[k as keyof typeof expected]}`).toBeLessThan(1.5);
+  }
+  // Same aspect ratio as the page, so vertical and horizontal scales agree.
+  expect(Math.abs(sx - sy) / sx).toBeLessThan(0.01);
+}
+
+async function expectTotalHighlighted(page: Page, result: Result) {
+  const { evidence, page: info } = evidenceOf(result, "total_amount");
+  const active = page.locator('[data-testid="evidence-box"][data-active="true"]');
+  await expect(active).toHaveCount(1);
+  await expect(active).toHaveAttribute("data-field", "total_amount");
+  await expect(active).toBeVisible();
+  await expectAligned(active, page.getByTestId("page-image"), evidence.bbox, info);
+  // The close-up next to the field shows the same spot.
+  const loupe = page.getByTestId("evidence-loupe");
+  await expect(loupe).toBeVisible();
+  await expectAligned(loupe.getByTestId("loupe-box"), loupe.locator("img"), evidence.bbox, info);
+}
+
+test("first visit: try the sample, trace the total, download the JSON, open the quickstart", async ({ page }) => {
+  const invoice = sample("invoice-classic");
+  const { evidence } = evidenceOf(invoice, "total_amount");
+  const problems = watch(page);
+
+  await page.goto(`${BASE}/`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Turn invoices and receipts into structured data you can verify.");
+  // Both calls to action are above the fold.
+  await expect(page.getByTestId("cta-try-sample")).toBeInViewport();
+  await expect(page.getByTestId("cta-run-locally")).toBeInViewport();
+
+  await page.getByTestId("cta-try-sample").click();
+  await expect(page).toHaveURL(`${ORIGIN}${BASE}/#sample`);
+  await expect(page.getByRole("heading", { level: 2, name: "Try a sample" })).toBeInViewport();
+  await expect(page.getByTestId("precomputed-note")).toContainText("Precomputed example");
+  await expect(page.getByTestId("try-this")).toBeVisible();
+
+  const total = page.getByTestId("sample-field-total_amount");
+  await expect(total.getByTestId("field-value")).toHaveText(String(invoice.data.total_amount));
+  await total.click();
+  await expect(total).toHaveAttribute("aria-expanded", "true");
+  const detail = page.getByTestId("evidence-detail");
+  await expect(detail).toContainText(evidence.text);
+  await expect(detail).toContainText(`Page ${evidence.page}, box`);
+  await expect(page.getByTestId("evidence-panel")).toContainText(evidence.text);
+  await expectTotalHighlighted(page, invoice);
+
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByTestId("download-json").click()]);
+  expect(download.suggestedFilename()).toBe("persistora-sample-invoice-classic.json");
+  const exported = JSON.parse(fs.readFileSync((await download.path())!, "utf8"));
+  expect(exported.data.total_amount).toBe(invoice.data.total_amount);
+  expect(exported.fields.find((f: Field) => f.path === "total_amount").evidence).toEqual(evidence);
+  expect(exported.validation.schema_valid).toBe(true);
+
+  await page.getByTestId("cta-run-locally").click();
+  const runLocally = page.locator("#run-locally");
+  await expect(runLocally.getByRole("heading", { level: 2 })).toBeInViewport();
+  await expect(runLocally).toContainText("docker compose up -d");
+  await page.getByTestId("open-quickstart").click();
+  await expect(page).toHaveURL(`${ORIGIN}${BASE}/quickstart/`);
+  await expect(page.getByRole("heading", { level: 1, name: "Quickstart" })).toBeVisible();
+  await expect(page.locator("pre").first()).toContainText("docker compose up -d");
+
+  expect(problems).toEqual([]);
+});
+
+test("the highlight stays on the evidence when the preview resizes", async ({ page, isMobile }) => {
+  test.skip(isMobile, "resizes a desktop window");
+  const invoice = sample("invoice-classic");
+  const problems = watch(page);
+  await page.goto(`${BASE}/#sample`);
+  await page.getByTestId("sample-field-total_amount").click();
+  for (const width of [1440, 1100, 900, 600]) {
+    await page.setViewportSize({ width, height: 900 });
+    await expectTotalHighlighted(page, invoice);
+  }
+  expect(problems).toEqual([]);
+});
+
+test("receipt sample: OCR evidence for the total", async ({ page }) => {
+  const receipt = sample("receipt-scanned");
+  const { evidence } = evidenceOf(receipt, "total_amount");
+  const problems = watch(page);
+  await page.goto(`${BASE}/#sample`);
+  const toggle = page.getByTestId("sample-switch-receipt-scanned");
+  await toggle.click();
+  await expect(toggle).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByTestId("sample-summary")).toContainText("OCR");
+  await page.getByTestId("sample-field-total_amount").click();
+  await expect(page.getByTestId("evidence-detail")).toContainText(evidence.text);
+  await expectTotalHighlighted(page, receipt);
+  // Selecting a box on the page selects its field.
+  await page.locator('[data-testid="evidence-box"][data-field="subtotal"]').click();
+  await expect(page.getByTestId("sample-field-subtotal")).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByTestId("download-json")).toHaveAttribute("href", `${BASE}/samples/receipt-scanned/export.json`);
+  expect(problems).toEqual([]);
+});
+
+test("keyboard: open the sample, select the total, copy the Docker quickstart", async ({ page, context }) => {
+  await context.grantPermissions(["clipboard-read", "clipboard-write"], { origin: ORIGIN });
+  const problems = watch(page);
+  await page.goto(`${BASE}/`);
+
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused();
+
+  await page.getByTestId("cta-try-sample").focus();
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/#sample$/);
+
+  const total = page.getByTestId("sample-field-total_amount");
+  await total.focus();
+  await page.keyboard.press("Enter");
+  await expect(total).toHaveAttribute("aria-expanded", "true");
+  await expect(page.getByTestId("evidence-detail")).toBeVisible();
+  await page.keyboard.press("Space");
+  await expect(total).toHaveAttribute("aria-expanded", "false");
+  await page.keyboard.press("Space");
+  await expect(total).toHaveAttribute("aria-expanded", "true");
+  // Evidence boxes are mouse shortcuts; the keyboard path is the field list.
+  await expect(page.locator('[data-testid="evidence-box"]').first()).toHaveAttribute("tabindex", "-1");
+
+  const copy = page.getByRole("button", { name: "Copy: Docker quickstart" });
+  await copy.focus();
+  await page.keyboard.press("Enter");
+  await expect(copy).toHaveText("Copied");
+  const clipboard = await page.evaluate(() => navigator.clipboard.readText());
+  // Windows clipboards turn line feeds into CRLF.
+  expect(clipboard.replace(/\r\n/g, "\n")).toBe(
+    "git clone https://github.com/Persistora-Labs/persistora-extract\ncd persistora-extract\ndocker compose up -d",
+  );
+  expect(problems).toEqual([]);
+});
+
+test("pages, images and internal links resolve under the base path", async ({ page, request }) => {
+  const problems = watch(page);
+  const internal = new Set<string>();
+  for (const route of [`${BASE}/`, `${BASE}/quickstart/`]) {
+    await page.goto(route);
+    await page.waitForLoadState("networkidle");
+    // Nothing is wider than the screen (a wide page breaks taps and zoom on phones).
+    const widths = await page.evaluate(() => [document.documentElement.scrollWidth, document.documentElement.clientWidth]);
+    expect(widths[0], `${route} has no horizontal overflow`).toBeLessThanOrEqual(widths[1]);
+    const images = await page.locator("img").evaluateAll((els) =>
+      (els as HTMLImageElement[]).map((img) => ({ src: img.src, ok: img.complete && img.naturalWidth > 0 })),
+    );
+    for (const img of images) expect(img.ok, img.src).toBe(true);
+    const hrefs = await page.locator("a[href]").evaluateAll((els) => (els as HTMLAnchorElement[]).map((a) => a.href));
+    for (const href of hrefs) {
+      const url = new URL(href);
+      if (url.origin === ORIGIN) {
+        internal.add(url.pathname);
+        continue;
+      }
+      expect(/^(localhost|127\.0\.0\.1|\[::1\])$/.test(url.hostname), `no links to a local server: ${href}`).toBe(false);
+      expect(url.protocol, href).toBe("https:");
+    }
+  }
+  for (const p of internal) {
+    expect(p.startsWith(`${BASE}/`), `internal link inside the base path: ${p}`).toBe(true);
+    const res = await request.get(p);
+    expect(res.status(), p).toBe(200);
+  }
+  expect(problems).toEqual([]);
+});
+
+test("server-only pages explain how to run the app instead of calling an API", async ({ page }) => {
+  const problems = watch(page);
+  await page.goto(`${BASE}/playground/`);
+  await expect(page.getByRole("heading", { name: "This page is part of the self-hosted app" })).toBeVisible();
+  await page.goto(`${BASE}/settings/`);
+  await expect(page.getByRole("heading", { name: "This page is part of the self-hosted app" })).toBeVisible();
+  expect(problems).toEqual([]);
+});
+
+test("unknown pages return 404 with the site's own styling", async ({ page }) => {
+  const problems = watch(page, (url) => url === `${ORIGIN}${BASE}/no-such-page/`);
+  const res = await page.goto(`${BASE}/no-such-page/`);
+  expect(res?.status()).toBe(404);
+  await expect(page.getByRole("link", { name: "Persistora Extract on GitHub" })).toBeVisible();
+  expect(problems).toEqual([]);
+});

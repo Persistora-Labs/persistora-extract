@@ -1,0 +1,1257 @@
+{
+  "object": "extraction_result",
+  "engine_version": "0.1.0a1",
+  "extraction": {
+    "mode": "deterministic",
+    "provider": null,
+    "model": null,
+    "template": "invoice",
+    "template_version": "1.0.0",
+    "ocr": "auto"
+  },
+  "data": {
+    "invoice_number": "A70786",
+    "invoice_date": "2025-04-23",
+    "due_date": "2025-05-23",
+    "vendor_name": "Kestrel Engineering",
+    "customer_name": "Orchid Health Partners",
+    "po_number": null,
+    "payment_terms": "Net 15",
+    "currency": null,
+    "line_items": [
+      {
+        "description": "Data migration",
+        "quantity": 5.0,
+        "unit_price": 180.0,
+        "amount": 900.0
+      },
+      {
+        "description": "Design workshop",
+        "quantity": 2.0,
+        "unit_price": 19.99,
+        "amount": 39.98
+      },
+      {
+        "description": "Security audit",
+        "quantity": 12.0,
+        "unit_price": 89.0,
+        "amount": 1068.0
+      },
+      {
+        "description": "USB-C docking station",
+        "quantity": 1.0,
+        "unit_price": 720.0,
+        "amount": 720.0
+      }
+    ],
+    "subtotal": 2727.98,
+    "tax": 545.6,
+    "total_amount": 3273.58
+  },
+  "fields": [
+    {
+      "path": "invoice_number",
+      "value": "A70786",
+      "status": "extracted",
+      "method": "deterministic:next_segment",
+      "evidence": {
+        "page": 1,
+        "text": "Bill To: Invoice Number: A70786",
+        "bbox": [
+          530.98,
+          112.86,
+          562.0,
+          121.86
+        ]
+      },
+      "validation": {
+        "status": "valid",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.88,
+        "level": "high",
+        "signals": [
+          "method=next_segment",
+          "alias_rank=0"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    },
+    {
+      "path": "invoice_date",
+      "value": "2025-04-23",
+      "status": "extracted",
+      "method": "deterministic:next_segment",
+      "evidence": {
+        "page": 1,
+        "text": "Orchid Health Partners Invoice Date: 04/23/2025",
+        "bbox": [
+          516.96,
+          126.86,
+          562.0,
+          135.86
+        ]
+      },
+      "validation": {
+        "status": "valid",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.93,
+        "level": "high",
+        "signals": [
+          "method=next_segment",
+          "alias_rank=0",
+          "rule_passed:due_after_issue"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    },
+    {
+      "path": "due_date",
+      "value": "2025-05-23",
+      "status": "extracted",
+      "method": "deterministic:next_segment",
+      "evidence": {
+        "page": 1,
+        "text": "931 Elm Drive Due Date: 05/23/2025",
+        "bbox": [
+          516.96,
+          140.86,
+          562.0,
+          149.86
+        ]
+      },
+      "validation": {
+        "status": "valid",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.93,
+        "level": "high",
+        "signals": [
+          "method=next_segment",
+          "alias_rank=0",
+          "rule_passed:due_after_issue"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    },
+    {
+      "path": "vendor_name",
+      "value": "Kestrel Engineering",
+      "status": "extracted",
+      "method": "deterministic:header_block",
+      "evidence": {
+        "page": 1,
+        "text": "Kestrel Engineering INVOICE",
+        "bbox": [
+          50.0,
+          45.73,
+          220.05,
+          63.73
+        ]
+      },
+      "validation": {
+        "status": "valid",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.5,
+        "level": "low",
+        "signals": [
+          "method=header_block",
+          "alias_rank=0"
+        ]
+      },
+      "grounded": null,
+      "notes": [
+        "taken from the prominent text at the top of the first page (no label found)"
+      ]
+    },
+    {
+      "path": "customer_name",
+      "value": "Orchid Health Partners",
+      "status": "extracted",
+      "method": "deterministic:below",
+      "evidence": {
+        "page": 1,
+        "text": "Orchid Health Partners Invoice Date: 04/23/2025",
+        "bbox": [
+          50.0,
+          126.07,
+          151.7,
+          136.07
+        ]
+      },
+      "validation": {
+        "status": "valid",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.78,
+        "level": "medium",
+        "signals": [
+          "method=below",
+          "alias_rank=0"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    },
+    {
+      "path": "po_number",
+      "value": null,
+      "status": "missing",
+      "method": null,
+      "evidence": null,
+      "validation": {
+        "status": "not_validated",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.0,
+        "level": "low",
+        "signals": [
+          "not_found"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    },
+    {
+      "path": "payment_terms",
+      "value": "Net 15",
+      "status": "extracted",
+      "method": "deterministic:next_segment",
+      "evidence": {
+        "page": 1,
+        "text": "Springfield, IL 62704 Terms: Net 15",
+        "bbox": [
+          535.49,
+          154.86,
+          562.0,
+          163.86
+        ]
+      },
+      "validation": {
+        "status": "valid",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.86,
+        "level": "high",
+        "signals": [
+          "method=next_segment",
+          "alias_rank=1"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    },
+    {
+      "path": "currency",
+      "value": null,
+      "status": "missing",
+      "method": null,
+      "evidence": null,
+      "validation": {
+        "status": "not_validated",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.0,
+        "level": "low",
+        "signals": [
+          "not_found"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    },
+    {
+      "path": "subtotal",
+      "value": 2727.98,
+      "status": "extracted",
+      "method": "deterministic:next_segment",
+      "evidence": {
+        "page": 1,
+        "text": "Subtotal $2,727.98",
+        "bbox": [
+          517.52,
+          302.07,
+          562.0,
+          312.07
+        ]
+      },
+      "validation": {
+        "status": "valid",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.98,
+        "level": "high",
+        "signals": [
+          "method=next_segment",
+          "alias_rank=0",
+          "rule_passed:totals_reconcile",
+          "rule_passed:line_items_sum"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    },
+    {
+      "path": "tax",
+      "value": 545.6,
+      "status": "extracted",
+      "method": "deterministic:next_segment",
+      "evidence": {
+        "page": 1,
+        "text": "Tax (20%) $545.60",
+        "bbox": [
+          525.86,
+          318.07,
+          562.0,
+          328.07
+        ]
+      },
+      "validation": {
+        "status": "valid",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.87,
+        "level": "high",
+        "signals": [
+          "method=next_segment",
+          "alias_rank=3",
+          "rule_passed:totals_reconcile"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    },
+    {
+      "path": "total_amount",
+      "value": 3273.58,
+      "status": "extracted",
+      "method": "deterministic:next_segment",
+      "evidence": {
+        "page": 1,
+        "text": "Total Due $3,273.58",
+        "bbox": [
+          517.52,
+          334.07,
+          562.0,
+          344.07
+        ]
+      },
+      "validation": {
+        "status": "valid",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.93,
+        "level": "high",
+        "signals": [
+          "method=next_segment",
+          "alias_rank=0",
+          "rule_passed:totals_reconcile"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    },
+    {
+      "path": "line_items[0].description",
+      "value": "Data migration",
+      "status": "extracted",
+      "method": "deterministic:table",
+      "evidence": {
+        "page": 1,
+        "text": "Data migration 5 180.00 900.00",
+        "bbox": [
+          50.0,
+          218.86,
+          562.0,
+          227.86
+        ]
+      },
+      "validation": {
+        "status": "valid",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.96,
+        "level": "high",
+        "signals": [
+          "method=table",
+          "rule_passed:line_items_sum",
+          "rule_passed:line_item_math"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    },
+    {
+      "path": "line_items[0].quantity",
+      "value": 5.0,
+      "status": "extracted",
+      "method": "deterministic:table",
+      "evidence": {
+        "page": 1,
+        "text": "Data migration 5 180.00 900.00",
+        "bbox": [
+          50.0,
+          218.86,
+          562.0,
+          227.86
+        ]
+      },
+      "validation": {
+        "status": "valid",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.96,
+        "level": "high",
+        "signals": [
+          "method=table",
+          "rule_passed:line_items_sum",
+          "rule_passed:line_item_math"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    },
+    {
+      "path": "line_items[0].unit_price",
+      "value": 180.0,
+      "status": "extracted",
+      "method": "deterministic:table",
+      "evidence": {
+        "page": 1,
+        "text": "Data migration 5 180.00 900.00",
+        "bbox": [
+          50.0,
+          218.86,
+          562.0,
+          227.86
+        ]
+      },
+      "validation": {
+        "status": "valid",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.96,
+        "level": "high",
+        "signals": [
+          "method=table",
+          "rule_passed:line_items_sum",
+          "rule_passed:line_item_math"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    },
+    {
+      "path": "line_items[0].amount",
+      "value": 900.0,
+      "status": "extracted",
+      "method": "deterministic:table",
+      "evidence": {
+        "page": 1,
+        "text": "Data migration 5 180.00 900.00",
+        "bbox": [
+          50.0,
+          218.86,
+          562.0,
+          227.86
+        ]
+      },
+      "validation": {
+        "status": "valid",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.96,
+        "level": "high",
+        "signals": [
+          "method=table",
+          "rule_passed:line_items_sum",
+          "rule_passed:line_item_math"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    },
+    {
+      "path": "line_items[1].description",
+      "value": "Design workshop",
+      "status": "extracted",
+      "method": "deterministic:table",
+      "evidence": {
+        "page": 1,
+        "text": "Design workshop 2 19.99 39.98",
+        "bbox": [
+          50.0,
+          234.86,
+          562.0,
+          243.86
+        ]
+      },
+      "validation": {
+        "status": "valid",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.96,
+        "level": "high",
+        "signals": [
+          "method=table",
+          "rule_passed:line_items_sum",
+          "rule_passed:line_item_math"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    },
+    {
+      "path": "line_items[1].quantity",
+      "value": 2.0,
+      "status": "extracted",
+      "method": "deterministic:table",
+      "evidence": {
+        "page": 1,
+        "text": "Design workshop 2 19.99 39.98",
+        "bbox": [
+          50.0,
+          234.86,
+          562.0,
+          243.86
+        ]
+      },
+      "validation": {
+        "status": "valid",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.96,
+        "level": "high",
+        "signals": [
+          "method=table",
+          "rule_passed:line_items_sum",
+          "rule_passed:line_item_math"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    },
+    {
+      "path": "line_items[1].unit_price",
+      "value": 19.99,
+      "status": "extracted",
+      "method": "deterministic:table",
+      "evidence": {
+        "page": 1,
+        "text": "Design workshop 2 19.99 39.98",
+        "bbox": [
+          50.0,
+          234.86,
+          562.0,
+          243.86
+        ]
+      },
+      "validation": {
+        "status": "valid",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.96,
+        "level": "high",
+        "signals": [
+          "method=table",
+          "rule_passed:line_items_sum",
+          "rule_passed:line_item_math"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    },
+    {
+      "path": "line_items[1].amount",
+      "value": 39.98,
+      "status": "extracted",
+      "method": "deterministic:table",
+      "evidence": {
+        "page": 1,
+        "text": "Design workshop 2 19.99 39.98",
+        "bbox": [
+          50.0,
+          234.86,
+          562.0,
+          243.86
+        ]
+      },
+      "validation": {
+        "status": "valid",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.96,
+        "level": "high",
+        "signals": [
+          "method=table",
+          "rule_passed:line_items_sum",
+          "rule_passed:line_item_math"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    },
+    {
+      "path": "line_items[2].description",
+      "value": "Security audit",
+      "status": "extracted",
+      "method": "deterministic:table",
+      "evidence": {
+        "page": 1,
+        "text": "Security audit 12 89.00 1,068.00",
+        "bbox": [
+          50.0,
+          250.86,
+          562.0,
+          259.86
+        ]
+      },
+      "validation": {
+        "status": "valid",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.96,
+        "level": "high",
+        "signals": [
+          "method=table",
+          "rule_passed:line_items_sum",
+          "rule_passed:line_item_math"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    },
+    {
+      "path": "line_items[2].quantity",
+      "value": 12.0,
+      "status": "extracted",
+      "method": "deterministic:table",
+      "evidence": {
+        "page": 1,
+        "text": "Security audit 12 89.00 1,068.00",
+        "bbox": [
+          50.0,
+          250.86,
+          562.0,
+          259.86
+        ]
+      },
+      "validation": {
+        "status": "valid",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.96,
+        "level": "high",
+        "signals": [
+          "method=table",
+          "rule_passed:line_items_sum",
+          "rule_passed:line_item_math"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    },
+    {
+      "path": "line_items[2].unit_price",
+      "value": 89.0,
+      "status": "extracted",
+      "method": "deterministic:table",
+      "evidence": {
+        "page": 1,
+        "text": "Security audit 12 89.00 1,068.00",
+        "bbox": [
+          50.0,
+          250.86,
+          562.0,
+          259.86
+        ]
+      },
+      "validation": {
+        "status": "valid",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.96,
+        "level": "high",
+        "signals": [
+          "method=table",
+          "rule_passed:line_items_sum",
+          "rule_passed:line_item_math"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    },
+    {
+      "path": "line_items[2].amount",
+      "value": 1068.0,
+      "status": "extracted",
+      "method": "deterministic:table",
+      "evidence": {
+        "page": 1,
+        "text": "Security audit 12 89.00 1,068.00",
+        "bbox": [
+          50.0,
+          250.86,
+          562.0,
+          259.86
+        ]
+      },
+      "validation": {
+        "status": "valid",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.96,
+        "level": "high",
+        "signals": [
+          "method=table",
+          "rule_passed:line_items_sum",
+          "rule_passed:line_item_math"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    },
+    {
+      "path": "line_items[3].description",
+      "value": "USB-C docking station",
+      "status": "extracted",
+      "method": "deterministic:table",
+      "evidence": {
+        "page": 1,
+        "text": "USB-C docking station 1 720.00 720.00",
+        "bbox": [
+          50.0,
+          266.86,
+          562.0,
+          275.86
+        ]
+      },
+      "validation": {
+        "status": "valid",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.96,
+        "level": "high",
+        "signals": [
+          "method=table",
+          "rule_passed:line_items_sum",
+          "rule_passed:line_item_math"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    },
+    {
+      "path": "line_items[3].quantity",
+      "value": 1.0,
+      "status": "extracted",
+      "method": "deterministic:table",
+      "evidence": {
+        "page": 1,
+        "text": "USB-C docking station 1 720.00 720.00",
+        "bbox": [
+          50.0,
+          266.86,
+          562.0,
+          275.86
+        ]
+      },
+      "validation": {
+        "status": "valid",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.96,
+        "level": "high",
+        "signals": [
+          "method=table",
+          "rule_passed:line_items_sum",
+          "rule_passed:line_item_math"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    },
+    {
+      "path": "line_items[3].unit_price",
+      "value": 720.0,
+      "status": "extracted",
+      "method": "deterministic:table",
+      "evidence": {
+        "page": 1,
+        "text": "USB-C docking station 1 720.00 720.00",
+        "bbox": [
+          50.0,
+          266.86,
+          562.0,
+          275.86
+        ]
+      },
+      "validation": {
+        "status": "valid",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.96,
+        "level": "high",
+        "signals": [
+          "method=table",
+          "rule_passed:line_items_sum",
+          "rule_passed:line_item_math"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    },
+    {
+      "path": "line_items[3].amount",
+      "value": 720.0,
+      "status": "extracted",
+      "method": "deterministic:table",
+      "evidence": {
+        "page": 1,
+        "text": "USB-C docking station 1 720.00 720.00",
+        "bbox": [
+          50.0,
+          266.86,
+          562.0,
+          275.86
+        ]
+      },
+      "validation": {
+        "status": "valid",
+        "messages": []
+      },
+      "quality": {
+        "kind": "heuristic",
+        "score": 0.96,
+        "level": "high",
+        "signals": [
+          "method=table",
+          "rule_passed:line_items_sum",
+          "rule_passed:line_item_math"
+        ]
+      },
+      "grounded": null,
+      "notes": []
+    }
+  ],
+  "validation": {
+    "schema_valid": true,
+    "errors": [],
+    "rules": [
+      {
+        "id": "totals_reconcile",
+        "description": "subtotal + tax equals total_amount",
+        "status": "passed",
+        "expected": 3273.58,
+        "actual": 3273.58,
+        "message": null,
+        "fields": [
+          "subtotal",
+          "tax",
+          "total_amount"
+        ]
+      },
+      {
+        "id": "line_items_sum",
+        "description": "sum of line item amounts equals subtotal (or total when no subtotal)",
+        "status": "passed",
+        "expected": 2727.98,
+        "actual": 2727.98,
+        "message": null,
+        "fields": [
+          "line_items",
+          "subtotal"
+        ]
+      },
+      {
+        "id": "line_item_math",
+        "description": "quantity × unit_price equals amount for each line",
+        "status": "passed",
+        "message": null,
+        "fields": [
+          "line_items"
+        ],
+        "checked": 4
+      },
+      {
+        "id": "due_after_issue",
+        "description": "due_date is on or after invoice_date",
+        "status": "passed",
+        "message": null,
+        "fields": [
+          "invoice_date",
+          "due_date"
+        ]
+      }
+    ],
+    "summary": {
+      "fields_total": 27,
+      "fields_extracted": 25,
+      "fields_missing": 2,
+      "rules_passed": 4,
+      "rules_failed": 0,
+      "rules_skipped": 0
+    }
+  },
+  "classification": {
+    "label": "invoice",
+    "method": "keyword_heuristic",
+    "margin": 0.75,
+    "scores": {
+      "invoice": 20.0,
+      "receipt": 5.0,
+      "bank_statement": 0.0,
+      "contract": 0.0,
+      "insurance_document": 0.0
+    }
+  },
+  "document": {
+    "file_type": "pdf",
+    "media_type": "application/pdf",
+    "parser": "pdfplumber+pypdfium2",
+    "page_count": 1,
+    "ocr_used": false,
+    "ocr_engine": null,
+    "metadata": {
+      "title": "Synthetic document",
+      "author": "Persistora Extract synthetic generator",
+      "subject": "unspecified",
+      "creator": "anonymous",
+      "producer": "ReportLab PDF Library - (opensource)",
+      "creationDate": "2000-01-01T00:00:00",
+      "modDate": "2000-01-01T00:00:00",
+      "page_count": 1
+    },
+    "pages": [
+      {
+        "number": 1,
+        "width": 612.0,
+        "height": 792.0,
+        "unit": "pt",
+        "ocr": false,
+        "ocr_confidence": null,
+        "text": "Kestrel Engineering INVOICE\n2035 Market Street\nPortland, OR 97205\nBill To: Invoice Number: A70786\nOrchid Health Partners Invoice Date: 04/23/2025\n931 Elm Drive Due Date: 05/23/2025\nSpringfield, IL 62704 Terms: Net 15\nDescription Qty Unit Price Amount\nData migration 5 180.00 900.00\nDesign workshop 2 19.99 39.98\nSecurity audit 12 89.00 1,068.00\nUSB-C docking station 1 720.00 720.00\nSubtotal $2,727.98\nTax (20%) $545.60\nTotal Due $3,273.58\nThank you for your business.",
+        "tables": []
+      }
+    ]
+  },
+  "warnings": [],
+  "usage": null,
+  "timings_ms": {
+    "parse": 478,
+    "extract": 32,
+    "validate": 2,
+    "total": 513
+  },
+  "quality_note": "Quality scores are heuristic indicators derived from extraction method, OCR confidence, grounding and validation outcomes. They are not statistically calibrated probabilities.",
+  "schema": {
+    "$schema": "https://json-schema.org/draft/2020-12/schema",
+    "title": "Invoice",
+    "type": "object",
+    "required": [
+      "invoice_number",
+      "total_amount"
+    ],
+    "properties": {
+      "invoice_number": {
+        "type": "string",
+        "description": "Invoice identifier as printed.",
+        "x-persistora": {
+          "value": "token",
+          "aliases": [
+            "invoice number",
+            "invoice no",
+            "invoice #",
+            "invoice num",
+            "invoice id",
+            "inv no",
+            "inv #",
+            "bill number",
+            "bill no"
+          ]
+        }
+      },
+      "invoice_date": {
+        "type": "string",
+        "format": "date",
+        "x-persistora": {
+          "aliases": [
+            "invoice date",
+            "date of issue",
+            "issue date",
+            "date issued",
+            "bill date",
+            "dated",
+            "date"
+          ]
+        }
+      },
+      "due_date": {
+        "type": "string",
+        "format": "date",
+        "x-persistora": {
+          "aliases": [
+            "due date",
+            "payment due",
+            "due by",
+            "pay by",
+            "payment due date"
+          ]
+        }
+      },
+      "vendor_name": {
+        "type": "string",
+        "description": "Business issuing the invoice.",
+        "x-persistora": {
+          "strategy": "header_block",
+          "aliases": [
+            "vendor",
+            "supplier",
+            "seller",
+            "from",
+            "sold by",
+            "remit to",
+            "issued by"
+          ]
+        }
+      },
+      "customer_name": {
+        "type": "string",
+        "description": "Business or person being billed.",
+        "x-persistora": {
+          "aliases": [
+            "bill to",
+            "billed to",
+            "invoice to",
+            "customer name",
+            "customer",
+            "client",
+            "sold to",
+            "buyer"
+          ]
+        }
+      },
+      "po_number": {
+        "type": "string",
+        "x-persistora": {
+          "value": "token",
+          "aliases": [
+            "po number",
+            "po no",
+            "po #",
+            "p.o. number",
+            "purchase order number",
+            "purchase order no",
+            "purchase order"
+          ]
+        }
+      },
+      "payment_terms": {
+        "type": "string",
+        "x-persistora": {
+          "aliases": [
+            "payment terms",
+            "terms"
+          ]
+        }
+      },
+      "currency": {
+        "type": "string",
+        "pattern": "^[A-Z]{3}$",
+        "description": "ISO 4217 code. Only filled when an explicit code or unambiguous symbol appears in the document.",
+        "x-persistora": {
+          "strategy": "currency",
+          "aliases": [
+            "currency"
+          ]
+        }
+      },
+      "line_items": {
+        "type": "array",
+        "items": {
+          "type": "object",
+          "properties": {
+            "description": {
+              "type": "string",
+              "x-persistora": {
+                "aliases": [
+                  "description",
+                  "item description",
+                  "item",
+                  "items",
+                  "product",
+                  "service",
+                  "details",
+                  "particulars"
+                ]
+              }
+            },
+            "quantity": {
+              "type": "number",
+              "x-persistora": {
+                "aliases": [
+                  "quantity",
+                  "qty",
+                  "units",
+                  "hours",
+                  "hrs"
+                ]
+              }
+            },
+            "unit_price": {
+              "type": "number",
+              "x-persistora": {
+                "aliases": [
+                  "unit price",
+                  "unit cost",
+                  "price",
+                  "rate"
+                ]
+              }
+            },
+            "amount": {
+              "type": "number",
+              "x-persistora": {
+                "aliases": [
+                  "amount",
+                  "line total",
+                  "total",
+                  "ext price",
+                  "extended price",
+                  "net amount"
+                ]
+              }
+            }
+          }
+        },
+        "x-persistora": {
+          "stop": [
+            "subtotal",
+            "sub total",
+            "total",
+            "tax",
+            "vat",
+            "gst",
+            "shipping",
+            "freight",
+            "discount",
+            "balance",
+            "amount due",
+            "notes",
+            "terms",
+            "thank you",
+            "payment",
+            "grand total",
+            "net total"
+          ]
+        }
+      },
+      "subtotal": {
+        "type": "number",
+        "x-persistora": {
+          "aliases": [
+            "subtotal",
+            "sub total",
+            "net total",
+            "total before tax",
+            "total excl tax",
+            "total excluding tax"
+          ]
+        }
+      },
+      "tax": {
+        "type": "number",
+        "x-persistora": {
+          "aliases": [
+            "tax amount",
+            "total tax",
+            "sales tax",
+            "tax",
+            "vat",
+            "gst"
+          ]
+        }
+      },
+      "total_amount": {
+        "type": "number",
+        "x-persistora": {
+          "pick": "last",
+          "aliases": [
+            "total due",
+            "amount due",
+            "balance due",
+            "grand total",
+            "invoice total",
+            "total amount",
+            "total payable",
+            "amount payable",
+            "total"
+          ]
+        }
+      }
+    }
+  },
+  "sample": {
+    "name": "invoice-classic",
+    "source": "src/persistora_extract/samples/invoice-classic.pdf",
+    "template": "invoice",
+    "generator": "scripts/build_site_sample.py"
+  }
+}

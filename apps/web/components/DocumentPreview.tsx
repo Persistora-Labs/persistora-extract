@@ -8,19 +8,27 @@ import type { ExtractionResult, FieldResult } from "@/lib/types";
 /**
  * Shows the document next to the extracted values. For PDFs and images the page preview is
  * rendered by the server and evidence bounding boxes are drawn on top (coordinates are in page
- * units, so they are placed as percentages). Formats without geometry (DOCX, XLSX, CSV, TXT,
- * HTML) show the parsed text with the evidence line highlighted instead; no boxes are invented.
+ * units, so they are placed as percentages and stay aligned at any size). Formats without
+ * geometry (DOCX, XLSX, CSV, TXT, HTML) show the parsed text with the evidence line highlighted
+ * instead; no boxes are invented.
+ *
+ * Page images come from the API (`documentId`) or, on the public website, from static files
+ * (`pageImageUrl`).
  */
 export function DocumentPreview({
   documentId,
+  pageImageUrl,
   result,
   selected,
   onSelect,
+  focusableBoxes = true,
 }: {
-  documentId: string;
-  result: ExtractionResult;
+  documentId?: string;
+  pageImageUrl?: (page: number) => string;
+  result: Pick<ExtractionResult, "document" | "fields">;
   selected: string | null;
   onSelect: (path: string) => void;
+  focusableBoxes?: boolean;
 }) {
   const pages = result.document.pages;
   const selectedField = result.fields.find((f) => f.path === selected);
@@ -28,14 +36,16 @@ export function DocumentPreview({
   const [images, setImages] = useState<Record<number, string>>({});
   const [imageError, setImageError] = useState<string | null>(null);
   const urls = useRef<string[]>([]);
+  const scroller = useRef<HTMLDivElement>(null);
   const hasGeometry = ["pdf", "png", "jpeg"].includes(result.document.file_type);
+  const src = pageImageUrl ? pageImageUrl(page) : images[page];
 
   useEffect(() => {
     if (selectedField?.evidence?.page) setPage(selectedField.evidence.page);
   }, [selectedField?.evidence?.page]);
 
   useEffect(() => {
-    if (!hasGeometry || images[page]) return;
+    if (!hasGeometry || pageImageUrl || !documentId || images[page]) return;
     let alive = true;
     api
       .pageImage(documentId, page)
@@ -47,10 +57,20 @@ export function DocumentPreview({
     return () => {
       alive = false;
     };
-  }, [documentId, page, hasGeometry, images]);
+  }, [documentId, pageImageUrl, page, hasGeometry, images]);
 
   // Revoke blob URLs only when the viewer goes away.
   useEffect(() => () => urls.current.forEach((u) => URL.revokeObjectURL(u)), []);
+
+  // Bring the selected box into view inside the preview (never scrolls the page itself).
+  useEffect(() => {
+    const container = scroller.current;
+    const box = container?.querySelector<HTMLElement>('[data-active="true"]');
+    if (!container || !box) return;
+    const c = container.getBoundingClientRect();
+    const b = box.getBoundingClientRect();
+    if (b.top < c.top || b.bottom > c.bottom) container.scrollTop += b.top - c.top - (c.height - b.height) / 2;
+  }, [selected, page, src]);
 
   const info = pages.find((p) => p.number === page);
   const boxes = useMemo(
@@ -88,12 +108,18 @@ export function DocumentPreview({
           </div>
         )}
       </div>
-      <div className="relative flex-1 overflow-auto bg-slate-100 p-3">
+      <div ref={scroller} className="relative flex-1 overflow-auto bg-slate-100 p-3">
         {hasGeometry ? (
-          images[page] && info?.width && info?.height ? (
+          src && info?.width && info?.height ? (
             <div className="relative mx-auto max-w-full bg-white shadow" data-testid="page-preview">
               {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={images[page]} alt={`Page ${page}`} className="block w-full select-none" draggable={false} />
+              <img
+                src={src}
+                alt={`Page ${page} of the document`}
+                className="block w-full select-none"
+                draggable={false}
+                data-testid="page-image"
+              />
               {boxes.map((f) => {
                 const [x0, y0, x1, y1] = f.evidence.bbox;
                 const active = f.path === selected;
@@ -102,9 +128,17 @@ export function DocumentPreview({
                     key={f.path}
                     type="button"
                     title={`${f.path}: ${String(f.value)}`}
+                    aria-label={`Evidence for ${f.path}: ${String(f.value)}`}
+                    aria-pressed={active}
+                    tabIndex={focusableBoxes ? undefined : -1}
+                    data-testid="evidence-box"
+                    data-field={f.path}
+                    data-active={active}
                     onClick={() => onSelect(f.path)}
                     className={`absolute rounded-sm border-2 transition ${
-                      active ? "border-brand-600 bg-brand-500/25" : "border-amber-400/70 bg-amber-300/15 hover:bg-amber-300/30"
+                      active
+                        ? "z-10 border-brand-600 bg-brand-500/25 ring-4 ring-brand-500/30"
+                        : "border-amber-400/70 bg-amber-300/15 hover:bg-amber-300/30"
                     }`}
                     style={{
                       left: `${(x0 / info.width!) * 100}%`,

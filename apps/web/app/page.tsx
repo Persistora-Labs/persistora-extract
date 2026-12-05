@@ -1,5 +1,6 @@
 "use client";
 
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useState } from "react";
 
@@ -8,6 +9,10 @@ import { ResultViewer } from "@/components/ResultViewer";
 import { ErrorBox } from "@/components/ui";
 import { api, errorText } from "@/lib/api";
 import { useAsync, useExtraction } from "@/lib/hooks";
+import { PUBLIC_SITE } from "@/lib/site";
+
+// Loaded on demand so the self-hosted app never downloads the website's page and sample data.
+const PublicHome = dynamic(() => import("@/components/site/PublicHome").then((m) => m.PublicHome));
 
 const SAMPLE_LABELS: Record<string, string> = {
   "invoice-classic": "Invoice · native PDF",
@@ -101,6 +106,11 @@ const COMPARISON: { row: string; ours: string; cloud: string; hosted: string; os
 ];
 
 export default function Home() {
+  // The public website has no API: it shows a precomputed sample instead of running one.
+  return PUBLIC_SITE ? <PublicHome /> : <SelfHostedHome />;
+}
+
+function SelfHostedHome() {
   const samples = useAsync(() => api.samples(), []);
   const [running, setRunning] = useState<string | null>(null);
   const [jobId, setJobId] = useState<string | null>(null);

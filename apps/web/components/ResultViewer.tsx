@@ -437,21 +437,21 @@ function FieldRow({
   );
 }
 
-function EvidencePanel({ field }: { field: FieldResult }) {
+export function EvidencePanel({ field }: { field: FieldResult }) {
   return (
     <div className="card p-4 text-sm" data-testid="evidence-panel">
       <h3 className="mb-2 font-semibold text-slate-700">Evidence · {field.path}</h3>
-      <dl className="grid grid-cols-[8rem_1fr] gap-x-3 gap-y-1.5">
+      <dl className="grid grid-cols-[6.5rem_minmax(0,1fr)] gap-x-3 gap-y-1.5 sm:grid-cols-[8rem_minmax(0,1fr)]">
         <dt className="text-slate-500">Status</dt>
         <dd>{field.status}</dd>
         <dt className="text-slate-500">Method</dt>
-        <dd className="font-mono text-xs">{field.method ?? "—"}</dd>
+        <dd className="font-mono text-xs break-words">{field.method ?? "—"}</dd>
         <dt className="text-slate-500">Page</dt>
         <dd>{field.evidence?.page ?? "—"}</dd>
         <dt className="text-slate-500">Supporting text</dt>
         <dd className="font-mono text-xs break-words">{field.evidence?.text ?? "—"}</dd>
         <dt className="text-slate-500">Bounding box</dt>
-        <dd className="font-mono text-xs">{field.evidence?.bbox ? field.evidence.bbox.map((n) => n.toFixed(1)).join(", ") : "not available for this format"}</dd>
+        <dd className="font-mono text-xs break-words">{field.evidence?.bbox ? field.evidence.bbox.map((n) => n.toFixed(1)).join(", ") : "not available for this format"}</dd>
         <dt className="text-slate-500">Validation</dt>
         <dd>
           <ValidationPill status={field.validation.status} />
@@ -466,7 +466,7 @@ function EvidencePanel({ field }: { field: FieldResult }) {
             <dt className="text-slate-500">Quality (heuristic)</dt>
             <dd>
               <QualityPill level={field.quality.level} score={field.quality.score} />
-              <div className="mt-1 font-mono text-xs text-slate-500">{field.quality.signals.join(" · ")}</div>
+              <div className="mt-1 font-mono text-xs break-words text-slate-500">{field.quality.signals.join(" · ")}</div>
             </dd>
           </>
         )}
