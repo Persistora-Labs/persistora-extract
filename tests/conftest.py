@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import os
 import time
 from pathlib import Path
 
@@ -25,10 +26,25 @@ def expected(name: str) -> dict:
     return json.loads((FIXTURES / name).read_text())
 
 
+def fresh_test_database() -> str | None:
+    """PostgreSQL URL from PERSISTORA_TEST_DATABASE_URL, emptied for this test; None means SQLite.
+
+    CI sets it to run the integration tests against a real PostgreSQL service.
+    """
+    url = os.environ.get("PERSISTORA_TEST_DATABASE_URL")
+    if not url:
+        return None
+    from persistora_extract.db import downgrade
+
+    downgrade(url, "base")
+    return url
+
+
 @pytest.fixture
 def settings(tmp_path: Path) -> Settings:
     return Settings(
         data_dir=tmp_path / "data",
+        database_url=fresh_test_database(),
         isolation="thread",
         worker_threads=1,
         poll_interval_seconds=0.05,

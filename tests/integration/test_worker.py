@@ -12,12 +12,17 @@ from persistora_extract.db import Document, Extraction, make_engine, make_sessio
 from persistora_extract.pipeline import ExtractionSpec
 from persistora_extract.storage import LocalStorage, document_key
 from persistora_extract.worker import JobWorker, wait_for_job
-from tests.conftest import load_fixture
+from tests.conftest import fresh_test_database, load_fixture
 
 
 def setup(tmp_path, **kw):
     base = dict(
-        data_dir=tmp_path, isolation="thread", worker_threads=1, poll_interval_seconds=0.05, _env_file=None
+        data_dir=tmp_path,
+        database_url=fresh_test_database(),
+        isolation="thread",
+        worker_threads=1,
+        poll_interval_seconds=0.05,
+        _env_file=None,
     )
     base.update(kw)
     s = Settings(**base)

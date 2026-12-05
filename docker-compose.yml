@@ -1,0 +1,54 @@
+# Persistora Extract
+#   docker compose up -d                         # SQLite, local-only mode, http://localhost:8000
+#   docker compose --profile postgres up -d      # plus PostgreSQL (set PERSISTORA_DATABASE_URL in .env)
+#   docker compose --profile ollama up -d        # plus a local Ollama model server
+# Configuration: copy .env.example to .env and edit.
+
+services:
+  persistora:
+    build: .
+    image: persistora-extract:local
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      PERSISTORA_DATA_DIR: /data
+    ports:
+      - "127.0.0.1:8000:8000" # loopback only; put a TLS reverse proxy in front for remote access
+    volumes:
+      - persistora-data:/data
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  postgres:
+    image: postgres:17-alpine
+    profiles: ["postgres"]
+    environment:
+      POSTGRES_USER: persistora
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me}
+      POSTGRES_DB: persistora
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U persistora"]
+      interval: 5s
+      retries: 10
+    restart: unless-stopped
+
+  ollama:
+    image: ollama/ollama:latest
+    profiles: ["ollama"]
+    volumes:
+      - ollama-data:/root/.ollama
+    restart: unless-stopped
+
+volumes:
+  persistora-data:
+  postgres-data:
+  ollama-data:

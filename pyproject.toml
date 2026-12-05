@@ -4,7 +4,7 @@ version = "0.1.0a1"
 description = "Open-source, privacy-first document intelligence. Transform PDFs, images and business documents into validated structured data using local or cloud AI."
 readme = "README.md"
 license = "Apache-2.0"
-license-files = ["LICENSE"]
+license-files = ["LICENSE", "NOTICE"]
 requires-python = ">=3.11,<3.14"
 authors = [{ name = "Persistora Labs" }]
 keywords = ["document-ai", "document-extraction", "ocr", "pdf", "structured-data", "invoice", "self-hosted"]
