@@ -33,7 +33,7 @@ The founder runs interviews and sales ([pilot interview script](docs/pilot/INTER
 | Correct fields | Edits are saved next to the original, with validation re-run on the corrected values. | Corrections are not reused for the next invoice from the same supplier. |
 | Approve | Not available. | No approved state, reviewer or timestamp. Nothing separates "checked" from "corrected". |
 | Export for accounting | JSON, or a CSV with one row per field, for one document at a time. | No batch export, and no file an accounting system imports (one row per bill or bill line). |
-| Accuracy on real invoices | Not measured. Our own synthetic invoices: 100% on known layouts, 46% F1 on unfamiliar label wording. | See [benchmarks/results/INVOICES.md](benchmarks/results/INVOICES.md) for the third-party baseline. |
+| Accuracy | Real invoices: not measured. On 1,250 generated invoices from another team (FATURA, 50 layouts), field F1 is 90.5%. Invoice number, dates, subtotal and total score 99–100%, and no total was wrong. | Supplier name scores 58% F1, and wrong names never fail validation. Tax scores 0% when the rate is printed in its label. See the [report](benchmarks/results/INVOICES.md). |
 
 ### Phases
 

@@ -14,6 +14,12 @@ All notable changes to this project are documented here. The format follows
   items, checks where the evidence points, and compares two runs receipt by receipt. Report:
   `benchmarks/results/CORD_RECEIPTS.md`. The dataset is downloaded at a pinned revision and
   never committed.
+- **Invoice baseline** on 1,250 generated invoices from 50 layouts, FATURA's test split (CC BY
+  4.0; third-party synthetic, not real invoices): `uv run python -m benchmarks.fatura`. Field
+  F1 is 90.5%, vendor name 57.8% and tax 0.0%. It also counts wrong values that passed
+  validation (297 of 323, all names; no wrong total). Report: `benchmarks/results/INVOICES.md`.
+- **Commercial roadmap** for a first paying bookkeeping firm (`ROADMAP.md`), with a founder
+  interview script for paid 30-day pilots (`docs/pilot/INTERVIEW_SCRIPT.md`).
 
 ### Fixed
 
