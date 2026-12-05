@@ -1,0 +1,132 @@
+# REST API
+
+The server publishes an OpenAPI 3.1 document at `/openapi.json`, with interactive docs at
+`/docs` (Swagger UI) and `/redoc`. This page explains the conventions and the main flow.
+Runnable examples: [`examples/`](../examples/).
+
+Base URL in the examples: `http://localhost:8000`.
+
+## Conventions
+
+| Topic | Behaviour |
+|---|---|
+| Versioning | All resources under `/v1`. Breaking changes get a new prefix. |
+| Auth | Off by default. With `PERSISTORA_AUTH_ENABLED=true`, send `Authorization: Bearer <key>` or `X-API-Key: <key>`. Each key belongs to a tenant; you only see your tenant's data. |
+| Request IDs | Every response has `X-Request-ID`. Send your own `X-Request-ID` (1–128 characters from `A-Z a-z 0-9 _ . : -`) to correlate requests; anything else is replaced. |
+| Errors | `{"error": {"code", "message", "request_id", "details"}}` with a stable `code` (table below). |
+| Idempotency | `POST /v1/documents` and `POST /v1/extractions` accept `Idempotency-Key`. A repeat with the same body returns the original resource with `Idempotent-Replayed: true`; a different body with the same key returns `409 conflict`. |
+| Pagination | List endpoints take `limit` (1–100) and `cursor`; responses are `{"object": "list", "data", "has_more", "next_cursor"}`. Newest first. |
+| Rate limits | Per client IP (auth off) or per tenant (auth on), `PERSISTORA_RATE_LIMIT_PER_MINUTE` (240). Exceeding it returns `429 rate_limited` with `Retry-After`. |
+| Async jobs | Extraction is asynchronous: `POST /v1/extractions` returns `202` with a job; poll `GET /v1/extractions/{id}` until `status` is `succeeded`, `failed` or `cancelled`. |
+| Limits | Upload size, pages, image pixels, ZIP expansion and text length are limited (see [CONFIGURATION.md](CONFIGURATION.md)). |
+
+## Endpoints
+
+| Method and path | Purpose |
+|---|---|
+| `GET /health` | Liveness: process is up |
+| `GET /ready` | Readiness: database and storage reachable, worker running |
+| `GET /metrics` | Prometheus metrics (requests, latency, jobs) |
+| `POST /v1/documents` | Upload a document (multipart field `file`) → `201` document |
+| `GET /v1/documents` | List documents |
+| `GET /v1/documents/{id}` | Document metadata |
+| `GET /v1/documents/{id}/content` | Original bytes (sandboxed, `no-store`) |
+| `GET /v1/documents/{id}/pages/{n}/image` | Rendered page preview (PNG) for PDFs and images |
+| `DELETE /v1/documents/{id}` | Delete the document, previews and all its extractions |
+| `POST /v1/extractions` | Queue an extraction → `202` job |
+| `GET /v1/extractions` | List jobs; filter with `status` and `document_id` |
+| `GET /v1/extractions/{id}` | Job status, stage, attempts, error, summary |
+| `POST /v1/extractions/{id}/cancel` | Cancel a queued or running job |
+| `GET /v1/extractions/{id}/result` | Full result (data, fields, evidence, validation) |
+| `PUT /v1/extractions/{id}/corrections` | Save corrected values `{"data": {...}}`; validated, original kept |
+| `GET /v1/extractions/{id}/export?format=json\|csv&corrected=true` | Download JSON or CSV |
+| `DELETE /v1/extractions/{id}` | Delete one extraction |
+| `GET /v1/templates`, `GET /v1/templates/{name}` | Built-in templates with schema and rules |
+| `POST /v1/schemas`, `GET /v1/schemas`, `GET /v1/schemas/{id}`, `DELETE /v1/schemas/{id}` | Saved custom schemas |
+| `GET /v1/settings` | Effective non-secret settings (limits, local-only, OCR engine) |
+| `GET /v1/providers` | Provider status: configured, blocked by local-only, default model. Never keys. |
+| `GET /v1/samples`, `POST /v1/samples/{name}` | Bundled fictional samples; POST creates a document from one |
+
+## Creating an extraction
+
+```json
+{
+  "document_id": "doc_...",
+  "template": "invoice",
+  "mode": "deterministic",
+  "ocr": "auto"
+}
+```
+
+| Field | Values |
+|---|---|
+| `document_id` | from `POST /v1/documents` |
+| one of `template`, `schema`, `schema_id` | built-in template name, an inline JSON Schema, or a saved schema ID |
+| `rules` | optional cross-field rules (see the invoice template for examples) |
+| `mode` | `deterministic` (default), `local_ai`, `cloud_ai`; inferred from `provider` when omitted |
+| `provider` | `ollama`, `openai_compatible` (local); `openai`, `anthropic`, `gemini` (cloud) |
+| `model` | provider model name; defaults from configuration |
+| `ocr` | `auto` (pages without text), `force`, `off` |
+| `max_pages` | process only the first N pages |
+| `include_layout` | include lines and words with boxes in the result's `document` section |
+
+Requests are checked before queuing: unknown template, invalid schema, unconfigured provider or
+a cloud provider in local-only mode fail immediately with `4xx`.
+
+## The result
+
+```jsonc
+{
+  "object": "extraction_result",
+  "extraction": {"mode": "deterministic", "template": "invoice", "template_version": "1.0.0", ...},
+  "data": {"invoice_number": "43777", "total_amount": 2000.0, "line_items": [ ... ]},
+  "fields": [
+    {
+      "path": "invoice_number",
+      "value": "43777",
+      "status": "extracted",                 // or "missing"
+      "method": "deterministic:next_segment",
+      "evidence": {"page": 1, "text": "Bill To: Invoice Number: 43777", "bbox": [536.98, 112.86, 562.0, 121.86]},
+      "validation": {"status": "valid", "messages": []},
+      "quality": {"kind": "heuristic", "score": 0.88, "level": "high", "signals": ["method=next_segment", "alias_rank=0"]},
+      "grounded": null,                      // true/false for model modes
+      "notes": []
+    }
+  ],
+  "validation": {
+    "schema_valid": true,
+    "errors": [],
+    "rules": [{"id": "totals_reconcile", "status": "passed", "expected": 2000.0, "actual": 2000.0, ...}],
+    "summary": {"fields_total": 23, "fields_extracted": 21, "fields_missing": 2, "rules_passed": 4, ...}
+  },
+  "classification": {"label": "invoice", "method": "keyword_heuristic", ...},
+  "document": {"file_type": "pdf", "page_count": 1, "ocr_used": false, "pages": [ ... ]},
+  "warnings": [],
+  "usage": null,                             // tokens and model for AI modes
+  "timings_ms": {"parse": 440, "extract": 12, "validate": 0, "total": 454},
+  "quality_note": "Quality scores are heuristic indicators ... not statistically calibrated probabilities."
+}
+```
+
+`bbox` is `[x0, y0, x1, y1]` in the page's unit (`pt` for PDFs, `px` for images) with the origin
+at the top left. Formats without geometry (DOCX, XLSX, CSV, TXT, HTML) have `bbox: null`.
+
+## Errors
+
+| HTTP | `code` | Meaning |
+|---|---|---|
+| 422 | `invalid_request` | Malformed request or conflicting parameters; for body validation failures `details.errors` lists the fields |
+| 400 | `provider_not_configured` | The provider has no URL or key configured |
+| 401 | `unauthorized` | Missing or invalid API key |
+| 403 | `local_only_violation` | A cloud or public endpoint was requested in local-only mode |
+| 404 | `not_found` | Unknown resource, or another tenant's resource |
+| 409 | `conflict`, `result_not_ready` | State conflict (cancel a finished job, reused idempotency key, result not ready) |
+| 413 | `file_too_large` | Upload exceeds `PERSISTORA_MAX_UPLOAD_MB` |
+| 415 | `unsupported_file_type` | Content is not a supported format |
+| 422 | `empty_document`, `limit_exceeded`, `invalid_schema` | Input rejected |
+| 429 | `rate_limited` | Slow down; see `Retry-After` |
+| 502 | `provider_error` | The model provider failed or returned invalid output |
+
+Job failures are reported on the job (`status: failed`, `error.code`), for example
+`corrupt_document`, `encrypted_document`, `processing_timeout`, `ocr_unavailable`,
+`provider_error`, `local_only_violation`.
