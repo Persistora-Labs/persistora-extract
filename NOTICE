@@ -1,0 +1,9 @@
+Persistora Extract
+Copyright 2026 Persistora Labs and contributors
+
+This product is licensed under the Apache License, Version 2.0 (see LICENSE).
+
+Third-party components are distributed under their own licenses; see
+docs/DEPENDENCIES.md for the dependency and license review. In particular, the
+local OCR engine (RapidOCR, Apache-2.0) ships PaddleOCR-derived ONNX models
+(Apache-2.0).
