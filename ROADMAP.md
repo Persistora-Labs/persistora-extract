@@ -15,15 +15,56 @@ The five foundation milestones are done (details in [CHANGELOG.md](CHANGELOG.md)
 | 4. Production-oriented quality | security controls, automated tests, benchmarks, Docker, documentation, dependency and licence review | done |
 | 5. Public alpha | end-to-end validation, bug fixes, README and screenshots, release notes, v0.1.0-alpha.1 | done |
 
+## Commercial roadmap: the first paying bookkeeping firm
+
+**Hypothesis, not yet validated:** the first buyer is a bookkeeping firm that processes batches
+of supplier invoices for several clients. The first revenue target is 11 firms at a proposed
+$299 per month, about $3,300 in monthly revenue. Demand, price and time savings are
+unconfirmed until firms confirm them in interviews and paid pilots. The $299 firm offer is a
+separate hypothesis from the usage tiers in [docs/BUSINESS_MODEL.md](docs/BUSINESS_MODEL.md).
+The founder runs interviews and sales ([pilot interview script](docs/pilot/INTERVIEW_SCRIPT.md)).
+
+### The firm's journey today
+
+| Step | Works today | Gap for a bookkeeping firm |
+|---|---|---|
+| Upload invoices | One file at a time (web playground, REST API, CLI, SDK). PDF, scans, photos; local OCR. | No batch upload. Clients are separated only by API key (one tenant per key, switched in Settings). |
+| Inspect evidence | Every value links to its page, text and box on the page image. Rules check that totals add up, line math and date order. | Quality scores are heuristic, not calibrated. |
+| Correct fields | Edits are saved next to the original, with validation re-run on the corrected values. | Corrections are not reused for the next invoice from the same supplier. |
+| Approve | Not available. | No approved state, reviewer or timestamp. Nothing separates "checked" from "corrected". |
+| Export for accounting | JSON, or a CSV with one row per field, for one document at a time. | No batch export, and no file an accounting system imports (one row per bill or bill line). |
+| Accuracy on real invoices | Not measured. Our own synthetic invoices: 100% on known layouts, 46% F1 on unfamiliar label wording. | See [benchmarks/results/INVOICES.md](benchmarks/results/INVOICES.md) for the third-party baseline. |
+
+### Phases
+
+Each phase ends only when its exit criterion is met. Numbers in exit criteria are measured,
+not estimated.
+
+| Phase | Customer outcome | Engineering deliverable | Founder sales action | Exit criterion |
+|---|---|---|---|---|
+| **0. Evidence** (now) | Firms see what the product does on their own invoices, measured honestly. | Reproducible invoice baseline on a licensed public set: FATURA, third-party synthetic ([report](benchmarks/results/INVOICES.md)). A private runner that scores permissioned pilot batches against the firm's own accounting export, with documents and results kept outside git. | Run the [interview script](docs/pilot/INTERVIEW_SCRIPT.md) with 10 or more firms. Ask each for a redacted batch and its import format. | 3 firms have shared a permissioned batch of at least 30 invoices with the values they entered and their import format, and the baseline is measured on each batch. |
+| **1. One batch, end to end** | A bookkeeper takes one client's batch from upload to a file the accounting system imports, checking only the flagged fields. | Batch upload. A review queue ordered by risk (missing required fields, failed rules, low quality). Approve or reject per invoice, recording who and when. Batch export in the import format the pilots use (QuickBooks Online or Xero bills). One workspace per client. | Sign 3 paid 30-day pilots at the proposed $299 per month, or record each price objection. Agree on success measures before the start. | In at least 2 pilot firms, an exported batch imports into the accounting system without re-keying. Minutes per invoice and the share of corrected fields are measured against the firm's current process. |
+| **2. Fewer corrections** | Fewer fields to fix, and wrong values are flagged before posting. | Fix the top failure classes found on pilot development batches, scored on held-out batches. Supplier memory that reuses corrections per supplier. Duplicate-invoice warnings. Benchmark the local AI mode on the same batches. | Convert pilots to paying customers. Ask for referrals. Collect before-and-after times. | At least 3 firms pay after their pilot. On held-out pilot batches, no wrong total passes validation unflagged, and the corrected-field rate is below the phase 1 rate. |
+| **3. Repeatable for 11 firms** | A firm onboards itself and runs monthly batches without the founder's help. | A supported way to run it for firms: a hosted pilot environment or a self-host package, decided by the owner (no paid infrastructure without the owner's authorisation). Staff sign-in, usage reporting, backups. Billing only once authorised. | Sell to 11 firms at the price the pilots validated. Publish a case study with the firm's permission. | 11 firms paying, and the first 3 retained for 3 consecutive months. |
+
+The community items below that serve these phases are, in order: review queue (5), batch
+processing (7), real-world evaluation (1), deterministic coverage learned from corrections (3)
+and the live local-model benchmark (2).
+
 ## Next: v0.2 (community edition)
 
 Accuracy and evidence first, then integrations.
 
 1. **Real-world evaluation.** Benchmark on public datasets whose licences allow it and publish
    the results, good or bad. Done for photographed receipts: CORD v2 (CC BY 4.0), see
-   [benchmarks/results/CORD_RECEIPTS.md](benchmarks/results/CORD_RECEIPTS.md). Still open:
-   a real invoice set with clear terms. DocILE needs an access request for research use, and
-   SROIE's terms could not be confirmed at the source. FUNSD (forms) also remains.
+   [benchmarks/results/CORD_RECEIPTS.md](benchmarks/results/CORD_RECEIPTS.md). Invoices from
+   another team's generator: FATURA (CC BY 4.0), see
+   [benchmarks/results/INVOICES.md](benchmarks/results/INVOICES.md). Still open: a real
+   invoice set with clear terms. Checked and not usable: DocILE (access request, research use
+   only), SROIE (terms not confirmed at the source), RealKIE invoices (labels CC BY-NC), the
+   VRDU forms (no licence stated), MIDD (CC BY, but only OCR text is published, no images).
+   Permissioned pilot batches (commercial roadmap, phase 0) are the most direct route. FUNSD
+   (forms) also remains.
 2. **Live local-model benchmark.** Measure `local_ai` with Ollama models on the synthetic and
    public sets, including latency and memory on CPU-only machines.
 3. **Better deterministic coverage** of unfamiliar label wording (the `invoice/holdout` gap),
