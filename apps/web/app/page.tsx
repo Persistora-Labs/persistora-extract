@@ -86,7 +86,7 @@ const COMPARISON: { row: string; ours: string; cloud: string; hosted: string; os
   },
   {
     row: "Maturity",
-    ours: "Alpha. Measured on synthetic documents only",
+    ours: "Alpha. Measured on synthetic documents and one set of real receipts",
     cloud: "Production services",
     hosted: "Production services",
     oss: "Established projects with large communities",

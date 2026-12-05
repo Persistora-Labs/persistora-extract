@@ -66,7 +66,7 @@
 
 - **When.** Only after foundations 1–9 are done and at least one maintainer can answer comments for most of the day. There is no evidence-based "best time"; pick a time when someone can stay present.
 - **Title.** Factual, for example "Show HN: Persistora Extract – open-source document-to-JSON extraction that runs locally".
-- **First comment, from the maintainer.** What it is and why it exists (Enterprise-gated self-hosting, hallucination concerns). What works. What does not (synthetic-only accuracy, the holdout layout, unbenchmarked AI modes). Links to the benchmark and its reproduce command. Nothing is for sale.
+- **First comment, from the maintainer.** What it is and why it exists (Enterprise-gated self-hosting, hallucination concerns). What works. What does not (accuracy measured only on synthetic documents and one receipt set, the holdout layout, unbenchmarked AI modes). Links to the benchmark and its reproduce command. Nothing is for sale.
 - **Prepare answers to the recurring questions** from competitor launch threads (MARKET_RESEARCH.md §3): how it compares on public benchmarks (asked of Reducto, Extend and Mistral), pricing and DPA, hallucinations, licence. Answer each honestly, including "we have not measured that yet".
 - **Don'ts.** No vote solicitation, which HN's guidelines discourage (check the current guidelines); no friends-and-family voting; no quick repost. The next HN post should wait for a material release, such as the first real-world benchmark.
 
@@ -191,7 +191,7 @@ We set **no targets for stars, downloads or pulls**. We cannot predict them, and
 | Risk | Mitigation |
 |---|---|
 | Launching with a stub README or unpublished packages wastes one-time attention | Do not launch until checklist A is complete |
-| "Synthetic-only benchmark" criticism | Lead with the limitation; ship the real-world evaluation next |
+| "Synthetic-only benchmark" criticism | Point to the CORD v2 receipt benchmark and its limits; a real invoice set is next |
 | Users with unfamiliar layouts hit the holdout weakness | Explain it up front; point to AI fallback modes (labelled unbenchmarked); ask for redistributable samples |
 | A hosted demo with uploads undermines the privacy message | Sample-only demo first |
 | Maintainer bandwidth during launch | Rota, a response-time goal, and saying "not now" clearly |
