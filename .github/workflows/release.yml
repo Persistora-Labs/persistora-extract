@@ -1,13 +1,23 @@
 name: Release
 
-# Builds the Python package, the SDK and the container image for a version tag and attaches
-# the distributions to a draft GitHub release. Publishing to PyPI or a container registry is
-# intentionally not automated yet: it needs a configured trusted publisher and owner approval.
+# Builds and tests the Python package (with the web UI) and the SDK for a version tag, then
+# attaches them to a draft GitHub release. The container image is built and tested in CI.
+# Publishing to PyPI or a container registry is intentionally not automated yet: it needs a
+# configured trusted publisher and owner approval.
+#
+# Runs on a pushed version tag, or by hand for an existing tag (for example after fixing this
+# workflow, without moving the tag). Run by hand without a tag, it builds and checks the
+# selected branch and drafts nothing.
 
 on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing version tag to build and draft a release for, e.g. v0.1.0-alpha.1"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -15,8 +25,30 @@ permissions:
 jobs:
   build:
     runs-on: ubuntu-latest
+    env:
+      RELEASE_TAG: ${{ inputs.tag || (startsWith(github.ref, 'refs/tags/') && github.ref_name) || '' }}
     steps:
+      - name: Check the tag name
+        if: env.RELEASE_TAG != ''
+        run: |
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$ ]]; then
+            echo "::error::Not a version tag: $RELEASE_TAG"
+            exit 1
+          fi
       - uses: actions/checkout@v7
+        with:
+          ref: ${{ env.RELEASE_TAG || github.ref }}
+      - name: Check the tag matches the package versions
+        if: env.RELEASE_TAG != ''
+        run: |
+          expected=$(echo "${RELEASE_TAG#v}" | sed -E 's/-alpha\./a/; s/-beta\./b/; s/-rc\./rc/')
+          for f in pyproject.toml sdk/python/pyproject.toml; do
+            actual=$(grep -m1 '^version = ' "$f" | cut -d'"' -f2)
+            if [ "$actual" != "$expected" ]; then
+              echo "::error file=$f::version $actual does not match tag $RELEASE_TAG ($expected)"
+              exit 1
+            fi
+          done
       - uses: astral-sh/setup-uv@v10.4.2
         with:
           version: "0.13.13"
@@ -37,19 +69,23 @@ jobs:
       - run: uv build
       - run: uv build --package persistora-extract-sdk
       - name: Check the wheel serves the UI
+        # A uv-managed Python inside the supported range: the runner's python3 may be newer.
         run: |
-          python3 -m venv /tmp/wheel && /tmp/wheel/bin/pip install -q dist/persistora_extract-*.whl
+          uv venv --python 3.12 /tmp/wheel
+          uv pip install --python /tmp/wheel/bin/python dist/persistora_extract-*.whl
           PERSISTORA_DATA_DIR=/tmp/wheel-data /tmp/wheel/bin/persistora-extract serve --port 8000 &
-          python3 scripts/smoke_test.py http://127.0.0.1:8000
+          /tmp/wheel/bin/python scripts/smoke_test.py http://127.0.0.1:8000
       - uses: actions/upload-artifact@v7
         with:
           name: dist
           path: dist/
       - name: Draft GitHub release with distributions
-        if: startsWith(github.ref, 'refs/tags/')
+        if: env.RELEASE_TAG != ''
         uses: softprops/action-gh-release@v3
         with:
+          tag_name: ${{ env.RELEASE_TAG }}
+          name: Persistora Extract ${{ env.RELEASE_TAG }}
           draft: true
-          prerelease: ${{ contains(github.ref_name, 'alpha') || contains(github.ref_name, 'beta') || contains(github.ref_name, 'rc') }}
+          prerelease: ${{ contains(env.RELEASE_TAG, '-') }}
           files: dist/*
-          body_path: docs/releases/${{ github.ref_name }}.md
+          body_path: docs/releases/${{ env.RELEASE_TAG }}.md
