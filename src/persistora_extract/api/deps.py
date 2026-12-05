@@ -1,0 +1,169 @@
+"""API dependencies: authentication, tenancy, rate limiting and idempotency."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import hmac
+import secrets
+import threading
+import time
+from dataclasses import dataclass
+from datetime import datetime
+
+from fastapi import Request
+from sqlalchemy import select
+from sqlalchemy.orm import Session, sessionmaker
+
+from ..config import Settings
+from ..db import ApiKey, IdempotencyRecord
+from ..errors import Conflict, InvalidRequest, RateLimited, Unauthorized
+from ..storage import Storage, validate_tenant
+
+KEY_PREFIX = "pex_"
+
+
+def hash_key(key: str) -> str:
+    return hashlib.sha256(key.encode("utf-8")).hexdigest()
+
+
+def generate_api_key() -> str:
+    return KEY_PREFIX + secrets.token_urlsafe(32)
+
+
+def create_api_key(session_factory: sessionmaker, tenant: str, name: str = "") -> tuple[str, ApiKey]:
+    validate_tenant(tenant)
+    key = generate_api_key()
+    record = ApiKey(tenant_id=tenant, name=name[:200], key_hash=hash_key(key), prefix=key[:8])
+    with session_factory() as s:
+        s.add(record)
+        s.commit()
+    return key, record
+
+
+@dataclass
+class AppState:
+    settings: Settings
+    Session: sessionmaker
+    storage: Storage
+    rate_limiter: RateLimiter
+    bootstrap_hashes: dict[str, str]  # sha256(key) -> tenant
+    worker: object | None = None
+
+
+class RateLimiter:
+    """In-process token bucket per client. For multi-instance deployments use a gateway."""
+
+    def __init__(self, per_minute: int):
+        self.capacity = max(1, per_minute)
+        self.rate = self.capacity / 60.0
+        self._buckets: dict[str, tuple[float, float]] = {}
+        self._lock = threading.Lock()
+
+    def check(self, client: str) -> None:
+        if self.capacity <= 0:
+            return
+        now = time.monotonic()
+        with self._lock:
+            tokens, last = self._buckets.get(client, (float(self.capacity), now))
+            tokens = min(self.capacity, tokens + (now - last) * self.rate)
+            if tokens < 1:
+                retry = int((1 - tokens) / self.rate) + 1
+                self._buckets[client] = (tokens, now)
+                raise RateLimited("Rate limit exceeded", details={"retry_after_seconds": retry})
+            self._buckets[client] = (tokens - 1, now)
+            if len(self._buckets) > 50_000:  # bound memory
+                self._buckets.clear()
+
+
+def state(request: Request) -> AppState:
+    return request.app.state.persistora
+
+
+def _extract_key(request: Request) -> str | None:
+    auth = request.headers.get("authorization", "")
+    if auth.lower().startswith("bearer "):
+        return auth[7:].strip()
+    return request.headers.get("x-api-key")
+
+
+def get_tenant(request: Request) -> str:
+    st = state(request)
+    if not st.settings.auth_enabled:
+        tenant = "default"
+        client = request.client.host if request.client else "local"
+        st.rate_limiter.check(f"ip:{client}")
+        request.state.tenant = tenant
+        return tenant
+    key = _extract_key(request)
+    if not key:
+        raise Unauthorized("Missing API key. Send 'Authorization: Bearer <key>' or 'X-API-Key'.")
+    digest = hash_key(key)
+    tenant = None
+    for known, t in st.bootstrap_hashes.items():
+        if hmac.compare_digest(known, digest):
+            tenant = t
+    if tenant is None:
+        with st.Session() as s:
+            rec = s.scalar(select(ApiKey).where(ApiKey.key_hash == digest, ApiKey.revoked_at.is_(None)))
+            tenant = rec.tenant_id if rec else None
+    if tenant is None:
+        raise Unauthorized("Invalid API key")
+    st.rate_limiter.check(f"tenant:{tenant}")
+    request.state.tenant = tenant
+    return tenant
+
+
+# --- idempotency ---------------------------------------------------------------------------
+
+
+def idempotency_key(request: Request) -> str | None:
+    key = request.headers.get("idempotency-key")
+    if key is None:
+        return None
+    key = key.strip()
+    if not key or len(key) > 255:
+        raise InvalidRequest("Idempotency-Key must be 1-255 characters")
+    return key
+
+
+def find_idempotent(s: Session, tenant: str, endpoint: str, key: str, request_hash: str) -> str | None:
+    rec = s.scalar(
+        select(IdempotencyRecord).where(
+            IdempotencyRecord.tenant_id == tenant,
+            IdempotencyRecord.endpoint == endpoint,
+            IdempotencyRecord.key == key,
+        )
+    )
+    if rec is None:
+        return None
+    if rec.request_hash != request_hash:
+        raise Conflict("Idempotency-Key was already used with a different request body")
+    return rec.resource_id
+
+
+def save_idempotent(
+    s: Session, tenant: str, endpoint: str, key: str, request_hash: str, resource_id: str
+) -> None:
+    s.add(
+        IdempotencyRecord(
+            tenant_id=tenant, endpoint=endpoint, key=key, request_hash=request_hash, resource_id=resource_id
+        )
+    )
+
+
+# --- pagination ----------------------------------------------------------------------------
+
+
+def encode_cursor(created_at: datetime, ident: str) -> str:
+    raw = f"{created_at.isoformat()}|{ident}".encode()
+    return base64.urlsafe_b64encode(raw).decode().rstrip("=")
+
+
+def decode_cursor(cursor: str) -> tuple[datetime, str]:
+    try:
+        padded = cursor + "=" * (-len(cursor) % 4)
+        ts, ident = base64.urlsafe_b64decode(padded.encode()).decode().split("|", 1)
+        return datetime.fromisoformat(ts), ident
+    except Exception as exc:
+        raise InvalidRequest("Invalid pagination cursor") from exc

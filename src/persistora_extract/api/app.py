@@ -1,0 +1,205 @@
+"""FastAPI application factory."""
+
+from __future__ import annotations
+
+import logging
+import re
+import time
+import uuid
+from contextlib import asynccontextmanager
+from pathlib import Path
+
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse, Response
+from fastapi.staticfiles import StaticFiles
+from prometheus_client import CONTENT_TYPE_LATEST, generate_latest
+from sqlalchemy import text
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from .. import __version__
+from ..config import Settings, get_settings
+from ..db import make_engine, make_session_factory, migrate
+from ..errors import PersistoraError
+from ..metrics import HTTP_LATENCY, HTTP_REQUESTS
+from ..security.redact import install_log_redaction
+from ..storage import LocalStorage
+from .deps import AppState, RateLimiter, hash_key
+from .routes import router
+
+log = logging.getLogger("persistora_extract.api")
+_REQUEST_ID_RX = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
+
+DESCRIPTION = """
+Privacy-first document intelligence: upload a document, choose a template or JSON Schema,
+and receive validated structured data with per-field evidence (page, supporting text,
+bounding box), validation status and a heuristic quality indicator.
+
+**Flow:** `POST /v1/documents` → `POST /v1/extractions` → poll `GET /v1/extractions/{id}` →
+`GET /v1/extractions/{id}/result` or `/export?format=csv`.
+
+Authentication (when enabled): `Authorization: Bearer <key>` or `X-API-Key: <key>`.
+Errors share one shape: `{"error": {"code", "message", "request_id"}}`.
+"""
+
+
+def _error(
+    status: int, code: str, message: str, request: Request, details=None, headers=None
+) -> JSONResponse:
+    body = {
+        "error": {"code": code, "message": message, "request_id": getattr(request.state, "request_id", None)}
+    }
+    if details:
+        body["error"]["details"] = details
+    return JSONResponse(status_code=status, content=body, headers=headers)
+
+
+def create_app(settings: Settings | None = None, *, start_worker: bool | None = None) -> FastAPI:
+    settings = settings or get_settings()
+    install_log_redaction()
+    settings.data_dir.mkdir(parents=True, exist_ok=True)
+    url = settings.resolved_database_url
+    migrate(url)
+    engine = make_engine(url)
+    Session = make_session_factory(engine)
+    storage = LocalStorage(settings.data_dir / "files")
+    app_state = AppState(
+        settings=settings,
+        Session=Session,
+        storage=storage,
+        rate_limiter=RateLimiter(settings.rate_limit_per_minute),
+        bootstrap_hashes={hash_key(k): t for t, k in settings.bootstrap_keys()},
+    )
+    run_worker = settings.worker_enabled if start_worker is None else start_worker
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI):
+        worker = None
+        if run_worker:
+            from ..worker import JobWorker
+
+            worker = JobWorker(settings, Session, storage)
+            worker.start()
+            app_state.worker = worker
+        try:
+            yield
+        finally:
+            if worker is not None:
+                worker.stop()
+            engine.dispose()
+
+    app = FastAPI(
+        title="Persistora Extract API",
+        version=__version__,
+        description=DESCRIPTION,
+        lifespan=lifespan,
+        license_info={"name": "Apache-2.0", "url": "https://www.apache.org/licenses/LICENSE-2.0"},
+    )
+    app.state.persistora = app_state
+
+    if settings.cors_origin_list:
+        app.add_middleware(
+            CORSMiddleware,
+            allow_origins=settings.cors_origin_list,
+            allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+            allow_headers=["Authorization", "X-API-Key", "Content-Type", "Idempotency-Key", "X-Request-ID"],
+            expose_headers=["X-Request-ID", "Location", "Idempotent-Replayed", "Retry-After"],
+        )
+
+    @app.middleware("http")
+    async def request_context(request: Request, call_next):
+        rid = request.headers.get("x-request-id", "")
+        request.state.request_id = rid if _REQUEST_ID_RX.match(rid) else uuid.uuid4().hex
+        length = request.headers.get("content-length")
+        if length and length.isdigit() and int(length) > settings.max_upload_bytes + 1024 * 1024:
+            return _error(413, "file_too_large", "Request body exceeds the upload limit", request)
+        started = time.perf_counter()
+        response = await call_next(request)
+        route = request.scope.get("route")
+        route_path = getattr(route, "path", "unmatched")
+        HTTP_REQUESTS.labels(request.method, route_path, str(response.status_code)).inc()
+        HTTP_LATENCY.labels(request.method, route_path).observe(time.perf_counter() - started)
+        response.headers["X-Request-ID"] = request.state.request_id
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        if not request.url.path.startswith(("/docs", "/redoc")):
+            response.headers.setdefault(
+                "Content-Security-Policy",
+                "default-src 'self'; img-src 'self' data: blob:; style-src 'self' 'unsafe-inline'; "
+                "script-src 'self' 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'",
+            )
+        return response
+
+    @app.exception_handler(PersistoraError)
+    async def persistora_error(request: Request, exc: PersistoraError):
+        headers = None
+        if exc.code == "rate_limited":
+            headers = {"Retry-After": str(exc.details.get("retry_after_seconds", 1))}
+        return _error(exc.status_code, exc.code, exc.message, request, exc.details or None, headers)
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(request: Request, exc: RequestValidationError):
+        errs = [
+            {"loc": [str(p) for p in e.get("loc", [])], "message": e.get("msg", "")}
+            for e in exc.errors()[:20]
+        ]
+        return _error(422, "invalid_request", "Request validation failed", request, {"errors": errs})
+
+    @app.exception_handler(StarletteHTTPException)
+    async def http_error(request: Request, exc: StarletteHTTPException):
+        code = {404: "not_found", 405: "method_not_allowed"}.get(exc.status_code, "http_error")
+        return _error(exc.status_code, code, str(exc.detail), request)
+
+    @app.exception_handler(Exception)
+    async def unhandled(request: Request, exc: Exception):  # pragma: no cover - safety net
+        log.exception("unhandled error")
+        return _error(500, "internal_error", "Internal server error", request)
+
+    @app.get("/health", tags=["system"])
+    def health():
+        """Liveness: the process is up."""
+        return {"status": "ok", "version": __version__}
+
+    @app.get("/ready", tags=["system"])
+    def ready():
+        """Readiness: database reachable, storage writable, worker running (if enabled)."""
+        checks = {"database": False, "storage": False, "worker": None}
+        try:
+            with Session() as s:
+                s.execute(text("SELECT 1"))
+            checks["database"] = True
+        except Exception:
+            checks["database"] = False
+        checks["storage"] = storage.check_writable()
+        if run_worker:
+            w = app_state.worker
+            checks["worker"] = bool(w is not None and w.alive)  # type: ignore[attr-defined]
+        ok = checks["database"] and checks["storage"] and checks["worker"] is not False
+        return JSONResponse(
+            status_code=200 if ok else 503,
+            content={"status": "ready" if ok else "not_ready", "checks": checks},
+        )
+
+    @app.get("/metrics", tags=["system"], include_in_schema=True)
+    def metrics():
+        return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
+
+    app.include_router(router)
+
+    web_dir = settings.web_dir
+    if web_dir and Path(web_dir).is_dir():
+        app.mount("/", StaticFiles(directory=str(web_dir), html=True), name="web")
+    else:
+
+        @app.get("/", include_in_schema=False)
+        def root():
+            return {
+                "name": "Persistora Extract",
+                "version": __version__,
+                "docs": "/docs",
+                "health": "/health",
+            }
+
+    return app
