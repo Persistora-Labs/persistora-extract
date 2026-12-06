@@ -84,6 +84,12 @@ def test_client_batches_duplicates_and_accounting_export(tmp_path):
             "marked_duplicate_of": None,
         }
         assert lark["queue"] == "check"
+        # Before approval the preview already names the duplicate, not only the missing approval.
+        early = client.get(f"/v1/batches/{november['id']}/export/summary?profile=accounting").json()
+        assert {e["filename"]: e["reasons"] for e in early["excluded"]}[LARKSPUR] == [
+            "not approved yet",
+            "1 likely duplicate not resolved: decide on the review screen",
+        ]
         o = client.get(f"/v1/batches/{october['id']}").json()
         assert o["items"][0]["duplicates"]["unresolved"] == 1
 

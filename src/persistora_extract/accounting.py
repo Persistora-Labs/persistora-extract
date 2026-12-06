@@ -493,6 +493,9 @@ def plan(
         reasons: list[str] = []
         if status != "approved" or approval is None or extraction is None:
             reasons.append(batches.EXCLUDED_BECAUSE.get(state, state))
+            # A duplicate decision or warning stays a reason after approval: say it now.
+            if extraction is not None:
+                reasons += duplicate_problems(dup_summaries.get(extraction.id))
         else:
             out.approved += 1
             values = (approval.new_value or {}).get("values") or {}
