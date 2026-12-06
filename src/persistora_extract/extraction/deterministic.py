@@ -87,7 +87,7 @@ _EMAIL_URL_RX = re.compile(r"@|www\.|https?://|\.com\b|\.org\b|\.net\b", re.I)
 # "Sales Tax (8%): 52.00" and "TAX:VAT (4.75%): 11.35 $" read as 52.00 and 11.35, never 8 or 4.75.
 _RATE = r"\(?\s*@?\s*\d{1,2}(?:[.,]\d{1,3})?\s*%\s*\)?"
 _QUALIFIER_RX = re.compile(
-    r"^[\s:：\-–—=/]*(?:"
+    r"^[\s:：\-–—=/.]*(?:"
     + _RATE
     + r"|(?:VAT|GST|HST|PST|QST|IVA|TVA|MwSt|USt|sales\s+tax|tax)\b"
     + r"|\([^()\d]{0,30}\)"
@@ -96,6 +96,10 @@ _QUALIFIER_RX = re.compile(
     re.I,
 )
 _PERCENT_RX = re.compile(r"\d{1,2}(?:[.,]\d{1,3})?\s*%")
+# A line that is only an amount, with an optional currency sign or code: "$ 12.00", "52.00 USD".
+_AMOUNT_ONLY_RX = re.compile(
+    r"(?:[A-Z]{3}\s?)?[$€£¥₹]?\s?-?\d[\d,.' ]*(?:\s?[$€£¥₹])?(?:\s?[A-Z]{3})?", re.UNICODE
+)
 
 
 def strip_qualifiers(text: str) -> tuple[str, list[str]]:
@@ -414,6 +418,7 @@ def _label_candidates(spec: FieldSpec, index: DocIndex) -> list[Candidate]:
                     break
                 if is_num and index.is_table_header(ref, si):
                     break  # the value below a column label is a table cell, e.g. a line's tax
+                found = len(cands)
                 below = index.below(ref, si, seg, count=max(spec.lines, 1))
                 if below and not index.looks_like_label(below[0][1].text):
                     if spec.lines > 1 and spec.type == "string":
@@ -435,11 +440,15 @@ def _label_candidates(spec: FieldSpec, index: DocIndex) -> list[Candidate]:
                     else:
                         bref, bseg = below[0]
                         co = index.coerce(spec, bseg.text)
+                        if co and rates and not _AMOUNT_ONLY_RX.fullmatch(bseg.text.strip()):
+                            # "TAX 10.00 %" over an OCR fragment ("G 0 T TA"): a rate's amount
+                            # is printed beside it, so only a line that is an amount counts.
+                            co = None
                         if co:
                             c = _cand(co, "below", rank, bref, bseg, bseg.bbox)
                             c.label = alias
                             cands.append(c)
-                elif rates:
+                if rates and len(cands) == found:
                     _note_rate_only(spec, index, rates, ref)
                 break
     return cands

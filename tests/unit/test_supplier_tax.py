@@ -40,6 +40,8 @@ HEAD = "Larkspur Paper & Print Co.\n418 Alder Row, Brookfield, OR 97000\nbilling
         ("VAT @ 20%: 130.00", 130.0),
         ("8% Sales Tax    52.00", 52.0),
         ("Tax 8% incl.    52.00", 52.0),
+        ("Tax.8%    52.00", 52.0),
+        ("Sales Tax (8%)\n52.00", 52.0),
     ],
 )
 def test_tax_rate_in_the_label_is_not_the_amount(line, tax):
@@ -52,6 +54,13 @@ def test_a_rate_without_an_amount_is_missing_with_a_reason():
     data, fields = extract(f"{HEAD}Invoice Number: LPP-1\nSubtotal: 650.00\nSales Tax: 8%\nTotal Due: 702.00")
     assert data.get("tax") is None
     assert any("8%" in r and "no amount" in r for r in fields["tax"].review)
+
+
+def test_a_rate_over_a_stray_fragment_is_missing_with_a_reason():
+    # A receipt photo: OCR reads a smudge under "TAX 10.00 %" as "G 0 T TA". Not an amount.
+    data, fields = extract(f"{HEAD}Subtotal: 650.00\nTAX 10.00 %\nG 0 T TA\nTotal Due: 715.00")
+    assert data.get("tax") is None
+    assert any("10.00%" in r and "no amount" in r for r in fields["tax"].review)
 
 
 def test_two_different_tax_lines_are_flagged_for_review():
