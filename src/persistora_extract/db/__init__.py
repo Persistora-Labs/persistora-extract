@@ -149,6 +149,55 @@ class ReviewEvent(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
 
 
+class Batch(Base):
+    """A set of invoices a bookkeeper uploads, reviews and exports together, inside one tenant.
+
+    ``last_item_id`` is the item the reviewer last opened, so the batch can be resumed at the
+    same place after a refresh, a restart or from another browser.
+    """
+
+    __tablename__ = "batches"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("bat"))
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    template: Mapped[str] = mapped_column(String(64), default="invoice")
+    last_item_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+
+
+class BatchItem(Base):
+    """One uploaded file of a batch and its current extraction.
+
+    A file rejected at upload (unsupported type, too large) has no document and keeps the
+    reason. Retrying a failed file creates a new extraction and points ``extraction_id`` at it;
+    earlier attempts stay in ``extractions``. A file is in a batch at most once (same content).
+    """
+
+    __tablename__ = "batch_items"
+    __table_args__ = (
+        UniqueConstraint("batch_id", "sha256", name="uq_batch_items_content"),
+        Index("ix_batch_items_batch", "batch_id", "position"),
+    )
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("bit"))
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    batch_id: Mapped[str] = mapped_column(String(40), ForeignKey("batches.id", ondelete="CASCADE"))
+    position: Mapped[int] = mapped_column(Integer)
+    filename: Mapped[str] = mapped_column(String(255))
+    sha256: Mapped[str | None] = mapped_column(String(64), nullable=True)  # unknown when too large
+    document_id: Mapped[str | None] = mapped_column(
+        String(40), ForeignKey("documents.id", ondelete="SET NULL"), nullable=True
+    )
+    extraction_id: Mapped[str | None] = mapped_column(
+        String(40), ForeignKey("extractions.id", ondelete="SET NULL"), nullable=True
+    )
+    retries: Mapped[int] = mapped_column(Integer, default=0)
+    upload_error_code: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    upload_error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+
+
 class IdempotencyRecord(Base):
     __tablename__ = "idempotency_records"
     __table_args__ = (UniqueConstraint("tenant_id", "endpoint", "key", name="uq_idempotency"),)
