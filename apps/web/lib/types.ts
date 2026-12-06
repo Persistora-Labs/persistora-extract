@@ -264,3 +264,59 @@ export interface ReviewState {
   issues: ReviewIssue[];
   history: ReviewEvent[];
 }
+
+export type BatchItemState =
+  | "rejected"
+  | "removed"
+  | "processing"
+  | "failed"
+  | "not_reviewed"
+  | "in_review"
+  | "approved"
+  | "changed_after_approval";
+
+export type BatchQueue = "must_fix" | "check" | "failed" | "ready" | "processing" | "approved";
+
+export interface BatchItem {
+  object: "batch_item";
+  id: string;
+  position: number;
+  filename: string;
+  document_id: string | null;
+  extraction_id: string | null;
+  retries: number;
+  state: BatchItemState;
+  stage?: string | null;
+  queue: BatchQueue;
+  error: { code: string; message: string } | null;
+  issues: ReviewIssue[];
+  issue_counts: { blocking: number; warning: number };
+  values: Record<string, unknown>;
+  can_retry: boolean;
+}
+
+export interface BatchCounts {
+  files: number;
+  processing: number;
+  failed: number;
+  approved: number;
+  not_approved: number;
+  with_issues: number;
+}
+
+export interface BatchSummary {
+  object: "batch";
+  id: string;
+  name: string;
+  template: string;
+  files: number;
+  last_item_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Batch extends BatchSummary {
+  counts: BatchCounts;
+  next_item_id: string | null;
+  items: BatchItem[];
+}

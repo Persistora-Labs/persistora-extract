@@ -6,7 +6,7 @@ from persistora_extract.config import Settings
 from persistora_extract.db import Extraction
 from tests.conftest import load_fixture, make_client
 
-DEMO = "invoice_review_demo.pdf"  # fictional invoice; its review raises issues
+DEMO = "invoice_missed_tax.pdf"  # fictional invoice; the tax is missed, so its review raises issues
 CLEAN = "invoice.pdf"  # fictional invoice that passes every check
 
 

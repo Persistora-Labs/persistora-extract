@@ -7,6 +7,7 @@ import { useEffect, useState } from "react";
 import { api } from "@/lib/api";
 
 const LINKS = [
+  { href: "/batches/", label: "Batches" },
   { href: "/playground/", label: "Playground" },
   { href: "/templates/", label: "Templates" },
   { href: "/schemas/", label: "Schema builder" },
