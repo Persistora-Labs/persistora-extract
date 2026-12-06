@@ -105,6 +105,39 @@ jobs:
           path: apps/web/playwright-report
           retention-days: 7
 
+  acceptance:
+    name: clean-install acceptance
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "26"
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - uses: astral-sh/setup-uv@v10.4.2
+        with:
+          version: "0.13.13"
+      - run: npm ci --no-audit --no-fund
+        working-directory: apps/web
+      - run: npx playwright install --with-deps chromium
+        working-directory: apps/web
+      # Builds the wheel with the web UI, installs it in a new virtual environment and runs the
+      # batch acceptance test (apps/web/acceptance) against the installed app.
+      - run: python3 scripts/clean_install_acceptance.py --python 3.12 --report acceptance.json
+        env:
+          NEXT_TELEMETRY_DISABLED: "1"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: clean-install-acceptance
+          path: |
+            acceptance.json
+            apps/web/playwright-report-acceptance
+            apps/web/test-results
+          retention-days: 7
+
   docker:
     runs-on: ubuntu-latest
     steps:

@@ -34,6 +34,7 @@ apps/web/out-site/
 apps/web/test-results/
 apps/web/playwright-report/
 apps/web/playwright-report-site/
+apps/web/playwright-report-acceptance/
 *.tsbuildinfo
 
 # Benchmarks: generated datasets are reproducible; results are committed

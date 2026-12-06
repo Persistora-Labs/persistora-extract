@@ -33,8 +33,8 @@ in a demo, never a customer's document.
 
 ## Say only what is true
 
-- It handles **one invoice at a time**. Batch upload and one export file for a whole batch are
-  not built.
+- This demo shows **one invoice**. For a client's whole month (a batch with a review queue and
+  one CSV), use the [batch demo](BATCH_DEMO.md).
 - The CSV columns are ours. It is **not yet in the QuickBooks Online or Xero import format**;
   that mapping will be built from the first pilot firm's import template.
 - The tax was missed on purpose for this demo: "State levy" is a tax wording the engine does not
@@ -47,16 +47,5 @@ in a demo, never a customer's document.
 
 ## Before a pilot firm can use this on a batch
 
-Still manual or missing:
-
-- **Upload and review one by one.** No batch upload and no queue of invoices waiting for review.
-- **One CSV per invoice.** No export that combines a batch's approved invoices into one file,
-  and no mapping to the firm's accounting import format.
-- **Six fields only.** Due date, currency, PO number and line items (needed to code bills to
-  accounts) are not reviewed, approved or exported.
-- **No accounts.** Reviewer names are self-reported; there is no preparer and approver split.
-  Two people editing the same invoice at once are not prevented (both changes are logged).
-- **Clients are separated only by API key** (one tenant per key, switched in Settings).
-- **No duplicate-invoice check** and no matching of supplier names to the accounting system.
-- **Hosting.** Someone has to run the app for the firm (their machine or a hosted pilot
-  environment), and nothing is set up for that yet.
+See [BATCH_DEMO.md](BATCH_DEMO.md#still-missing-before-a-pilot-firm-relies-on-it) for what is
+still missing.
