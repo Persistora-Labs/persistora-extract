@@ -134,8 +134,9 @@ class Extraction(Base):
 class ReviewEvent(Base):
     """Append-only review history of one extraction: field corrections and approvals.
 
-    ``kind`` is "correction" (``field``, ``previous_value``, ``new_value``) or "approval"
-    (``new_value`` holds the approved values and any issues the reviewer acknowledged).
+    ``kind`` is "correction" (``field``, ``previous_value``, ``new_value``), "approval"
+    (``new_value`` holds the approved values and any issues the reviewer acknowledged) or
+    "duplicate_decision" (``field`` is the other extraction; ``new_value`` the decision and reason).
     ``reviewer`` is the name the reviewer typed in; it is not an authenticated identity.
     """
 
@@ -144,7 +145,7 @@ class ReviewEvent(Base):
     id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     tenant_id: Mapped[str] = mapped_column(String(64), index=True)
     extraction_id: Mapped[str] = mapped_column(String(40), ForeignKey("extractions.id", ondelete="CASCADE"))
-    kind: Mapped[str] = mapped_column(String(16))
+    kind: Mapped[str] = mapped_column(String(32))  # VARCHAR(32) since migration 0005
     field: Mapped[str | None] = mapped_column(String(255), nullable=True)
     previous_value: Mapped[Any | None] = mapped_column(JSON, nullable=True)
     new_value: Mapped[Any | None] = mapped_column(JSON, nullable=True)

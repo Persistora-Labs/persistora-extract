@@ -95,3 +95,25 @@ def test_clients_migration_keeps_existing_batches(tmp_path):
         assert con.execute("select id from batch_items").fetchall() == [("bit_1",)]
     finally:
         con.close()
+
+
+# Every review event kind the code writes. SQLite ignores VARCHAR lengths, PostgreSQL does not:
+# "duplicate_decision" once overflowed a VARCHAR(16) on PostgreSQL only.
+REVIEW_EVENT_KINDS = ("correction", "approval", "duplicate_decision")
+
+
+def test_review_event_kinds_fit_the_migrated_column(tmp_path):
+    from persistora_extract.db import ReviewEvent
+
+    url = f"sqlite:///{(tmp_path / 'm.db').as_posix()}"
+    migrate(url)
+    engine = create_engine(url)
+    try:
+        [kind] = [c for c in inspect(engine).get_columns("review_events") if c["name"] == "kind"]
+    finally:
+        engine.dispose()
+    longest = max(len(k) for k in REVIEW_EVENT_KINDS)
+    assert kind["type"].length >= longest
+    assert ReviewEvent.__table__.c.kind.type.length >= longest
+    downgrade(url, "0004")
+    migrate(url)

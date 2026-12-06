@@ -47,7 +47,8 @@ All notable changes to this project are documented here. The format follows
     batch has been scored yet.
   - Database migration `0004_clients` (SQLite and PostgreSQL): a `clients` table, an optional
     `batches.client_id`, and `extractions.entered_data` for the accounting fields. Existing data
-    is kept; applied automatically at start or with `persistora-extract db upgrade`.
+    is kept; applied automatically at start or with `persistora-extract db upgrade`. Migration
+    `0005_review_event_kind` widens `review_events.kind` to 32 characters for duplicate decisions.
 - **Invoice batches** (#15). A batch holds one client's invoices for a period: many files at
   once, a review queue with problems first (must fix, check, failed, ready, approved), resume
   where the reviewer left off after a refresh or restart, retry of one failed file, and one
