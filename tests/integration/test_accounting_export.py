@@ -26,8 +26,11 @@ def settings_for(tmp_path, **kw) -> Settings:
     return Settings(
         data_dir=tmp_path / "data",
         database_url=fresh_test_database(),
+        # One job thread: pdfium is not thread-safe, and two jobs rendering previews at once in
+        # threads abort the process on Linux and macOS. The server's default isolation runs each
+        # job in its own process.
         isolation="thread",
-        worker_threads=2,
+        worker_threads=1,
         poll_interval_seconds=0.05,
         rate_limit_per_minute=10_000,
         cors_origins="",
