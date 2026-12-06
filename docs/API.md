@@ -45,6 +45,12 @@ Base URL in the examples: `http://localhost:8000`.
 | `POST /v1/extractions/{id}/review/approve` | Approve `{"reviewer": "Dana", "acknowledge_issues": false}` |
 | `GET /v1/extractions/{id}/review/export?format=csv\|json` | Approved values only; `409 approval_required` until approved |
 | `DELETE /v1/extractions/{id}` | Delete one extraction |
+| `POST /v1/batches`, `GET /v1/batches`, `GET /v1/batches/{id}` | Batches of invoices: create `{"name": "..."}`, list, and one batch with its items in review-queue order, counts and the next item to review |
+| `POST /v1/batches/{id}/files` | Add one file (multipart `file`); `201` with the item, or `200` and `Batch-Duplicate: true` if the same content is already in the batch. A refused file is listed with its error. |
+| `POST /v1/batches/{id}/items/{item_id}/retry` | Extract a failed file again; `409 not_retryable` otherwise |
+| `PUT /v1/batches/{id}/position` | Remember the item the reviewer opened last `{"item_id": "bit_..."}` |
+| `GET /v1/batches/{id}/export/summary` | What the batch export would hold: approved rows and every file left out, with the reason |
+| `GET /v1/batches/{id}/export` | One CSV row per approved invoice of the batch; `409 nothing_approved` if none |
 | `GET /v1/templates`, `GET /v1/templates/{name}` | Built-in templates with schema and rules |
 | `POST /v1/schemas`, `GET /v1/schemas`, `GET /v1/schemas/{id}`, `DELETE /v1/schemas/{id}` | Saved custom schemas |
 | `GET /v1/settings` | Effective non-secret settings (limits, local-only, OCR engine) |
@@ -150,6 +156,37 @@ curl -OJ 'http://localhost:8000/v1/extractions/ext_.../review/export?format=csv'
   format adds the original values and the history.
 - **Reviewer names are typed in, not authenticated.** With API-key authentication, reviews are
   isolated per tenant like every other resource.
+
+- **Field status** `check` means the extractor returned a value but doubts it (two names could
+  be the supplier, two tax lines with different amounts); its reasons are in `review_reasons`
+  and in `issues` as warnings, and they clear when a reviewer changes the value.
+
+## Batches
+
+A batch is one client's invoices for a period, reviewed one by one with the review endpoints
+above and exported together.
+
+```bash
+curl -H 'Content-Type: application/json' -d '{"name": "Juniper Street Bakery, November"}'   http://localhost:8000/v1/batches
+curl -F file=@invoice-1.pdf http://localhost:8000/v1/batches/bat_.../files
+curl http://localhost:8000/v1/batches/bat_...
+curl http://localhost:8000/v1/batches/bat_.../export/summary
+curl -OJ http://localhost:8000/v1/batches/bat_.../export
+```
+
+- **Queue order.** Items come back in the order a reviewer should open them: `must_fix` (a
+  required value empty or invalid), `check` (a value missing, a rule failed or the extractor
+  doubted a value), `failed`, `ready` (every check passes), `processing`, `approved`; upload
+  order within each. `next_item_id` is the first one that still needs a reviewer.
+- **Resume.** `last_item_id` is the item opened last (`PUT .../position`); the web UI returns
+  there after a refresh or a restart. Corrections and approvals are the extraction's review,
+  stored on the server.
+- **Retry** creates a new extraction for that one file; the other files keep theirs. The same
+  content added twice is one item.
+- **Export.** The [approved invoices CSV](exports/APPROVED_INVOICES_CSV.md), the same columns as
+  the single-invoice approved CSV, one row per approved invoice in upload order, with the values
+  as approved. Not approved, changed after approval, failed and processing files are left out
+  and listed by the summary.
 
 Values are checked on input: amounts as plain numbers (`52.0` or `"52.00"`, no thousands
 separators), dates as `YYYY-MM-DD`, text up to 500 characters. Anything else answers

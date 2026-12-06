@@ -43,7 +43,7 @@ test("documentation screenshots", async ({ page }) => {
 
 test("review screen screenshot", async ({ page }) => {
   await page.goto("/playground/");
-  await page.getByTestId("file-input").setInputFiles(path.join(FIXTURES, "invoice_review_demo.pdf"));
+  await page.getByTestId("file-input").setInputFiles(path.join(FIXTURES, "invoice_missed_tax.pdf"));
   await page.getByLabel("Template").selectOption("invoice");
   await page.getByTestId("start-extraction").click();
   await page.getByTestId("review-invoice").click();

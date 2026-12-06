@@ -94,6 +94,16 @@ PAD = 3.0
 
 UNSCORABLE = "__unscorable__"
 
+# Layout groups. Engine changes are developed on the odd-numbered templates ("development"
+# layouts, dev split only) and judged on the even-numbered ones ("held-out" layouts), whose
+# invoices are not looked at while developing. Results are reported for both groups and in
+# total, so a gain that only holds on the layouts that were studied is visible as such.
+LAYOUT_GROUPS = ("development", "heldout")
+
+
+def layout_group(template: int) -> str:
+    return "development" if template % 2 == 1 else "heldout"
+
 
 # --- data ------------------------------------------------------------------------------------
 
@@ -148,7 +158,9 @@ class Sample:
 _NAME = re.compile(r"^Template(\d+)_Instance(\d+)$")
 
 
-def split_names(archive: zipfile.ZipFile, split: str, per_template: int | None) -> list[str]:
+def split_names(
+    archive: zipfile.ZipFile, split: str, per_template: int | None, layouts: str = "all"
+) -> list[str]:
     """Invoice names of one official split, ordered by template and instance."""
     text = archive.read(PREFIX + SPLITS[split]).decode("utf-8")
     names = [Path(row["img_path"]).stem for row in csv.DictReader(io.StringIO(text))]
@@ -158,6 +170,8 @@ def split_names(archive: zipfile.ZipFile, split: str, per_template: int | None) 
         return (int(m.group(1)), int(m.group(2))) if m else (10**6, 0)
 
     names.sort(key=key)
+    if layouts != "all":
+        names = [n for n in names if layout_group(key(n)[0]) == layouts]
     if per_template:
         taken: Counter[int] = Counter()
         kept = []
@@ -398,7 +412,8 @@ def evidence_inside(evidence_box: Any, element_boxes: list[tuple]) -> bool:
 
 
 def score_document(result: dict[str, Any], sample: Sample, size_ok: bool) -> dict[str, Any]:
-    """Outcome, validation status and quality level per scored field, plus evidence checks."""
+    """Outcome, validation status, quality level and the extractor's own review flag per
+    scored field, plus evidence checks."""
     pred = result.get("data") or {}
     by_path = {f.get("path"): f for f in result.get("fields") or []}
     fields: dict[str, list] = {}
@@ -410,10 +425,13 @@ def score_document(result: dict[str, Any], sample: Sample, size_ok: bool) -> dic
         info = by_path.get(name) or {}
         status = (info.get("validation") or {}).get("status")
         level = (info.get("quality") or {}).get("level")
-        fields[name] = [o, status, level]
-        if o in ("wrong", "missing", "returned_not_annotated"):
-            mismatches.append({"field": name, "expected": _expected(tv), "got": pv})
+        fields[name] = [o, status, level, bool(info.get("review"))]
         ev = info.get("evidence") or {}
+        if o in ("wrong", "missing", "returned_not_annotated"):
+            mismatch = {"field": name, "expected": _expected(tv), "got": pv}
+            if pv is not None and ev.get("text"):
+                mismatch["source"] = str(ev["text"])[:120]  # the line the value was read from
+            mismatches.append(mismatch)
         if size_ok and o in ("correct", "wrong") and sample.boxes.get(name):
             evidence[name] = ev.get("page") == 1 and evidence_inside(ev.get("bbox"), sample.boxes[name])
     total_info = by_path.get("total_amount") or {}
@@ -446,55 +464,131 @@ def _image_size(data: bytes) -> tuple[int, int]:
         return img.size
 
 
-def run(split: str, archive_path: Path, *, per_template: int | None, verbose: bool) -> dict[str, Any]:
-    from persistora_extract.config import Settings
-    from persistora_extract.pipeline import ExtractionSpec, run_extraction
+_WORKER: dict[str, Any] = {}
 
-    settings = Settings(_env_file=None)  # defaults: local only, RapidOCR, deterministic
-    spec = ExtractionSpec.build(template="invoice")
+
+def _init_worker(archive_path: str, parse_cache: str | None) -> None:
+    """Per-process state: the open archive, settings and the invoice spec."""
+    from persistora_extract.config import Settings
+    from persistora_extract.pipeline import ExtractionSpec
+
+    _WORKER.update(
+        archive=zipfile.ZipFile(archive_path),
+        settings=Settings(_env_file=None),  # defaults: local only, RapidOCR, deterministic
+        spec=ExtractionSpec.build(template="invoice"),
+        cache=Path(parse_cache) if parse_cache else None,
+    )
+
+
+def _extract(name: str, image: bytes) -> dict[str, Any]:
+    """``run_extraction`` on the image, or the same steps on a cached parse (development only)."""
+    from persistora_extract.models import ParsedDocument
+    from persistora_extract.pipeline import extract_parsed, parse_document, run_extraction
+
+    settings, spec, cache = _WORKER["settings"], _WORKER["spec"], _WORKER["cache"]
+    if cache is None:
+        return run_extraction(image, f"{name}.jpg", spec, settings)
+    path = cache / f"{name}.json"
+    sha = hashlib.sha256(image).hexdigest()
+    doc = None
+    if path.exists():
+        stored = json.loads(path.read_text(encoding="utf-8"))
+        if stored.get("sha256") == sha:
+            doc = ParsedDocument.model_validate(stored["document"])
+    if doc is None:
+        doc = parse_document(image, f"{name}.jpg", settings, ocr=spec.ocr, max_pages=spec.max_pages)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(
+            json.dumps({"sha256": sha, "document": doc.model_dump(mode="json")}), encoding="utf-8"
+        )
+    return extract_parsed(doc, spec, settings)
+
+
+def _process(name: str) -> dict[str, Any]:
+    sample, image = load_sample(_WORKER["archive"], name)
+    size = _image_size(image)
+    size_ok = size == PAGE_SIZE
+    row: dict[str, Any] = {
+        "file": name,
+        "template": sample.template,
+        "instance": sample.instance,
+        "layouts": layout_group(sample.template),
+    }
+    if sample.exclusions:
+        row["exclusions"] = sample.exclusions
+    row.update(
+        arithmetic=sample.extra["arithmetic"],
+        due_before_issue=sample.extra["due_before_issue"],
+        discount=sample.extra["discount"] is not None,
+    )
+    if not size_ok:
+        row["image_size"] = list(size)
+    t0 = time.perf_counter()
+    try:
+        result = _extract(name, image)
+    except Exception as exc:  # any failure is a processing failure, not a crash of the run
+        row.update(
+            status="error",
+            error=f"{type(exc).__name__}: {getattr(exc, 'code', '')} {exc}"[:300],
+            latency_s=round(time.perf_counter() - t0, 3),
+        )
+        return row
+    row["latency_s"] = round(time.perf_counter() - t0, 3)
+    row.update(
+        status="ok",
+        ocr_used=result["document"]["ocr_used"],
+        schema_valid=result["validation"]["schema_valid"],
+        **score_document(result, sample, size_ok),
+    )
+    return row
+
+
+def _process_with_peak(name: str) -> tuple[dict[str, Any], float]:
+    return _process(name), peak_rss_mb()
+
+
+def run(
+    split: str,
+    archive_path: Path,
+    *,
+    per_template: int | None,
+    verbose: bool,
+    layouts: str = "all",
+    workers: int = 1,
+    parse_cache: Path | None = None,
+) -> dict[str, Any]:
     docs: list[dict[str, Any]] = []
     started = time.perf_counter()
     with zipfile.ZipFile(archive_path) as archive:
-        names = split_names(archive, split, per_template)
+        names = split_names(archive, split, per_template, layouts)
+
+    def report(row: dict[str, Any]) -> None:
+        if verbose:
+            wrong = sum(1 for v in row.get("fields", {}).values() if v[0] == "wrong")
+            print(f"  {row['file']:<26} {row['latency_s']:>6.2f}s  wrong={wrong}", file=sys.stderr)
+
+    peak = 0.0
+    if workers <= 1:
+        _init_worker(str(archive_path), str(parse_cache) if parse_cache else None)
         for name in names:
-            sample, image = load_sample(archive, name)
-            size = _image_size(image)
-            size_ok = size == PAGE_SIZE
-            row: dict[str, Any] = {"file": name, "template": sample.template, "instance": sample.instance}
-            if sample.exclusions:
-                row["exclusions"] = sample.exclusions
-            row.update(
-                arithmetic=sample.extra["arithmetic"],
-                due_before_issue=sample.extra["due_before_issue"],
-                discount=sample.extra["discount"] is not None,
-            )
-            if not size_ok:
-                row["image_size"] = list(size)
-            t0 = time.perf_counter()
-            try:
-                result = run_extraction(image, f"{name}.jpg", spec, settings)
-            except Exception as exc:  # any failure is a processing failure, not a crash of the run
-                row.update(
-                    status="error",
-                    error=f"{type(exc).__name__}: {getattr(exc, 'code', '')} {exc}"[:300],
-                    latency_s=round(time.perf_counter() - t0, 3),
-                )
+            docs.append(_process(name))
+            report(docs[-1])
+        peak = peak_rss_mb()
+    else:
+        from concurrent.futures import ProcessPoolExecutor
+
+        with ProcessPoolExecutor(
+            max_workers=workers,
+            initializer=_init_worker,
+            initargs=(str(archive_path), str(parse_cache) if parse_cache else None),
+        ) as pool:
+            for row, rss in pool.map(_process_with_peak, names, chunksize=4):
                 docs.append(row)
-                continue
-            row["latency_s"] = round(time.perf_counter() - t0, 3)
-            row.update(
-                status="ok",
-                ocr_used=result["document"]["ocr_used"],
-                schema_valid=result["validation"]["schema_valid"],
-                **score_document(result, sample, size_ok),
-            )
-            docs.append(row)
-            if verbose:
-                wrong = sum(1 for v in row["fields"].values() if v[0] == "wrong")
-                print(f"  {name:<26} {row['latency_s']:>6.2f}s  wrong={wrong}", file=sys.stderr)
+                peak = max(peak, rss)
+                report(row)
     return {
         "wall_time_s": round(time.perf_counter() - started, 2),
-        "peak_rss_mb": peak_rss_mb(),
+        "peak_rss_mb": peak,
         "documents": docs,
     }
 
@@ -531,27 +625,52 @@ def _rate(a: int, b: int) -> float | None:
     return round(a / b, 4) if b else None
 
 
-def aggregate(docs: list[dict[str, Any]]) -> dict[str, Any]:
+def is_flagged(v: list) -> bool:
+    """[outcome, validation status, quality level, review flag]: raised as an issue on review."""
+    return v[1] in ("rule_failed", "invalid") or (len(v) > 3 and bool(v[3]))
+
+
+def field_metrics(docs: list[dict[str, Any]]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """Per-field metrics and the overall metrics of the processed invoices in ``docs``."""
     ok = [d for d in docs if d["status"] == "ok"]
     per_field, overall = {}, Tally()
     for f in FIELDS:
         t = _tally([d["fields"][f][0] for d in ok])
         overall.merge(t)
         per_field[f] = _metrics(t)
+    return per_field, _metrics(overall)
+
+
+def aggregate(docs: list[dict[str, Any]]) -> dict[str, Any]:
+    ok = [d for d in docs if d["status"] == "ok"]
+    per_field, overall_metrics = field_metrics(docs)
+    by_layouts = {}
+    for group in LAYOUT_GROUPS:
+        rows = [d for d in docs if layout_group(d["template"]) == group]
+        if rows:
+            g_fields, g_overall = field_metrics(rows)
+            by_layouts[group] = {"invoices": len(rows), "overall": g_overall, "per_field": g_fields}
 
     # Wrong values and how they were flagged.
     wrong_flags = {}
     for f in FIELDS:
-        wrong = [d["fields"][f] for d in ok if d["fields"][f][0] == "wrong"]
+        wrong = [d["fields"][f] for d in ok if d["fields"][f][0] in ("wrong", "returned_not_annotated")]
+        wrong_only = [w for w in wrong if w[0] == "wrong"]
         correct = [d["fields"][f] for d in ok if d["fields"][f][0] == "correct"]
         wrong_flags[f] = {
-            "wrong": len(wrong),
-            "wrong_passed_validation": sum(1 for w in wrong if w[1] == "valid"),
+            "wrong": len(wrong_only),
+            "wrong_passed_validation": sum(1 for w in wrong_only if w[1] == "valid"),
             "wrong_passed_validation_high_quality": sum(
-                1 for w in wrong if w[1] == "valid" and w[2] == "high"
+                1 for w in wrong_only if w[1] == "valid" and w[2] == "high"
             ),
+            # Wrong or spurious values that the review screen raises as an issue: a failed
+            # rule, an invalid value, or the extractor's own review flag.
+            "wrong_or_spurious": len(wrong),
+            "wrong_or_spurious_flagged": sum(1 for w in wrong if is_flagged(w)),
+            "wrong_or_spurious_review_flag": sum(1 for w in wrong if len(w) > 3 and w[3]),
             "correct": len(correct),
             "correct_flagged": sum(1 for c in correct if c[1] not in ("valid", None)),
+            "correct_review_flag": sum(1 for c in correct if len(c) > 3 and c[3]),
         }
 
     def total_where(*outcomes: str) -> list[dict]:
@@ -650,8 +769,9 @@ def aggregate(docs: list[dict[str, Any]]) -> dict[str, Any]:
         "documents": len(docs),
         "processed": len(ok),
         "failures": [{"file": d["file"], "error": d["error"]} for d in docs if d["status"] != "ok"],
-        "overall": _metrics(overall),
+        "overall": overall_metrics,
         "per_field": per_field,
+        "by_layouts": by_layouts,
         "wrong_values": wrong_flags,
         "totals": totals,
         "invoices": invoices,
@@ -702,6 +822,31 @@ def markdown(report: dict[str, Any]) -> str:
             f"{passed} | {c['spurious']} | {_pct(m['precision'])} | {_pct(m['recall'])} | {_pct(m['f1'])} |"
         )
     t, inv, sp = a["totals"], a["invoices"], a["template_spread"]
+    groups = a.get("by_layouts") or {}
+    if groups:
+        lines += [
+            "",
+            "| Layouts | Invoices | Precision | Recall | F1 | Wrong | Missing | Returned, none annotated |",
+            "|---|---|---|---|---|---|---|---|",
+        ]
+        for g, v in groups.items():
+            m, c = v["overall"], v["overall"]["counts"]
+            lines.append(
+                f"| {g} | {v['invoices']} | {_pct(m['precision'])} | {_pct(m['recall'])} | {_pct(m['f1'])} | "
+                f"{c['wrong']} | {c['missing']} | {c['spurious']} |"
+            )
+    lines += [
+        "",
+        "| Field | Wrong or spurious | Raised for review (rule, invalid or review flag) | Review flag | "
+        "Correct values with a review flag |",
+        "|---|---|---|---|---|",
+    ]
+    for f, w in a["wrong_values"].items():
+        if "wrong_or_spurious" in w:
+            lines.append(
+                f"| {f} | {w['wrong_or_spurious']} | {w['wrong_or_spurious_flagged']} | "
+                f"{w['wrong_or_spurious_review_flag']} | {w['correct_review_flag']} of {w['correct']} |"
+            )
     lines += [
         "",
         f"Totals: {t['annotated']} annotated, {t['correct']} correct, {t['wrong']} wrong, {t['missing']} missing. "
@@ -745,6 +890,78 @@ def markdown(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+def _load_docs(directory: Path) -> list[dict[str, Any]]:
+    return json.loads((directory / "documents.json").read_text(encoding="utf-8"))
+
+
+def _arrow(a: Any, b: Any, pct: bool = False) -> str:
+    fa, fb = (_pct(a), _pct(b)) if pct else (str(a), str(b))
+    return fa if fa == fb else f"{fa} → **{fb}**"
+
+
+def compare_runs(base_dir: Path, cand_dir: Path) -> str:
+    """Markdown comparison of two runs on the same invoices: per field, per layout group, and
+    the invoices where a field went from correct to not correct (regressions) or back."""
+    base_docs = {d["file"]: d for d in _load_docs(base_dir) if d["status"] == "ok"}
+    cand_docs = {d["file"]: d for d in _load_docs(cand_dir) if d["status"] == "ok"}
+    common = sorted(set(base_docs) & set(cand_docs))
+    lines = [
+        f"# FATURA comparison: {base_dir.name} → {cand_dir.name}",
+        "",
+        f"{len(common)} invoices processed in both runs "
+        f"({len(base_docs) - len(common)} only in the base, {len(cand_docs) - len(common)} only in the candidate).",
+    ]
+    for group in ("all", *LAYOUT_GROUPS):
+        names = [n for n in common if group == "all" or layout_group(base_docs[n]["template"]) == group]
+        if not names:
+            continue
+        bf, bo = field_metrics([base_docs[n] for n in names])
+        cf, co = field_metrics([cand_docs[n] for n in names])
+        lines += [
+            "",
+            f"## {group} layouts, {len(names)} invoices"
+            if group != "all"
+            else f"## all layouts, {len(names)} invoices",
+            "",
+            "| Field | Precision | Recall | F1 | Wrong | Missing | Returned, none annotated |",
+            "|---|---|---|---|---|---|---|",
+        ]
+        for f, b, c in [*((f, bf[f], cf[f]) for f in FIELDS), ("all scored fields", bo, co)]:
+            bc, cc = b["counts"], c["counts"]
+            lines.append(
+                f"| {f} | {_arrow(b['precision'], c['precision'], True)} | {_arrow(b['recall'], c['recall'], True)} | "
+                f"{_arrow(b['f1'], c['f1'], True)} | {_arrow(bc['wrong'], cc['wrong'])} | "
+                f"{_arrow(bc['missing'], cc['missing'])} | {_arrow(bc['spurious'], cc['spurious'])} |"
+            )
+    good = ("correct", "not_annotated", "not_scored")
+    lines += [
+        "",
+        "## Per invoice: fields that changed outcome",
+        "",
+        "| Field | Fixed (now correct or correctly empty) | Regressed (was correct or correctly empty) |",
+        "|---|---|---|",
+    ]
+    examples: list[str] = []
+    for f in FIELDS:
+        fixed = [
+            n
+            for n in common
+            if base_docs[n]["fields"][f][0] not in good and cand_docs[n]["fields"][f][0] in good
+        ]
+        regressed = [
+            n
+            for n in common
+            if base_docs[n]["fields"][f][0] in good and cand_docs[n]["fields"][f][0] not in good
+        ]
+        lines.append(f"| {f} | {len(fixed)} | {len(regressed)} |")
+        for n in regressed[:5]:
+            m = next((m for m in cand_docs[n]["mismatches"] if m["field"] == f), {})
+            examples.append(f"- {n} `{f}`: expected {m.get('expected')!r}, got {m.get('got')!r}")
+    if examples:
+        lines += ["", "Regression examples (up to five per field):", "", *examples]
+    return "\n".join(lines) + "\n"
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--split", choices=sorted(SPLITS), default="test")
@@ -753,25 +970,59 @@ def main(argv: list[str] | None = None) -> int:
         "--per-template", type=int, default=None, help="first N invoices of each template (default: all 25)"
     )
     ap.add_argument(
+        "--layouts",
+        choices=["all", *LAYOUT_GROUPS],
+        default="all",
+        help="development = odd-numbered templates, heldout = even-numbered (default: all 50)",
+    )
+    ap.add_argument("--workers", type=int, default=1, help="parallel processes (default 1: sequential)")
+    ap.add_argument(
+        "--parse-cache",
+        type=Path,
+        default=None,
+        help="development only: keep each parsed (OCR) page here and reuse it, so a run measures "
+        "extraction changes without OCR. Latency is then not end to end.",
+    )
+    ap.add_argument(
         "--data-dir", type=Path, default=None, help="cache root (default ~/.cache/persistora-extract)"
     )
     ap.add_argument("--out", type=Path, default=ROOT / "results" / "fatura")
     ap.add_argument("--download-only", action="store_true")
+    ap.add_argument(
+        "--compare",
+        nargs=2,
+        metavar=("BASE", "CANDIDATE"),
+        help="print a comparison of two finished runs in --out, e.g. test-baseline test-candidate",
+    )
     ap.add_argument("--verbose", "-v", action="store_true")
     args = ap.parse_args(argv)
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")  # reports use non-ASCII symbols
+    if args.compare:
+        print(compare_runs(args.out / args.compare[0], args.out / args.compare[1]))
+        return 0
     archive = download(data_dir(args.data_dir), verbose=args.verbose)
     if args.download_only:
         print(archive)
         return 0
-    raw = run(args.split, archive, per_template=args.per_template, verbose=args.verbose)
+    raw = run(
+        args.split,
+        archive,
+        per_template=args.per_template,
+        verbose=args.verbose,
+        layouts=args.layouts,
+        workers=args.workers,
+        parse_cache=args.parse_cache,
+    )
     report = {
         "config": {
             "split": args.split,
             "split_file": SPLITS[args.split],
             "label": args.label,
             "per_template": args.per_template,
+            "layouts": args.layouts,
+            "workers": args.workers,
+            "parse_cache": bool(args.parse_cache),
             "images": "white background (images/); colored_images/ not evaluated",
             "template": "invoice",
             "mode": "deterministic",

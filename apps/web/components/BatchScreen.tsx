@@ -1,0 +1,306 @@
+"use client";
+
+import Link from "next/link";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+import { api, errorText } from "@/lib/api";
+import { formatBytes } from "@/lib/hooks";
+import type { Batch, BatchItem, BatchItemState, BatchQueue } from "@/lib/types";
+
+import { ErrorBox, Notice, Spinner } from "./ui";
+
+const ACCEPT = ".pdf,.png,.jpg,.jpeg,.docx,.xlsx,.csv,.txt,.html,.htm";
+
+const QUEUE: Record<BatchQueue, [string, string]> = {
+  must_fix: ["Must fix", "A required value is empty or invalid."],
+  check: ["Check", "A value is missing, a check failed, or the extractor was unsure."],
+  failed: ["Failed", "The file could not be processed. Retry it, or add a readable copy."],
+  ready: ["Ready to approve", "Every value passes the checks."],
+  processing: ["Processing", "Being read now."],
+  approved: ["Approved", "Included in the batch export."],
+};
+
+const STATE: Record<BatchItemState, [string, string]> = {
+  rejected: ["rejected at upload", "bg-red-100 text-red-800"],
+  removed: ["document deleted", "bg-slate-100 text-slate-600"],
+  processing: ["processing", "bg-sky-100 text-sky-800"],
+  failed: ["failed", "bg-red-100 text-red-800"],
+  not_reviewed: ["not reviewed", "bg-slate-100 text-slate-700"],
+  in_review: ["in review", "bg-sky-100 text-sky-800"],
+  approved: ["approved", "bg-emerald-100 text-emerald-800"],
+  changed_after_approval: ["changed after approval", "bg-amber-100 text-amber-900"],
+};
+
+type Upload = { name: string; size: number; status: "waiting" | "uploading" | "added" | "duplicate" | "error"; message?: string };
+
+export function reviewHref(batchId: string, item: Pick<BatchItem, "id" | "extraction_id">): string {
+  return `/review/?id=${item.extraction_id}&batch=${batchId}&item=${item.id}`;
+}
+
+function money(v: unknown): string {
+  return typeof v === "number" ? v.toFixed(2) : v == null ? "—" : String(v);
+}
+
+/**
+ * One batch: add files, see each file's status in review-queue order (problems first), open
+ * the review screen, retry a failed file, and continue where the reviewer left off.
+ */
+export function BatchScreen({ id, focusItem, children }: { id: string; focusItem: string | null; children?: (b: Batch) => React.ReactNode }) {
+  const [batch, setBatch] = useState<Batch | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [uploads, setUploads] = useState<Upload[]>([]);
+  const [busy, setBusy] = useState<string | null>(null);
+  const [dragOver, setDragOver] = useState(false);
+  const input = useRef<HTMLInputElement>(null);
+  const scrolled = useRef(false);
+
+  const load = useCallback(async () => {
+    try {
+      setBatch(await api.batch(id));
+      setError(null);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }, [id]);
+
+  useEffect(() => void load(), [load]);
+
+  const uploading = uploads.some((u) => u.status === "waiting" || u.status === "uploading");
+  const processing = (batch?.counts.processing ?? 0) > 0;
+  useEffect(() => {
+    if (!processing && !uploading) return;
+    const t = setInterval(load, 1500);
+    return () => clearInterval(t);
+  }, [processing, uploading, load]);
+
+  // Return to the same place: the item the reviewer came back from, else the one opened last.
+  const focus = focusItem ?? batch?.last_item_id ?? null;
+  useEffect(() => {
+    if (!batch || !focus || scrolled.current) return;
+    scrolled.current = true;
+    document.querySelector(`[data-item-id="${focus}"]`)?.scrollIntoView({ block: "center" });
+  }, [batch, focus]);
+
+  async function addFiles(files: File[]) {
+    if (!files.length) return;
+    const start = uploads.length;
+    setUploads((u) => [...u, ...files.map((f) => ({ name: f.name, size: f.size, status: "waiting" as const }))]);
+    const mark = (i: number, patch: Partial<Upload>) => setUploads((u) => u.map((x, k) => (k === start + i ? { ...x, ...patch } : x)));
+    // One file at a time keeps the upload order as the batch order and the server unhurried.
+    for (const [i, file] of files.entries()) {
+      mark(i, { status: "uploading" });
+      try {
+        const { item, duplicate } = await api.addBatchFile(id, file);
+        mark(i, item.state === "rejected" ? { status: "error", message: item.error?.message } : { status: duplicate ? "duplicate" : "added" });
+      } catch (e) {
+        mark(i, { status: "error", message: errorText(e) });
+      }
+    }
+    await load();
+  }
+
+  async function retry(item: BatchItem) {
+    setBusy(item.id);
+    setError(null);
+    try {
+      await api.retryBatchItem(id, item.id);
+      await load();
+    } catch (e) {
+      setError(errorText(e));
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  if (!batch) return error ? <ErrorBox>{error}</ErrorBox> : <Spinner label="Loading batch…" />;
+
+  const c = batch.counts;
+  const byId = Object.fromEntries(batch.items.map((i) => [i.id, i]));
+  const next = batch.next_item_id ? byId[batch.next_item_id] : null;
+  const last = batch.last_item_id ? byId[batch.last_item_id] : null;
+  const groups = (Object.keys(QUEUE) as BatchQueue[]).map((q) => [q, batch.items.filter((i) => i.queue === q)] as const);
+
+  return (
+    <div className="space-y-4" data-testid="batch-screen">
+      <div className="card p-4">
+        <div className="flex flex-wrap items-center gap-2 text-sm" data-testid="batch-counts">
+          <span className="pill bg-slate-100 text-slate-700" data-testid="count-files">
+            {c.files} file{c.files === 1 ? "" : "s"}
+          </span>
+          {c.processing > 0 && <span className="pill bg-sky-100 text-sky-800">{c.processing} processing</span>}
+          <span className="pill bg-amber-50 text-amber-800" data-testid="count-issues">
+            {c.with_issues} with issues
+          </span>
+          <span className="pill bg-red-50 text-red-700" data-testid="count-failed">
+            {c.failed} failed
+          </span>
+          <span className="pill bg-slate-100 text-slate-700" data-testid="count-not-approved">
+            {c.not_approved} not approved
+          </span>
+          <span className="pill bg-emerald-100 text-emerald-800" data-testid="count-approved">
+            {c.approved} approved
+          </span>
+        </div>
+        <div className="mt-3 flex flex-wrap items-center gap-2">
+          {next ? (
+            <Link className="btn-primary" href={reviewHref(batch.id, next)} data-testid="next-to-review">
+              Next to review: {next.filename}
+            </Link>
+          ) : (
+            c.files > 0 && !c.processing && <span className="text-sm text-emerald-700">Nothing left to review.</span>
+          )}
+          {last && last.extraction_id && last.id !== next?.id && (
+            <Link className="btn-secondary" href={reviewHref(batch.id, last)} data-testid="resume-last">
+              Back to the invoice you opened last: {last.filename}
+            </Link>
+          )}
+        </div>
+      </div>
+
+      <div
+        data-testid="batch-dropzone"
+        onDragOver={(e) => (e.preventDefault(), setDragOver(true))}
+        onDragLeave={() => setDragOver(false)}
+        onDrop={(e) => {
+          e.preventDefault();
+          setDragOver(false);
+          void addFiles(Array.from(e.dataTransfer.files));
+        }}
+        onClick={() => input.current?.click()}
+        className={`card cursor-pointer border-2 border-dashed p-6 text-center text-sm ${dragOver ? "border-brand-500 bg-brand-50" : "border-slate-300"}`}
+      >
+        <p className="font-medium text-slate-800">Add invoices to this batch</p>
+        <p className="mt-1 text-slate-500">Drop files here or click to choose several. PDF, scans and photos (PNG, JPEG).</p>
+        <input
+          ref={input}
+          type="file"
+          multiple
+          accept={ACCEPT}
+          className="hidden"
+          data-testid="batch-file-input"
+          onChange={(e) => {
+            const files = Array.from(e.target.files ?? []);
+            e.target.value = "";
+            void addFiles(files);
+          }}
+        />
+      </div>
+
+      {uploads.length > 0 && (
+        <div className="card p-4" data-testid="batch-uploads">
+          <h2 className="mb-2 text-sm font-semibold text-slate-700">
+            Uploads {uploading && <Spinner />}
+          </h2>
+          <ul className="space-y-1 text-sm">
+            {uploads.map((u, i) => (
+              <li key={i} className="flex flex-wrap gap-2" data-testid="upload-row" data-status={u.status}>
+                <span className="font-mono text-slate-700">{u.name}</span>
+                <span className="text-xs text-slate-500">{formatBytes(u.size)}</span>
+                <span className={u.status === "error" ? "text-red-700" : "text-slate-600"}>
+                  {u.status === "duplicate" ? "already in this batch" : u.status}
+                  {u.message ? `: ${u.message}` : ""}
+                </span>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      <ErrorBox>{error}</ErrorBox>
+      {children?.(batch)}
+
+      {batch.items.length === 0 ? (
+        <Notice>No files yet. Add the client&apos;s invoices above; each one is read on this server.</Notice>
+      ) : (
+        <div className="card overflow-hidden" data-testid="batch-queue">
+          {groups.map(([q, items]) =>
+            items.length === 0 ? null : (
+              <section key={q} data-testid={`queue-${q}`}>
+                <div className="flex items-baseline justify-between gap-2 border-b border-slate-200 bg-slate-50 px-4 py-2">
+                  <h2 className="text-sm font-semibold text-slate-700">
+                    {QUEUE[q][0]} <span className="text-slate-500">({items.length})</span>
+                  </h2>
+                  <span className="text-xs text-slate-500">{QUEUE[q][1]}</span>
+                </div>
+                <ul>
+                  {items.map((it) => (
+                    <ItemRow key={it.id} batchId={batch.id} item={it} focused={it.id === focus} busy={busy === it.id} onRetry={() => retry(it)} />
+                  ))}
+                </ul>
+              </section>
+            ),
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function ItemRow({ batchId, item, focused, busy, onRetry }: { batchId: string; item: BatchItem; focused: boolean; busy: boolean; onRetry: () => void }) {
+  const [text, cls] = STATE[item.state];
+  const reviewable = item.extraction_id && !["processing", "failed", "rejected", "removed"].includes(item.state);
+  const v = item.values;
+  return (
+    <li
+      className={`grid gap-2 border-t border-slate-100 px-4 py-3 text-sm first:border-t-0 md:grid-cols-[2.5rem_minmax(0,1.4fr)_minmax(0,2fr)_auto] ${focused ? "bg-brand-50" : ""}`}
+      data-testid="batch-item"
+      data-item-id={item.id}
+      data-filename={item.filename}
+      data-state={item.state}
+      data-focused={focused}
+    >
+      <span className="text-xs text-slate-400 tabular-nums">#{item.position}</span>
+      <div className="min-w-0">
+        <div className="truncate font-medium text-slate-800">{item.filename}</div>
+        <div className="mt-0.5 flex flex-wrap gap-1">
+          <span className={`pill ${cls}`} data-testid="item-state">
+            {text}
+          </span>
+          {item.retries > 0 && <span className="pill bg-slate-100 text-slate-600">retried {item.retries}×</span>}
+        </div>
+      </div>
+      <div className="min-w-0 text-slate-700">
+        {item.error ? (
+          <p className="text-red-700" data-testid="item-error">
+            {item.error.message}
+          </p>
+        ) : item.state === "processing" ? (
+          <p className="text-slate-500">{item.stage ? `${item.stage}…` : "queued…"}</p>
+        ) : (
+          <>
+            <p className="truncate">
+              <span className="text-slate-500">Supplier </span>
+              {String(v.vendor_name ?? "—")} <span className="text-slate-500">· No. </span>
+              {String(v.invoice_number ?? "—")} <span className="text-slate-500">· Total </span>
+              <span className="font-mono">{money(v.total_amount)}</span>
+            </p>
+            {item.issues.length > 0 && (
+              <ul className="mt-0.5 space-y-0.5 text-xs text-amber-800" data-testid="item-issues">
+                {item.issues.slice(0, 3).map((i, k) => (
+                  <li key={k}>
+                    {i.severity === "blocking" ? "must fix: " : ""}
+                    {i.field ? `${i.field.replace(/_/g, " ")}: ` : ""}
+                    {i.message}
+                  </li>
+                ))}
+                {item.issues.length > 3 && <li>and {item.issues.length - 3} more</li>}
+              </ul>
+            )}
+          </>
+        )}
+      </div>
+      <div className="flex items-start gap-2">
+        {reviewable && (
+          <Link className={item.state === "approved" ? "btn-secondary" : "btn-primary"} href={reviewHref(batchId, item)} data-testid="review-item">
+            {item.state === "approved" ? "Open" : "Review"}
+          </Link>
+        )}
+        {item.can_retry && (
+          <button className="btn-secondary" onClick={onRetry} disabled={busy} data-testid="retry-item">
+            {busy ? "Retrying…" : "Retry"}
+          </button>
+        )}
+      </div>
+    </li>
+  );
+}

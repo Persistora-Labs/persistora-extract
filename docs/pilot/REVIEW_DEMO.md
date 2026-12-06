@@ -11,9 +11,9 @@ in a demo, never a customer's document.
    (`cd apps/web && npm ci && npm run build`), then
    `uv run persistora-extract serve --web-dir apps/web/out`.
 2. Save the fictional invoice
-   [`tests/fixtures/invoice_review_demo.pdf`](../../tests/fixtures/invoice_review_demo.pdf) to
-   your desktop. Larkspur Paper & Print Co. bills Juniper Street Bakery: subtotal 650.00, "8%
-   Sales Tax" 52.00, total 702.00. Neither business is real.
+   [`tests/fixtures/invoice_missed_tax.pdf`](../../tests/fixtures/invoice_missed_tax.pdf) to
+   your desktop. Larkspur Paper & Print Co. bills Juniper Street Bakery: subtotal 650.00, "State
+   levy (8%)" 52.00, total 702.00. Neither business is real.
 3. Open the PDF once so you can show the tax line if asked.
 
 ## The demo
@@ -33,28 +33,19 @@ in a demo, never a customer's document.
 
 ## Say only what is true
 
-- It handles **one invoice at a time**. Batch upload and one export file for a whole batch are
-  not built.
+- This demo shows **one invoice**. For a client's whole month (a batch with a review queue and
+  one CSV), use the [batch demo](BATCH_DEMO.md).
 - The CSV columns are ours. It is **not yet in the QuickBooks Online or Xero import format**;
   that mapping will be built from the first pilot firm's import template.
-- The tax was missed on purpose for this demo: the engine does not read a tax line that puts
-  the rate before the label. Accuracy on the firm's own invoices is **unknown until measured**
+- The tax was missed on purpose for this demo: "State levy" is a tax wording the engine does not
+  know. Common wordings with a rate in the label ("Sales Tax (8%)", "8% Sales Tax", "GST(9%):")
+  are read; [`invoice_review_demo.pdf`](../../tests/fixtures/invoice_review_demo.pdf) is the same
+  invoice with "8% Sales Tax". Accuracy on the firm's own invoices is **unknown until measured**
   on a batch they share.
 - The reviewer name is typed in. There are **no user accounts or roles** yet.
 - Make no promise about time saved. Ask the firm to time their current process instead.
 
 ## Before a pilot firm can use this on a batch
 
-Still manual or missing:
-
-- **Upload and review one by one.** No batch upload and no queue of invoices waiting for review.
-- **One CSV per invoice.** No export that combines a batch's approved invoices into one file,
-  and no mapping to the firm's accounting import format.
-- **Six fields only.** Due date, currency, PO number and line items (needed to code bills to
-  accounts) are not reviewed, approved or exported.
-- **No accounts.** Reviewer names are self-reported; there is no preparer and approver split.
-  Two people editing the same invoice at once are not prevented (both changes are logged).
-- **Clients are separated only by API key** (one tenant per key, switched in Settings).
-- **No duplicate-invoice check** and no matching of supplier names to the accounting system.
-- **Hosting.** Someone has to run the app for the firm (their machine or a hosted pilot
-  environment), and nothing is set up for that yet.
+See [BATCH_DEMO.md](BATCH_DEMO.md#still-missing-before-a-pilot-firm-relies-on-it) for what is
+still missing.

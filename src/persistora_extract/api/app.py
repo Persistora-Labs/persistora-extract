@@ -26,6 +26,7 @@ from ..errors import PersistoraError
 from ..metrics import HTTP_LATENCY, HTTP_REQUESTS
 from ..security.redact import install_log_redaction
 from ..storage import LocalStorage
+from .batch_routes import router as batch_router
 from .deps import AppState, RateLimiter, hash_key
 from .routes import router
 
@@ -129,7 +130,13 @@ def create_app(settings: Settings | None = None, *, start_worker: bool | None = 
             allow_origins=settings.cors_origin_list,
             allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
             allow_headers=["Authorization", "X-API-Key", "Content-Type", "Idempotency-Key", "X-Request-ID"],
-            expose_headers=["X-Request-ID", "Location", "Idempotent-Replayed", "Retry-After"],
+            expose_headers=[
+                "X-Request-ID",
+                "Location",
+                "Idempotent-Replayed",
+                "Retry-After",
+                "Batch-Duplicate",
+            ],
         )
 
     @app.middleware("http")
@@ -212,6 +219,7 @@ def create_app(settings: Settings | None = None, *, start_worker: bool | None = 
         return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
     app.include_router(router)
+    app.include_router(batch_router)
 
     web_dir = settings.web_dir or bundled_web_dir()
     if web_dir and Path(web_dir).is_dir():

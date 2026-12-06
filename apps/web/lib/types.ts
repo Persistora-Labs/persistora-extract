@@ -223,8 +223,10 @@ export interface ReviewField {
   evidence: Evidence | null;
   method: string | null;
   quality: FieldResult["quality"];
-  status: "valid" | "missing" | "missing_required" | "invalid" | "rule_failed";
+  status: "valid" | "missing" | "missing_required" | "invalid" | "rule_failed" | "check";
   messages: string[];
+  /** Why the extractor doubts its own value (two candidate suppliers, a rate without an amount). */
+  review_reasons?: string[];
 }
 
 export interface ReviewIssue {
@@ -261,4 +263,69 @@ export interface ReviewState {
   schema_valid: boolean;
   issues: ReviewIssue[];
   history: ReviewEvent[];
+}
+
+export type BatchItemState =
+  | "rejected"
+  | "removed"
+  | "processing"
+  | "failed"
+  | "not_reviewed"
+  | "in_review"
+  | "approved"
+  | "changed_after_approval";
+
+export type BatchQueue = "must_fix" | "check" | "failed" | "ready" | "processing" | "approved";
+
+export interface BatchItem {
+  object: "batch_item";
+  id: string;
+  position: number;
+  filename: string;
+  document_id: string | null;
+  extraction_id: string | null;
+  retries: number;
+  state: BatchItemState;
+  stage?: string | null;
+  queue: BatchQueue;
+  error: { code: string; message: string } | null;
+  issues: ReviewIssue[];
+  issue_counts: { blocking: number; warning: number };
+  values: Record<string, unknown>;
+  can_retry: boolean;
+}
+
+export interface BatchCounts {
+  files: number;
+  processing: number;
+  failed: number;
+  approved: number;
+  not_approved: number;
+  with_issues: number;
+}
+
+export interface BatchSummary {
+  object: "batch";
+  id: string;
+  name: string;
+  template: string;
+  files: number;
+  last_item_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface Batch extends BatchSummary {
+  counts: BatchCounts;
+  next_item_id: string | null;
+  items: BatchItem[];
+}
+
+export interface BatchExportSummary {
+  object: "batch_export_summary";
+  batch_id: string;
+  rows: number;
+  columns: string[];
+  included: { item_id: string; filename: string; extraction_id: string }[];
+  excluded: { item_id: string; filename: string; state: BatchItemState; reason: string }[];
 }

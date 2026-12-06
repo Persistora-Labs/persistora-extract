@@ -180,13 +180,44 @@ def run_extraction(
 ) -> dict[str, Any]:
     progress = progress or _noop
     cancel_check = cancel_check or _noop
-    timings: dict[str, int] = {}
     t0 = time.perf_counter()
 
     progress("parsing")
     doc = parse_document(data, filename, settings, ocr=spec.ocr, max_pages=spec.max_pages, progress=progress)
-    timings["parse"] = int((time.perf_counter() - t0) * 1000)
+    parse_ms = int((time.perf_counter() - t0) * 1000)
     cancel_check()
+    return extract_parsed(
+        doc,
+        spec,
+        settings,
+        progress=progress,
+        cancel_check=cancel_check,
+        provider_transport=provider_transport,
+        started=t0,
+        parse_ms=parse_ms,
+    )
+
+
+def extract_parsed(
+    doc: ParsedDocument,
+    spec: ExtractionSpec,
+    settings: Settings,
+    *,
+    progress: ProgressFn | None = None,
+    cancel_check: CancelFn | None = None,
+    provider_transport: httpx.BaseTransport | None = None,
+    started: float | None = None,
+    parse_ms: int = 0,
+) -> dict[str, Any]:
+    """Everything after parsing: classification, extraction, validation and the result.
+
+    ``run_extraction`` calls this after parsing; benchmarks call it directly with a cached
+    parse so that changes to extraction can be measured without running OCR again.
+    """
+    progress = progress or _noop
+    cancel_check = cancel_check or _noop
+    timings: dict[str, int] = {"parse": parse_ms}
+    t0 = started if started is not None else time.perf_counter()
 
     t1 = time.perf_counter()
     progress("classifying")

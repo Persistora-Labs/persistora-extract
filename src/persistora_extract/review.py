@@ -122,7 +122,9 @@ def evaluate(result: dict, rules: list[dict], data: dict, fields: list[str]) -> 
     """Re-run schema validation and the template's rules on the reviewed values.
 
     Returns the per-field view (issues first), the rule results and the unresolved issues.
-    ``blocking`` issues prevent approval; ``warning`` issues must be acknowledged.
+    ``blocking`` issues prevent approval; ``warning`` issues must be acknowledged. A field the
+    extractor doubted (its ``review`` reasons: two candidate suppliers, a tax rate without an
+    amount) has status ``check`` until a reviewer changes the value.
     """
     schema = result.get("schema") or {}
     required = set(schema.get("required") or [])
@@ -142,15 +144,19 @@ def evaluate(result: dict, rules: list[dict], data: dict, fields: list[str]) -> 
             for r in failed_rules
             if any(_covers(rf, name) for rf in r.get("fields", []))
         ]
+        corrected = not same_value(value, original.get(name))
+        # The extractor's doubts apply to its own value: a correction settles them.
+        doubts = [] if corrected else [str(r) for r in f.get("review") or []]
         if value is None:
             status = "missing_required" if name in required else "missing"
         elif messages:
             status = "invalid"
         elif rule_msgs:
             status = "rule_failed"
+        elif doubts:
+            status = "check"
         else:
             status = "valid"
-        corrected = not same_value(value, original.get(name))
         quality = f.get("quality") or None
         view.append(
             {
@@ -166,6 +172,7 @@ def evaluate(result: dict, rules: list[dict], data: dict, fields: list[str]) -> 
                 "quality": quality,
                 "status": status,
                 "messages": messages + rule_msgs,
+                "review_reasons": doubts,
                 "_order": order,
             }
         )
@@ -173,7 +180,7 @@ def evaluate(result: dict, rules: list[dict], data: dict, fields: list[str]) -> 
     # Blocking problems first, then values that are missing, then values a rule disputes, then
     # values a reviewer changed (what a second reviewer checks), then extracted values with low
     # heuristic quality (likely wrong but not flagged by any rule).
-    rank = {"missing_required": 0, "invalid": 0, "missing": 1, "rule_failed": 2}
+    rank = {"missing_required": 0, "invalid": 0, "missing": 1, "rule_failed": 2, "check": 2}
 
     def sort_key(item: dict) -> tuple[int, int]:
         if item["status"] in rank:
@@ -200,9 +207,13 @@ def evaluate(result: dict, rules: list[dict], data: dict, fields: list[str]) -> 
                 {
                     "severity": "warning",
                     "field": name,
-                    "message": "Not found by the extractor. Enter it from the document, or 0 if the invoice has none.",
+                    "message": " ".join(item["review_reasons"])
+                    or "Not found by the extractor. Enter it from the document, or 0 if the invoice has none.",
                 }
             )
+        elif item["status"] == "check":
+            for reason in item["review_reasons"]:
+                issues.append({"severity": "warning", "field": name, "message": f"Check: {reason}"})
     for e in errors:
         if e["path"] not in fields:
             issues.append({"severity": "warning", "field": e["path"], "message": e["message"]})
@@ -253,6 +264,43 @@ def _csv_value(kind: str, value: Any) -> str:
     return _csv_safe(value)
 
 
+def approved_csv_header(fields: list[str]) -> list[str]:
+    """The columns of the approved CSV (docs/exports/approved-invoices.schema.json)."""
+    return [*fields, *APPROVED_CSV_META]
+
+
+def approved_csv_row(
+    schema: dict,
+    fields: list[str],
+    values: dict[str, Any],
+    original: dict[str, Any],
+    approved_by: str | None,
+    approved_at: str,
+    document: str,
+    extraction_id: str,
+) -> list[str]:
+    """One approved invoice as a CSV row: the approved values, which of them a reviewer
+    changed, who approved them and when, and the way back to the original extraction."""
+    corrected = [f for f in fields if not same_value(values.get(f), original.get(f))]
+    return [
+        *[_csv_value(field_kind(schema, f), values.get(f)) for f in fields],
+        _csv_safe(" ".join(corrected)),
+        _csv_safe(approved_by),
+        approved_at,
+        _csv_safe(document),
+        extraction_id,
+    ]
+
+
+def csv_document(header: list[str], rows: list[list[str]]) -> bytes:
+    """UTF-8 (no byte order mark), comma separated, LF line endings, quoted only when needed."""
+    buf = io.StringIO()
+    writer = csv.writer(buf, lineterminator="\n")
+    writer.writerow(header)
+    writer.writerows(rows)
+    return buf.getvalue().encode("utf-8")
+
+
 def approved_csv(
     schema: dict,
     fields: list[str],
@@ -264,18 +312,7 @@ def approved_csv(
     extraction_id: str,
 ) -> bytes:
     """One header row and one row per approved invoice, ready for a spreadsheet or an import."""
-    buf = io.StringIO()
-    writer = csv.writer(buf, lineterminator="\n")
-    writer.writerow([*fields, *APPROVED_CSV_META])
-    corrected = [f for f in fields if not same_value(values.get(f), original.get(f))]
-    writer.writerow(
-        [
-            *[_csv_value(field_kind(schema, f), values.get(f)) for f in fields],
-            _csv_safe(" ".join(corrected)),
-            _csv_safe(approved_by),
-            approved_at,
-            _csv_safe(document),
-            extraction_id,
-        ]
+    row = approved_csv_row(
+        schema, fields, values, original, approved_by, approved_at, document, extraction_id
     )
-    return buf.getvalue().encode("utf-8")
+    return csv_document(approved_csv_header(fields), [row])

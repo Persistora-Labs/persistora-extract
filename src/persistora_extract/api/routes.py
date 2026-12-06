@@ -161,29 +161,35 @@ async def upload_document(
                     response.status_code = 200
                     response.headers["Idempotent-Replayed"] = "true"
                     return doc_out(doc)
-        doc = Document(
-            tenant_id=tenant,
-            filename=filename,
-            media_type=det.media_type,
-            file_type=det.file_type.value,
-            size_bytes=len(data),
-            sha256=sha,
-            storage_key="",
-        )
-        if st.settings.retention_hours > 0:
-            from datetime import timedelta
-
-            doc.expires_at = utcnow() + timedelta(hours=st.settings.retention_hours)
-        s.add(doc)
-        s.flush()
-        doc.storage_key = document_key(tenant, doc.id)
-        st.storage.put(doc.storage_key, data)
+        doc = new_document(st, s, tenant, data, filename, det, sha)
         if idem:
             save_idempotent(s, tenant, "documents", idem, req_hash, doc.id)
         s.commit()
-    DOCUMENTS_UPLOADED.labels(file_type=det.file_type.value).inc()
     response.headers["Location"] = f"/v1/documents/{doc.id}"
     return doc_out(doc)
+
+
+def new_document(st, s, tenant: str, data: bytes, filename: str, det, sha: str) -> Document:
+    """Store an accepted upload and add its Document row to the session (not committed)."""
+    doc = Document(
+        tenant_id=tenant,
+        filename=filename,
+        media_type=det.media_type,
+        file_type=det.file_type.value,
+        size_bytes=len(data),
+        sha256=sha,
+        storage_key="",
+    )
+    if st.settings.retention_hours > 0:
+        from datetime import timedelta
+
+        doc.expires_at = utcnow() + timedelta(hours=st.settings.retention_hours)
+    s.add(doc)
+    s.flush()
+    doc.storage_key = document_key(tenant, doc.id)
+    st.storage.put(doc.storage_key, data)
+    DOCUMENTS_UPLOADED.labels(file_type=det.file_type.value).inc()
+    return doc
 
 
 def _get_doc(request: Request, tenant: str, document_id: str) -> Document:

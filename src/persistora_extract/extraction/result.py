@@ -39,6 +39,10 @@ class FieldResult(BaseModel):
     quality: Quality = Field(default_factory=Quality)
     grounded: bool | None = None
     notes: list[str] = Field(default_factory=list)
+    # Why a person should check this value even though it was extracted and no rule failed:
+    # the document was ambiguous (two candidate suppliers, a rate but no amount, ...). Empty
+    # when the extractor has no doubt of its own. The review screen raises each reason as an issue.
+    review: list[str] = Field(default_factory=list)
 
 
 def level_for(score: float) -> str:

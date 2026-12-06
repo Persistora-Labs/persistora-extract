@@ -1,19 +1,6 @@
 "use client";
 
-import type {
-  DocumentInfo,
-  Extraction,
-  ExtractionResult,
-  JsonSchema,
-  Page,
-  ProviderStatus,
-  ReviewState,
-  Sample,
-  SavedSchema,
-  ServerSettings,
-  TemplateDetail,
-  TemplateSummary,
-} from "./types";
+import type { Batch, BatchExportSummary, BatchItem, BatchSummary, DocumentInfo, Extraction, ExtractionResult, JsonSchema, Page, ProviderStatus, ReviewState, Sample, SavedSchema, ServerSettings, TemplateDetail, TemplateSummary } from "./types";
 
 const BASE_KEY = "persistora.apiBase";
 const KEY_KEY = "persistora.apiKey";
@@ -167,6 +154,22 @@ export const api = {
       ...body({ reviewer, acknowledge_issues: acknowledgeIssues }),
     }),
   downloadApproved: (id: string) => saveFile(`/v1/extractions/${id}/review/export?format=csv`, `${id}-approved.csv`),
+
+  batches: () => json<Page<BatchSummary>>("/v1/batches?limit=100").then((r) => r.data),
+  createBatch: (name: string) => json<BatchSummary>("/v1/batches", { method: "POST", ...body({ name, template: "invoice" }) }),
+  batch: (id: string) => json<Batch>(`/v1/batches/${id}`),
+  /** Add one file; ``duplicate`` is true when the same content was already in the batch. */
+  addBatchFile: async (id: string, file: File): Promise<{ item: BatchItem; duplicate: boolean }> => {
+    const form = new FormData();
+    form.append("file", file, file.name);
+    const res = await raw(`/v1/batches/${id}/files`, { method: "POST", body: form });
+    return { item: (await res.json()) as BatchItem, duplicate: res.headers.get("batch-duplicate") === "true" };
+  },
+  retryBatchItem: (id: string, itemId: string) => json<BatchItem>(`/v1/batches/${id}/items/${itemId}/retry`, { method: "POST" }),
+  setBatchPosition: (id: string, itemId: string) =>
+    json<{ last_item_id: string }>(`/v1/batches/${id}/position`, { method: "PUT", ...body({ item_id: itemId }) }),
+  batchExportSummary: (id: string) => json<BatchExportSummary>(`/v1/batches/${id}/export/summary`),
+  downloadBatchCsv: (id: string) => saveFile(`/v1/batches/${id}/export`, `${id}-approved.csv`),
 
   schemas: () => json<Page<SavedSchema>>("/v1/schemas?limit=100").then((r) => r.data),
   createSchema: (name: string, schema: JsonSchema, rules: Record<string, unknown>[], description = "") =>

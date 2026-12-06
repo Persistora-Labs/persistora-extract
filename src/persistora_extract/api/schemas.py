@@ -122,3 +122,16 @@ class Page(BaseModel):
     data: list[Any]
     has_more: bool
     next_cursor: str | None = None
+
+
+class BatchCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(
+        min_length=1, max_length=200, description="e.g. 'Juniper Street Bakery, November bills'"
+    )
+    template: str = Field(default="invoice", description="Template every file is extracted with")
+
+
+class BatchPositionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    item_id: str = Field(min_length=1, max_length=40, description="The batch item opened last")

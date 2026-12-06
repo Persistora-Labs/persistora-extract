@@ -230,14 +230,19 @@
       },
       "tax": {
         "type": "number",
+        "description": "Total tax amount (not the rate).",
         "x-persistora": {
+          "conflict": "review",
           "aliases": [
             "tax amount",
             "total tax",
             "sales tax",
             "tax",
             "vat",
-            "gst"
+            "gst",
+            "hst",
+            "pst",
+            "qst"
           ]
         }
       },
@@ -248,6 +253,7 @@
           "aliases": [
             "total due",
             "amount due",
+            "due amount",
             "balance due",
             "grand total",
             "invoice total",

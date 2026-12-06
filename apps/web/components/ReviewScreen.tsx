@@ -34,6 +34,7 @@ const FIELD_STATUS: Record<ReviewField["status"], [string, string]> = {
   invalid: ["invalid", "bg-red-50 text-red-700"],
   missing: ["not found", "bg-amber-50 text-amber-800"],
   rule_failed: ["rule failed", "bg-amber-50 text-amber-800"],
+  check: ["check", "bg-amber-50 text-amber-800"],
   valid: ["passes checks", "bg-emerald-50 text-emerald-700"],
 };
 
@@ -52,7 +53,7 @@ function when(iso: string): string {
  * Review one invoice: fields with problems first, the page with the evidence box next to them,
  * corrections saved apart from the extractor's result, approval, and the approved CSV.
  */
-export function ReviewScreen({ result }: { result: ExtractionResult }) {
+export function ReviewScreen({ result, onChange }: { result: ExtractionResult; onChange?: () => void }) {
   const id = result.id;
   const [review, setReview] = useState<ReviewState | null>(null);
   const [order, setOrder] = useState<string[]>([]);
@@ -125,6 +126,7 @@ export function ReviewScreen({ result }: { result: ExtractionResult }) {
       const changes = Object.fromEntries(dirty.map(([p, v]) => [p, v.trim() === "" ? null : v.trim()]));
       const r = await api.reviewCorrect(id, changes, reviewer.trim());
       apply(r);
+      onChange?.();
       setDraft({});
       setAck(false);
       setMessage(
@@ -135,6 +137,7 @@ export function ReviewScreen({ result }: { result: ExtractionResult }) {
   const approve = () =>
     run("approve", async () => {
       apply(await api.reviewApprove(id, reviewer.trim(), ack));
+      onChange?.();
       setAck(false);
       setMessage("Invoice approved. The approved CSV is ready to download.");
     });
@@ -371,6 +374,11 @@ function ReviewRow({
       {error && <p className="mt-1 text-xs text-red-700">{error}</p>}
       {field.messages.map((m, i) => (
         <p key={i} className="mt-1 text-xs text-amber-800">
+          {m}
+        </p>
+      ))}
+      {(field.review_reasons ?? []).map((m, i) => (
+        <p key={`r${i}`} className="mt-1 text-xs text-amber-800" data-testid="review-reason">
           {m}
         </p>
       ))}
