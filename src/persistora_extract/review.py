@@ -18,13 +18,35 @@ from typing import Any
 from .export import _csv_safe
 from .validation import run_rules, validate_instance
 
-# Fields a reviewer checks and approves, per template, in the order a bookkeeper reads them.
-# Only these are editable on the review screen and exported as approved values.
+# Fields read from the document that a reviewer checks and approves, per template, in the order a
+# bookkeeper reads them. Only these and the entered fields below are editable on the review screen.
 REVIEW_FIELDS: dict[str, list[str]] = {
-    "invoice": ["vendor_name", "invoice_number", "invoice_date", "subtotal", "tax", "total_amount"],
+    "invoice": [
+        "vendor_name",
+        "invoice_number",
+        "invoice_date",
+        "due_date",
+        "currency",
+        "subtotal",
+        "tax",
+        "total_amount",
+    ],
 }
 
-# Columns of the approved CSV: one row per approved invoice.
+# Reviewed fields that many invoices do not print. Empty, they raise no issue and do not hold up
+# approval; an export profile that needs them says so (see accounting.py).
+QUIET_WHEN_EMPTY: dict[str, set[str]] = {"invoice": {"due_date", "currency"}}
+
+# Values a reviewer types in that the document does not carry: accounting codes and a
+# description. Never filled in by the extractor or guessed; stored in ``entered_data``.
+ENTERED_FIELDS: dict[str, list[str]] = {"invoice": ["account_code", "tax_code", "description"]}
+ENTERED_MAX = {"account_code": 100, "tax_code": 100, "description": 500}
+
+# Columns of the approved CSV (docs/exports/APPROVED_INVOICES_CSV.md): published, so unchanged
+# when more fields became reviewable.
+APPROVED_CSV_FIELDS: dict[str, list[str]] = {
+    "invoice": ["vendor_name", "invoice_number", "invoice_date", "subtotal", "tax", "total_amount"],
+}
 APPROVED_CSV_META = ["corrected_fields", "approved_by", "approved_at", "document", "extraction_id"]
 
 MAX_TEXT = 500
@@ -41,7 +63,36 @@ class ReviewValueError(ValueError):
 
 
 def review_fields(template: str | None) -> list[str] | None:
+    """Fields read from the document that are reviewed, or None if the template has no review."""
     return REVIEW_FIELDS.get(template or "")
+
+
+def entered_fields(template: str | None) -> list[str]:
+    """Fields only a reviewer fills in (account code, tax code, description)."""
+    return list(ENTERED_FIELDS.get(template or "", []))
+
+
+def all_fields(template: str | None) -> list[str]:
+    """Every reviewed field: a correction to any of them withdraws an approval, and an approval
+    records all of them."""
+    return [*(review_fields(template) or []), *entered_fields(template)]
+
+
+def approved_csv_fields(template: str | None) -> list[str]:
+    return list(APPROVED_CSV_FIELDS.get(template or "", review_fields(template) or []))
+
+
+def normalize_entered(field: str, value: Any) -> str | None:
+    """Check one value a reviewer typed into an entered field. Empty means "none" (None)."""
+    if value is None or (isinstance(value, str) and not value.strip()):
+        return None
+    if not isinstance(value, str):
+        raise ReviewValueError(field, f"'{field}' must be text")
+    text = value.strip()
+    limit = ENTERED_MAX.get(field, MAX_TEXT)
+    if len(text) > limit:
+        raise ReviewValueError(field, f"'{field}' is longer than {limit} characters")
+    return text
 
 
 def _field_schema(schema: dict, field: str) -> dict:
@@ -94,6 +145,13 @@ def normalize_value(schema: dict, field: str, value: Any) -> Any:
         return parsed.isoformat()
     if len(text) > MAX_TEXT:
         raise ReviewValueError(field, f"'{field}' is longer than {MAX_TEXT} characters")
+    pattern = _field_schema(schema, field).get("pattern")
+    if pattern and not re.search(pattern, text):
+        if re.search(pattern, text.upper()):  # "usd" for a currency code
+            return text.upper()
+        if pattern == "^[A-Z]{3}$":
+            raise ReviewValueError(field, f"'{field}' must be a three-letter ISO 4217 code such as USD")
+        raise ReviewValueError(field, f"'{field}' does not have the expected format ({pattern})")
     return text
 
 
@@ -118,14 +176,37 @@ def _covers(rule_field: str, path: str) -> bool:
     return rule_field == path or path.startswith(rule_field + "[") or path.startswith(rule_field + ".")
 
 
-def evaluate(result: dict, rules: list[dict], data: dict, fields: list[str]) -> dict[str, Any]:
+def evaluate(
+    result: dict,
+    rules: list[dict],
+    data: dict,
+    fields: list[str],
+    *,
+    quiet: set[str] | frozenset[str] | None = None,
+    entered: dict | None = None,
+    entered_names: list[str] | tuple[str, ...] = (),
+) -> dict[str, Any]:
     """Re-run schema validation and the template's rules on the reviewed values.
 
     Returns the per-field view (issues first), the rule results and the unresolved issues.
     ``blocking`` issues prevent approval; ``warning`` issues must be acknowledged. A field the
     extractor doubted (its ``review`` reasons: two candidate suppliers, a tax rate without an
     amount) has status ``check`` until a reviewer changes the value.
+
+    Fields in ``quiet`` may be empty without an issue (status ``empty``); by default, those of the
+    template whose reviewed fields ``fields`` are (QUIET_WHEN_EMPTY). ``entered_names`` are
+    the fields only a reviewer fills in (``entered`` holds their values); they come last, with
+    status ``entered`` or ``empty``, and raise no issue here: an export profile that needs them
+    checks them (accounting.py).
+
+    Every field says where its value came from (``value_source``): ``extracted`` (as read from
+    the document), ``corrected`` (a reviewer changed what was read), ``entered`` (typed in by a
+    reviewer; the document does not carry it) or ``empty``.
     """
+    if quiet is None:
+        quiet = {
+            f for t, names in QUIET_WHEN_EMPTY.items() if REVIEW_FIELDS.get(t) == list(fields) for f in names
+        }
     schema = result.get("schema") or {}
     required = set(schema.get("required") or [])
     errors = validate_instance(schema, data)
@@ -148,7 +229,12 @@ def evaluate(result: dict, rules: list[dict], data: dict, fields: list[str]) -> 
         # The extractor's doubts apply to its own value: a correction settles them.
         doubts = [] if corrected else [str(r) for r in f.get("review") or []]
         if value is None:
-            status = "missing_required" if name in required else "missing"
+            if name in required:
+                status = "missing_required"
+            elif name in quiet and not doubts:
+                status = "empty"
+            else:
+                status = "missing"
         elif messages:
             status = "invalid"
         elif rule_msgs:
@@ -173,18 +259,48 @@ def evaluate(result: dict, rules: list[dict], data: dict, fields: list[str]) -> 
                 "status": status,
                 "messages": messages + rule_msgs,
                 "review_reasons": doubts,
+                "origin": "extracted",
+                "value_source": "empty" if value is None else ("corrected" if corrected else "extracted"),
+                "_order": order,
+            }
+        )
+    entered = entered or {}
+    for order, name in enumerate(entered_names, start=len(fields)):
+        value = entered.get(name)
+        view.append(
+            {
+                "path": name,
+                "kind": "text",
+                "required": False,
+                "value": value,
+                "original_value": None,
+                "corrected": False,
+                "extraction_status": "not_extracted",
+                "evidence": None,
+                "method": None,
+                "quality": None,
+                "status": "entered" if value is not None else "empty",
+                "messages": [],
+                "review_reasons": [],
+                "origin": "entered",
+                "value_source": "entered" if value is not None else "empty",
                 "_order": order,
             }
         )
 
     # Blocking problems first, then values that are missing, then values a rule disputes, then
     # values a reviewer changed (what a second reviewer checks), then extracted values with low
-    # heuristic quality (likely wrong but not flagged by any rule).
+    # heuristic quality (likely wrong but not flagged by any rule), then the rest; empty optional
+    # fields and the fields only a reviewer fills in come last.
     rank = {"missing_required": 0, "invalid": 0, "missing": 1, "rule_failed": 2, "check": 2}
 
     def sort_key(item: dict) -> tuple[int, int]:
+        if item["origin"] == "entered":
+            return (7, item["_order"])
         if item["status"] in rank:
             return (rank[item["status"]], item["_order"])
+        if item["status"] == "empty":
+            return (6, item["_order"])
         if item["corrected"]:
             return (3, item["_order"])
         low = (item["quality"] or {}).get("level") == "low"

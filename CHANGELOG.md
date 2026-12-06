@@ -9,6 +9,57 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Accounting workflow for bookkeeping firms** (local, no accounting API). Guide:
+  `docs/pilot/BOOKKEEPING_QUICKSTART.md`.
+  - **Clients**: one workspace per client of the firm (`/v1/clients`; **Clients** page), with an
+    optional accounting system note and default currency. Batches can belong to a client
+    (`client_id`; existing batches keep working without one and can be moved under a client).
+    Clients organise work; tenants (API keys) remain the access boundary.
+  - **Review of due date and currency**, and three **accounting fields a reviewer enters**:
+    account code, tax code, description. Each value is labelled as extracted, corrected or
+    entered; accounting fields are never filled in automatically. The client's default currency
+    is offered when an invoice shows none, and saved only if the reviewer chooses it. Editing
+    any of them after approval withdraws the approval.
+  - **Duplicate invoice warnings** across all batches of a client: same supplier and invoice
+    number after normalisation (case, spacing, punctuation, legal forms, leading zeros) is a
+    likely duplicate; matching number with the same total or date, or supplier, total and
+    date, is a possible one. The review screen shows both invoices' values side by side and
+    links to the other; a reviewer records "duplicate" or "not a duplicate" with a reason
+    (`POST /v1/extractions/{id}/review/duplicates`). Nothing is deleted. Unresolved likely
+    duplicates go to the batch's check queue. Never compared across tenants.
+  - **Accounting CSV export**: `GET /v1/batches/{id}/export?profile=accounting` and its preview
+    (`.../export/summary?profile=accounting`): counts, every file left out with all its reasons
+    (not approved, a required value empty, a value that does not fit, an unresolved or confirmed
+    duplicate), cells protected against spreadsheet formulas, the columns. A **generic** format,
+    not QuickBooks Online's, Xero's or any other product's, and verified with no import. Column
+    mappings for a firm's own template: `PERSISTORA_EXPORT_PROFILES_FILE`
+    (`docs/exports/ACCOUNTING_CSV.md`). Invoice numbers keep leading zeros; amounts use the
+    currency's decimals and are never rounded (an amount that does not fit is left out with the
+    reason). `GET /v1/export-profiles` lists the formats.
+  - **Web**: Clients page; client picker, progress bar and duplicate counts on the batch page;
+    on the review screen the new fields, value-source labels, an Accounting panel with export
+    readiness, and the duplicates panel; a format picker with the preview in the export box.
+  - **Private pilot benchmark** (`python -m benchmarks.pilot`): scores a firm's permissioned
+    batch against the values it confirmed, locally and deterministically, and refuses to write
+    results inside a git work tree. Per-field accuracy and F1, missing values, wrong values
+    that passed validation, unflagged wrong totals, time per invoice, the correction rate from
+    the approved CSV, and manual versus assisted time only as timed by the reviewer. No pilot
+    batch has been scored yet.
+  - Database migration `0004_clients` (SQLite and PostgreSQL): a `clients` table, an optional
+    `batches.client_id`, and `extractions.entered_data` for the accounting fields. Existing data
+    is kept; applied automatically at start or with `persistora-extract db upgrade`. Migration
+    `0005_review_event_kind` widens `review_events.kind` to 32 characters for duplicate decisions.
+- **Invoice batches** (#15). A batch holds one client's invoices for a period: many files at
+  once, a review queue with problems first (must fix, check, failed, ready, approved), resume
+  where the reviewer left off after a refresh or restart, retry of one failed file, and one
+  approved-invoices CSV per batch with every file left out listed first
+  (`/v1/batches`, `docs/exports/APPROVED_INVOICES_CSV.md`). Clean-install acceptance:
+  `python scripts/clean_install_acceptance.py` installs the wheel in a new environment and
+  drives a 20-invoice batch in a browser across server restarts.
+- **Supplier and tax on unseen layouts** (#15): tax read when its label carries a rate, two tax
+  lines raised for review, the supplier taken from the letterhead rather than the first line,
+  and a "check" status with reasons when the extractor doubts a value. On FATURA's 25 held-out
+  layouts, field F1 rose from 89.2% to 97.8% (`benchmarks/results/INVOICES.md`).
 - **Invoice review and approval** in the web UI and API. A **Review invoice** button on an
   invoice result opens a review screen: vendor, invoice number, invoice date, subtotal, tax and
   total with missing and failing fields first, the page with each value's evidence box, and
@@ -28,6 +79,17 @@ All notable changes to this project are documented here. The format follows
   validation (297 of 323, all names; no wrong total). Report: `benchmarks/results/INVOICES.md`.
 - **Commercial roadmap** for a first paying bookkeeping firm (`ROADMAP.md`), with a founder
   interview script for paid 30-day pilots (`docs/pilot/INTERVIEW_SCRIPT.md`).
+
+### Changed
+
+- The invoice review now covers eight document fields (due date and currency added) plus the
+  three accounting fields. The single-invoice and batch **approved CSV keep their published
+  eleven columns**; the new fields appear only in the accounting CSV. Review responses, batch
+  items and batch counts gain fields (`origin`, `value_source`, `duplicates`, `client`,
+  `accounting`); none was removed or renamed.
+- An approval stored before this version stays valid for the approved CSV; for the accounting
+  CSV it must be renewed, since due date, currency and the accounting fields were not part of
+  it (the preview says so).
 
 ### Fixed
 

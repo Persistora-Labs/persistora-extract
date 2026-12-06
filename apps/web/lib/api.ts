@@ -1,6 +1,6 @@
 "use client";
 
-import type { Batch, BatchExportSummary, BatchItem, BatchSummary, DocumentInfo, Extraction, ExtractionResult, JsonSchema, Page, ProviderStatus, ReviewState, Sample, SavedSchema, ServerSettings, TemplateDetail, TemplateSummary } from "./types";
+import type { Batch, BatchExportSummary, BatchItem, BatchSummary, Client, DocumentInfo, DuplicateDecision, ExportProfile, Extraction, ExtractionResult, JsonSchema, Page, ProviderStatus, ReviewState, Sample, SavedSchema, ServerSettings, TemplateDetail, TemplateSummary } from "./types";
 
 const BASE_KEY = "persistora.apiBase";
 const KEY_KEY = "persistora.apiKey";
@@ -155,8 +155,13 @@ export const api = {
     }),
   downloadApproved: (id: string) => saveFile(`/v1/extractions/${id}/review/export?format=csv`, `${id}-approved.csv`),
 
-  batches: () => json<Page<BatchSummary>>("/v1/batches?limit=100").then((r) => r.data),
-  createBatch: (name: string) => json<BatchSummary>("/v1/batches", { method: "POST", ...body({ name, template: "invoice" }) }),
+  /** Batches, newest first; with a client id only that client's, with "none" those without a client. */
+  batches: (clientId?: string) =>
+    json<Page<BatchSummary>>(`/v1/batches?limit=100${clientId ? `&client_id=${encodeURIComponent(clientId)}` : ""}`).then((r) => r.data),
+  createBatch: (name: string, clientId?: string | null) =>
+    json<BatchSummary>("/v1/batches", { method: "POST", ...body({ name, template: "invoice", client_id: clientId || null }) }),
+  updateBatch: (id: string, patch: { name?: string; client_id?: string | null }) =>
+    json<Batch>(`/v1/batches/${id}`, { method: "PATCH", ...body(patch) }),
   batch: (id: string) => json<Batch>(`/v1/batches/${id}`),
   /** Add one file; ``duplicate`` is true when the same content was already in the batch. */
   addBatchFile: async (id: string, file: File): Promise<{ item: BatchItem; duplicate: boolean }> => {
@@ -168,14 +173,35 @@ export const api = {
   retryBatchItem: (id: string, itemId: string) => json<BatchItem>(`/v1/batches/${id}/items/${itemId}/retry`, { method: "POST" }),
   setBatchPosition: (id: string, itemId: string) =>
     json<{ last_item_id: string }>(`/v1/batches/${id}/position`, { method: "PUT", ...body({ item_id: itemId }) }),
-  batchExportSummary: (id: string) => json<BatchExportSummary>(`/v1/batches/${id}/export/summary`),
-  downloadBatchCsv: (id: string) => saveFile(`/v1/batches/${id}/export`, `${id}-approved.csv`),
+  /** Without a profile (or "approved"): the default approved CSV; else an accounting profile. */
+  batchExportSummary: (id: string, profile?: string) =>
+    json<BatchExportSummary>(`/v1/batches/${id}/export/summary${profileQuery(profile)}`),
+  downloadBatchCsv: (id: string, profile?: string) =>
+    saveFile(`/v1/batches/${id}/export${profileQuery(profile)}`, `${id}-${profile && profile !== "approved" ? profile : "approved"}.csv`),
+  exportProfiles: () => json<{ data: ExportProfile[] }>("/v1/export-profiles").then((r) => r.data),
+
+  clients: () => json<Page<Client>>("/v1/clients?limit=100").then((r) => r.data),
+  client: (id: string) => json<Client>(`/v1/clients/${id}`),
+  createClient: (c: { name: string; accounting_system?: string | null; default_currency?: string | null }) =>
+    json<Client>("/v1/clients", { method: "POST", ...body(c) }),
+  updateClient: (id: string, patch: { name?: string; accounting_system?: string | null; default_currency?: string | null }) =>
+    json<Client>(`/v1/clients/${id}`, { method: "PATCH", ...body(patch) }),
+
+  reviewDuplicate: (id: string, otherExtractionId: string, decision: DuplicateDecision, reason: string, reviewer: string) =>
+    json<ReviewState>(`/v1/extractions/${id}/review/duplicates`, {
+      method: "POST",
+      ...body({ other_extraction_id: otherExtractionId, decision, reason, reviewer }),
+    }),
 
   schemas: () => json<Page<SavedSchema>>("/v1/schemas?limit=100").then((r) => r.data),
   createSchema: (name: string, schema: JsonSchema, rules: Record<string, unknown>[], description = "") =>
     json<SavedSchema>("/v1/schemas", { method: "POST", ...body({ name, description, schema, rules }) }),
   deleteSchema: (id: string) => json<void>(`/v1/schemas/${id}`, { method: "DELETE" }),
 };
+
+function profileQuery(profile?: string): string {
+  return profile && profile !== "approved" ? `?profile=${encodeURIComponent(profile)}` : "";
+}
 
 /** Fetch a file from the API (with the API key) and hand it to the browser as a download. */
 async function saveFile(path: string, filename: string): Promise<void> {

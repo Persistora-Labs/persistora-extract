@@ -26,7 +26,11 @@ test("batch: files in review-queue order, review from the queue, resume, retry o
   await expect(item("invoice_missed_tax.pdf").getByTestId("item-issues")).toContainText("tax: Not found by the extractor");
   await expect(page.getByTestId("queue-failed")).toContainText("truncated.pdf");
   await expect(item("truncated.pdf").getByTestId("retry-item")).toBeVisible();
-  await expect(page.getByTestId("queue-ready")).toContainText("invoice_review_demo.pdf");
+  // The two Larkspur files are the same invoice (LPP-2041): both wait for a duplicate decision.
+  await expect(page.getByTestId("queue-check")).toContainText("invoice_review_demo.pdf");
+  await expect(item("invoice_review_demo.pdf").getByTestId("item-duplicate")).toHaveText("possible duplicate: resolve");
+  await expect(page.getByTestId("count-duplicates")).toHaveText("2 possible duplicates to resolve");
+  await expect(page.getByTestId("queue-ready")).toContainText("invoice.pdf");
   await expect(page.getByTestId("count-failed")).toHaveText("1 failed");
   await expect(page.getByTestId("count-not-approved")).toHaveText("3 not approved");
 

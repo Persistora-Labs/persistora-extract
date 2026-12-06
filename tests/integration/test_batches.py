@@ -58,6 +58,7 @@ def test_batch_queue_retry_and_resume(settings):
             "approved": 0,
             "not_approved": 2,
             "with_issues": 1,
+            "duplicates": 0,
         }
         # Queue order: the invoice with issues first, then failed files, then the clean one.
         assert [i["filename"] for i in b["items"]] == [DEMO, "truncated.pdf", "program.exe", CLEAN]

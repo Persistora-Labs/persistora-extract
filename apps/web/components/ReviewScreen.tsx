@@ -1,11 +1,13 @@
 "use client";
 
+import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { api, ApiError, errorText } from "@/lib/api";
 import { formatValue, humanize } from "@/lib/hooks";
-import type { ExtractionResult, ReviewEvent, ReviewField, ReviewState, ReviewStatus } from "@/lib/types";
+import type { DuplicateDecision, DuplicateMatch, ExtractionResult, ReviewEvent, ReviewField, ReviewState, ReviewStatus } from "@/lib/types";
 
+import { reviewHref } from "./BatchScreen";
 import { DocumentPreview } from "./DocumentPreview";
 import { ErrorBox, Notice, QualityPill } from "./ui";
 
@@ -15,8 +17,21 @@ const LABELS: Record<string, string> = {
   vendor_name: "Vendor",
   invoice_number: "Invoice number",
   invoice_date: "Invoice date",
+  due_date: "Due date",
+  currency: "Currency",
   subtotal: "Subtotal",
   tax: "Tax",
+  total_amount: "Total",
+  account_code: "Account code",
+  tax_code: "Tax code",
+  description: "Description",
+};
+
+const SIGNAL_LABELS: Record<string, string> = {
+  vendor_name: "Supplier",
+  invoice_number: "Invoice number",
+  invoice_date: "Invoice date",
+  currency: "Currency",
   total_amount: "Total",
 };
 
@@ -36,6 +51,15 @@ const FIELD_STATUS: Record<ReviewField["status"], [string, string]> = {
   rule_failed: ["rule failed", "bg-amber-50 text-amber-800"],
   check: ["check", "bg-amber-50 text-amber-800"],
   valid: ["passes checks", "bg-emerald-50 text-emerald-700"],
+  empty: ["empty", "bg-slate-100 text-slate-600"],
+  entered: ["entered", "bg-indigo-50 text-indigo-800"],
+};
+
+/** Where a value came from, in the words the reviewer reads. */
+const SOURCE: Record<string, [string, string]> = {
+  extracted: ["from document", "bg-slate-100 text-slate-700"],
+  corrected: ["corrected", "bg-violet-100 text-violet-800"],
+  entered: ["entered by reviewer", "bg-indigo-100 text-indigo-800"],
 };
 
 /** The text an input shows for a stored value: amounts with two decimals, empty as "". */
@@ -94,6 +118,9 @@ export function ReviewScreen({ result, onChange }: { result: ExtractionResult; o
   }
 
   const rows = order.map((p) => byPath[p]).filter(Boolean);
+  const invoiceRows = rows.filter((f) => f.origin !== "entered");
+  const enteredRows = rows.filter((f) => f.origin === "entered");
+  const clientCurrency = review.client?.default_currency ?? null;
   const blocking = review.issues.filter((i) => i.severity === "blocking");
   const warnings = review.issues.filter((i) => i.severity === "warning");
   const [statusText, statusClass] = REVIEW_STATUS[review.status];
@@ -140,6 +167,17 @@ export function ReviewScreen({ result, onChange }: { result: ExtractionResult; o
       onChange?.();
       setAck(false);
       setMessage("Invoice approved. The approved CSV is ready to download.");
+    });
+
+  const decide = (match: DuplicateMatch, decision: DuplicateDecision, reason: string) =>
+    run("duplicate", async () => {
+      apply(await api.reviewDuplicate(id, match.other.extraction_id, decision, reason.trim(), reviewer.trim()));
+      onChange?.();
+      setMessage(
+        decision === "duplicate"
+          ? `Marked as a duplicate of ${match.other.filename}. It stays in the batch and is left out of accounting exports.`
+          : `Recorded: not a duplicate of ${match.other.filename}.`,
+      );
     });
 
   const canApprove =
@@ -243,7 +281,7 @@ export function ReviewScreen({ result, onChange }: { result: ExtractionResult; o
             <span className="text-xs text-slate-500">Problems first · select a field to see its source on the page</span>
           </div>
           <ul>
-            {rows.map((f) => (
+            {invoiceRows.map((f) => (
               <ReviewRow
                 key={f.path}
                 field={f}
@@ -252,6 +290,7 @@ export function ReviewScreen({ result, onChange }: { result: ExtractionResult; o
                 selected={selected === f.path}
                 onSelect={() => setSelected(f.path)}
                 onChange={(v) => setDraft((d) => ({ ...d, [f.path]: v }))}
+                clientCurrency={clientCurrency}
               />
             ))}
           </ul>
@@ -271,6 +310,62 @@ export function ReviewScreen({ result, onChange }: { result: ExtractionResult; o
             )}
           </div>
         </div>
+
+        {enteredRows.length > 0 && (
+          <div className="card overflow-hidden" data-testid="accounting-panel">
+            <div className="border-b border-slate-200 px-4 py-2">
+              <h2 className="text-sm font-semibold text-slate-700">Accounting</h2>
+              <p className="text-xs text-slate-500">
+                Typed in by the reviewer: these are not on the invoice and are never filled in automatically. Use the codes from the
+                client&apos;s chart of accounts and tax settings.
+              </p>
+            </div>
+            <ul>
+              {enteredRows.map((f) => (
+                <ReviewRow
+                  key={f.path}
+                  field={f}
+                  value={draft[f.path] ?? show(f.kind, f.value)}
+                  error={fieldError[f.path]}
+                  selected={selected === f.path}
+                  onSelect={() => setSelected(f.path)}
+                  onChange={(v) => setDraft((d) => ({ ...d, [f.path]: v }))}
+                />
+              ))}
+            </ul>
+            <div className="border-t border-slate-200 px-4 py-3 text-sm">
+              {review.accounting && (
+                <div data-testid="accounting-readiness" data-ready={review.accounting.ready}>
+                  {review.accounting.ready ? (
+                    <p className="text-emerald-700">Ready for the {review.accounting.label} once approved.</p>
+                  ) : (
+                    <>
+                      <p className="text-amber-900">Not yet ready for the {review.accounting.label}:</p>
+                      <ul className="mt-1 list-inside list-disc text-xs text-amber-900">
+                        {review.accounting.problems.map((p, i) => (
+                          <li key={i}>{p}</li>
+                        ))}
+                      </ul>
+                    </>
+                  )}
+                </div>
+              )}
+              <button className="btn-primary mt-2" onClick={save} disabled={!dirty.length || !!busy} data-testid="save-accounting">
+                {busy === "save" ? "Saving…" : "Save corrections"}
+              </button>
+            </div>
+          </div>
+        )}
+
+        {!!review.duplicates?.length && (
+          <Duplicates
+            matches={review.duplicates}
+            self={id}
+            reviewer={reviewer}
+            busy={!!busy}
+            onDecide={decide}
+          />
+        )}
 
         <div className="card p-4" data-testid="approve-panel">
           <h2 className="mb-2 text-sm font-semibold text-slate-700">Approval</h2>
@@ -325,6 +420,7 @@ function ReviewRow({
   selected,
   onSelect,
   onChange,
+  clientCurrency,
 }: {
   field: ReviewField;
   value: string;
@@ -332,8 +428,11 @@ function ReviewRow({
   selected: boolean;
   onSelect: () => void;
   onChange: (v: string) => void;
+  clientCurrency?: string | null;
 }) {
-  const [statusText, statusClass] = FIELD_STATUS[field.status];
+  const [statusText, statusClass] = FIELD_STATUS[field.status] ?? [field.status, "bg-slate-100 text-slate-600"];
+  const entered = field.origin === "entered";
+  const source = field.value_source ? SOURCE[field.value_source] : field.corrected ? SOURCE.corrected : null;
   const lowQuality = !field.corrected && field.quality?.level === "low" && field.status === "valid";
   const inputId = `review-${field.path}`;
   const ev = field.evidence;
@@ -350,7 +449,11 @@ function ReviewRow({
           {field.required && <span className="text-slate-400"> (required)</span>}
         </label>
         <div className="flex flex-wrap gap-1">
-          {field.corrected && <span className="pill bg-violet-100 text-violet-800">corrected</span>}
+          {source && (
+            <span className={`pill ${source[1]}`} data-testid="value-source">
+              {source[0]}
+            </span>
+          )}
           <span className={`pill ${statusClass}`} data-testid="field-review-status">
             {statusText}
           </span>
@@ -365,6 +468,7 @@ function ReviewRow({
         id={inputId}
         className="input mt-1.5"
         type={field.kind === "number" ? "number" : field.kind === "date" ? "date" : "text"}
+        maxLength={field.kind === "text" ? (field.path === "description" ? 500 : entered ? 100 : 500) : undefined}
         step={field.kind === "number" ? "0.01" : undefined}
         inputMode={field.kind === "number" ? "decimal" : undefined}
         value={value}
@@ -372,6 +476,21 @@ function ReviewRow({
         onChange={(e) => onChange(e.target.value)}
       />
       {error && <p className="mt-1 text-xs text-red-700">{error}</p>}
+      {field.path === "currency" && !value && clientCurrency && (
+        <button
+          type="button"
+          className="mt-1 text-xs text-brand-700 underline"
+          onClick={(e) => (e.stopPropagation(), onChange(clientCurrency))}
+          data-testid="use-client-currency"
+        >
+          The invoice shows no currency. Use the client&apos;s default, {clientCurrency}? (saved as your correction)
+        </button>
+      )}
+      {field.path === "vendor_name" && !field.corrected && field.value != null && (
+        <p className="mt-1 text-xs text-slate-500" data-testid="supplier-hint">
+          No rule checks supplier names: compare it with the letterhead on the page.
+        </p>
+      )}
       {field.messages.map((m, i) => (
         <p key={i} className="mt-1 text-xs text-amber-800">
           {m}
@@ -382,13 +501,17 @@ function ReviewRow({
           {m}
         </p>
       ))}
-      <p className="mt-1 text-xs text-slate-500">
-        Extractor returned:{" "}
-        <span className="font-mono text-slate-700" data-testid="original-value">
-          {field.original_value == null ? "nothing" : show(field.kind, field.original_value)}
-        </span>
-      </p>
-      {selected && (
+      {entered ? (
+        <p className="mt-1 text-xs text-slate-500">Not read from the document: only a reviewer fills this in.</p>
+      ) : (
+        <p className="mt-1 text-xs text-slate-500">
+          Extractor returned:{" "}
+          <span className="font-mono text-slate-700" data-testid="original-value">
+            {field.original_value == null ? "nothing" : show(field.kind, field.original_value)}
+          </span>
+        </p>
+      )}
+      {selected && !entered && (
         <div className="mt-2 rounded-md border border-slate-200 bg-white p-2 text-xs" data-testid="field-source">
           {ev?.page != null ? (
             <>
@@ -438,8 +561,13 @@ function History({ events, fields }: { events: ReviewEvent[]; fields: Record<str
               <span className="font-medium text-slate-700">{e.reviewer ?? (e.source === "corrections_api" ? "corrections API" : "unnamed")}</span>
               {e.kind === "correction" ? (
                 <span className="text-slate-700">
-                  changed {label(e.field ?? "")}: <span className="font-mono">{fmt(e.field, e.previous_value)}</span> →{" "}
-                  <span className="font-mono">{fmt(e.field, e.new_value)}</span>
+                  {e.previous_value == null && fields[e.field ?? ""]?.origin === "entered" ? "entered" : "changed"} {label(e.field ?? "")}:{" "}
+                  <span className="font-mono">{fmt(e.field, e.previous_value)}</span> → <span className="font-mono">{fmt(e.field, e.new_value)}</span>
+                </span>
+              ) : e.kind === "duplicate_decision" ? (
+                <span className="text-slate-700" data-testid="history-duplicate">
+                  {e.decision === "duplicate" ? "marked this invoice as a duplicate of" : "decided this is not a duplicate of"}{" "}
+                  <span className="font-mono">{e.other_filename ?? e.other_extraction_id}</span>: “{e.reason}”
                 </span>
               ) : (
                 <span className="text-emerald-700">
@@ -452,5 +580,122 @@ function History({ events, fields }: { events: ReviewEvent[]; fields: Record<str
         </ol>
       )}
     </div>
+  );
+}
+
+function Duplicates({
+  matches,
+  self,
+  reviewer,
+  busy,
+  onDecide,
+}: {
+  matches: DuplicateMatch[];
+  self: string;
+  reviewer: string;
+  busy: boolean;
+  onDecide: (m: DuplicateMatch, decision: DuplicateDecision, reason: string) => void;
+}) {
+  const unresolved = matches.filter((m) => m.level === "likely" && !m.resolved).length;
+  return (
+    <div className="card p-4" data-testid="duplicates-panel">
+      <h2 className="text-sm font-semibold text-slate-700">
+        Possible duplicates {unresolved > 0 && <span className="pill ml-1 bg-orange-100 text-orange-900">{unresolved} to resolve</span>}
+      </h2>
+      <p className="mt-1 text-xs text-slate-500">
+        Compared with this client&apos;s other invoices on supplier and invoice number, after ignoring case, spaces and punctuation. This is a
+        check, not proof: decide by looking at both documents. Nothing is deleted.
+      </p>
+      <ul className="mt-2 space-y-3">
+        {matches.map((m) => (
+          <DuplicateRow key={m.other.extraction_id} match={m} self={self} reviewer={reviewer} busy={busy} onDecide={onDecide} />
+        ))}
+      </ul>
+    </div>
+  );
+}
+
+function DuplicateRow({
+  match: m,
+  self,
+  reviewer,
+  busy,
+  onDecide,
+}: {
+  match: DuplicateMatch;
+  self: string;
+  reviewer: string;
+  busy: boolean;
+  onDecide: (m: DuplicateMatch, decision: DuplicateDecision, reason: string) => void;
+}) {
+  const [decision, setDecision] = useState<DuplicateDecision | "">("");
+  const [reason, setReason] = useState("");
+  const d = m.decision;
+  const isThisOne = d?.decision === "duplicate" && d.duplicate_extraction_id === self;
+  return (
+    <li className="rounded-md border border-slate-200 p-3 text-sm" data-testid="duplicate-match" data-level={m.level} data-resolved={m.resolved}>
+      <div className="flex flex-wrap items-center gap-2">
+        <span className={`pill ${m.level === "likely" ? "bg-orange-100 text-orange-900" : "bg-orange-50 text-orange-800"}`}>
+          {m.level === "likely" ? "likely duplicate" : "similar invoice"}
+        </span>
+        <Link className="font-mono text-brand-700 underline" href={reviewHref(m.other.batch_id, { id: m.other.item_id, extraction_id: m.other.extraction_id })}>
+          {m.other.filename}
+        </Link>
+        <span className="text-xs text-slate-500">in {m.other.batch_name}</span>
+      </div>
+      <table className="mt-2 w-full text-xs">
+        <thead>
+          <tr className="text-left text-slate-500">
+            <th className="font-normal" />
+            <th className="font-normal">This invoice</th>
+            <th className="font-normal">The other</th>
+            <th className="font-normal" />
+          </tr>
+        </thead>
+        <tbody>
+          {m.signals.map((sg) => (
+            <tr key={sg.field}>
+              <td className="pr-2 text-slate-500">{SIGNAL_LABELS[sg.field] ?? humanize(sg.field)}</td>
+              <td className="pr-2 font-mono">{formatValue(sg.this) || "—"}</td>
+              <td className="pr-2 font-mono">{formatValue(sg.other) || "—"}</td>
+              <td className={sg.same ? "text-orange-800" : "text-slate-400"}>{sg.same ? "same" : "differs"}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      {d ? (
+        <p className="mt-2 text-xs text-slate-700" data-testid="duplicate-decision">
+          {d.decision === "duplicate"
+            ? isThisOne
+              ? "Marked as a duplicate of the other invoice: left out of accounting exports."
+              : "The other invoice was marked as the duplicate."
+            : "Decided: not a duplicate."}{" "}
+          {d.reviewer} · “{d.reason}”
+        </p>
+      ) : null}
+      <div className="mt-2 flex flex-wrap items-end gap-2">
+        <label>
+          <span className="label">{d ? "Change the decision" : "Decision"}</span>
+          <select className="input py-1" value={decision} onChange={(e) => setDecision(e.target.value as DuplicateDecision | "")} data-testid="duplicate-choice">
+            <option value="">Choose…</option>
+            <option value="not_duplicate">Not a duplicate: both are genuine</option>
+            <option value="duplicate">This invoice is a duplicate of the other</option>
+          </select>
+        </label>
+        <label className="min-w-48 flex-1">
+          <span className="label">Reason</span>
+          <input className="input py-1" value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} placeholder="What you checked" data-testid="duplicate-reason" />
+        </label>
+        <button
+          className="btn-secondary"
+          disabled={!decision || !reason.trim() || !reviewer.trim() || busy}
+          onClick={() => decision && onDecide(m, decision, reason)}
+          data-testid="duplicate-save"
+        >
+          Record decision
+        </button>
+      </div>
+      {!reviewer.trim() && <p className="mt-1 text-xs text-slate-500">Enter your name as reviewer above to record a decision.</p>}
+    </li>
   );
 }

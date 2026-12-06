@@ -5,7 +5,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class ErrorBody(BaseModel):
@@ -130,8 +130,79 @@ class BatchCreate(BaseModel):
         min_length=1, max_length=200, description="e.g. 'Juniper Street Bakery, November bills'"
     )
     template: str = Field(default="invoice", description="Template every file is extracted with")
+    client_id: str | None = Field(
+        default=None, max_length=40, description="The client this batch belongs to (optional)"
+    )
+
+
+class BatchUpdate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    client_id: str | None = Field(
+        default=None, max_length=40, description="Move the batch to this client; null removes the client"
+    )
 
 
 class BatchPositionIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     item_id: str = Field(min_length=1, max_length=40, description="The batch item opened last")
+
+
+def _currency(v: str | None) -> str | None:
+    if v is None or not v.strip():
+        return None
+    code = v.strip().upper()
+    if len(code) != 3 or not code.isascii() or not code.isalpha():
+        raise ValueError("must be a three-letter ISO 4217 code such as USD")
+    return code
+
+
+def _optional_text(v: str | None) -> str | None:
+    return v.strip() or None if isinstance(v, str) else v
+
+
+class ClientCreate(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    name: str = Field(min_length=1, max_length=200, description="e.g. 'Juniper Street Bakery'")
+    accounting_system: str | None = Field(
+        default=None,
+        max_length=100,
+        description="The client's accounting system, as the firm names it (a label; no compatibility implied)",
+    )
+    default_currency: str | None = Field(
+        default=None,
+        description="ISO 4217 code. Offered to the reviewer when an invoice has no currency; never applied silently.",
+    )
+
+    _check_currency = field_validator("default_currency")(_currency)
+    _strip = field_validator("accounting_system")(_optional_text)
+
+    @field_validator("name")
+    @classmethod
+    def _name(cls, v: str) -> str:
+        if not v.strip():
+            raise ValueError("must not be empty")
+        return v.strip()
+
+
+class ClientUpdate(BaseModel):
+    """Only the fields sent change; null clears an optional field."""
+
+    model_config = ConfigDict(extra="forbid")
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    accounting_system: str | None = Field(default=None, max_length=100)
+    default_currency: str | None = None
+
+    _check_currency = field_validator("default_currency")(_currency)
+    _strip = field_validator("accounting_system")(_optional_text)
+
+
+class DuplicateDecisionIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    other_extraction_id: str = Field(min_length=1, max_length=40, description="The matching invoice")
+    decision: Literal["not_duplicate", "duplicate"] = Field(
+        description="not_duplicate: both invoices are genuine. duplicate: this invoice repeats the other "
+        "one and is left out of accounting exports (nothing is deleted)."
+    )
+    reason: str = Field(min_length=1, max_length=500, description="Why, in the reviewer's words")
+    reviewer: str = Field(min_length=1, max_length=100)

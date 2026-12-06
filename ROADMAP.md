@@ -26,14 +26,20 @@ The founder runs interviews and sales ([pilot interview script](docs/pilot/INTER
 
 ### The firm's journey today
 
-| Step | Works today | Gap for a bookkeeping firm |
+Status words: **built** (implemented and covered by automated tests on fictional invoices),
+**not verified** (no customer or accounting product has confirmed it), **missing**.
+
+| Step | Works today (built) | Gap for a bookkeeping firm |
 |---|---|---|
-| Upload invoices | One file at a time (web playground, REST API, CLI, SDK). PDF, scans, photos; local OCR. | No batch upload. Clients are separated only by API key (one tenant per key, switched in Settings). |
-| Inspect evidence | Every value links to its page, text and box on the page image. Rules check that totals add up, line math and date order. | Quality scores are heuristic, not calibrated. |
-| Correct fields | The review screen lists missing and failing fields first. Edits are saved next to the original with the previous value, reviewer name and time, and validation runs again on the reviewed values. | Six fields only (vendor, invoice number, invoice date, subtotal, tax, total); due date, currency and line items are not reviewed. Corrections are not reused for the next invoice from the same supplier. |
-| Approve | Per invoice, by reviewer name and time. Changing an approved value requires approval again. | Names are typed in, not user accounts; no preparer and approver roles. One invoice at a time, no review queue. |
-| Export for accounting | A CSV of approved values (one row per invoice), plus JSON or a per-field CSV for any result. | One file per invoice, no batch export, and not yet in an accounting system's import format. |
-| Accuracy | Real invoices: not measured. On 1,250 generated invoices from another team (FATURA, 50 layouts), field F1 is 90.5%. Invoice number, dates, subtotal and total score 99–100%, and no total was wrong. | Supplier name scores 58% F1, and wrong names never fail validation. Tax scores 0% when the rate is printed in its label. See the [report](benchmarks/results/INVOICES.md). |
+| Client workspaces | One workspace per client of the firm, with its batches, a default currency and a note of its accounting system. | Clients organise work but are not permissions: everyone with the firm's API key sees every client. |
+| Upload a month | A batch per client and period; many files at once (PDF, scans, photos), read in the background with local OCR; progress, failed files with the reason and a retry; resume after a refresh or restart. | No e-mail or folder intake; files are dropped in by hand. |
+| Inspect evidence | Every value links to its page, text and box. Rules check that totals add up, line math and date order. The queue puts must-fix and check items first. | Quality scores are heuristic, not calibrated. |
+| Correct fields | Supplier, invoice number, invoice date, due date, currency, subtotal, tax and total, labelled as extracted, corrected or entered; the original is kept; every change is logged with the reviewer and time; validation runs again. | Line items are not reviewed. Corrections are not reused for the next invoice from the same supplier. |
+| Accounting fields | Account code, tax code and description, entered by the reviewer only, with readiness for the export on the review screen. | No chart of accounts or supplier list to pick from; codes are typed. |
+| Duplicates | Warnings across all of a client's batches (supplier and number normalised; total and date as signals); decision and reason recorded; nothing deleted; unresolved ones held back from the accounting export. | Heuristic: a duplicate with a misread number or another supplier name is missed. |
+| Approve | Per invoice, by reviewer name and time. Changing an approved value, or an account code, requires approval again. | Names are typed in, not user accounts; no preparer and approver roles. |
+| Export for accounting | The approved-invoices CSV (unchanged), and a generic accounting CSV with a preview of what is left out and why; custom column mappings by profile file. | **Not verified** with any accounting product's import. No customer import template has been received, so no product-specific mapping exists. No record of what was exported. |
+| Accuracy | Real invoices: **not measured**. On FATURA's 25 held-out generated layouts, field F1 is 97.8%. A private runner scores permissioned pilot batches locally. | No pilot batch has been scored; time savings are unmeasured. See the [report](benchmarks/results/INVOICES.md). |
 
 ### Phases
 
@@ -46,6 +52,13 @@ not estimated.
 | **1. One batch, end to end** | A bookkeeper takes one client's batch from upload to a file the accounting system imports, checking only the flagged fields. | Batch upload. A review queue ordered by risk (missing required fields, failed rules, low quality). Approve or reject per invoice, recording who and when. Batch export in the import format the pilots use (QuickBooks Online or Xero bills). One workspace per client. | Sign 3 paid 30-day pilots at the proposed $299 per month, or record each price objection. Agree on success measures before the start. | In at least 2 pilot firms, an exported batch imports into the accounting system without re-keying. Minutes per invoice and the share of corrected fields are measured against the firm's current process. |
 | **2. Fewer corrections** | Fewer fields to fix, and wrong values are flagged before posting. | Fix the top failure classes found on pilot development batches, scored on held-out batches. Supplier memory that reuses corrections per supplier. Duplicate-invoice warnings. Benchmark the local AI mode on the same batches. | Convert pilots to paying customers. Ask for referrals. Collect before-and-after times. | At least 3 firms pay after their pilot. On held-out pilot batches, no wrong total passes validation unflagged, and the corrected-field rate is below the phase 1 rate. |
 | **3. Repeatable for 11 firms** | A firm onboards itself and runs monthly batches without the founder's help. | A supported way to run it for firms: a hosted pilot environment or a self-host package, decided by the owner (no paid infrastructure without the owner's authorisation). Staff sign-in, usage reporting, backups. Billing only once authorised. | Sell to 11 firms at the price the pilots validated. Publish a case study with the firm's permission. | 11 firms paying, and the first 3 retained for 3 consecutive months. |
+
+Where the phases stand: the **phase 0** private runner is built (`benchmarks/pilot.py`); its
+exit criterion (three permissioned batches scored) is not met. The **phase 1** engineering
+deliverable is built and tested on fictional invoices (clients, batch upload, review queue,
+approval, accounting fields, accounting CSV with preview), except the import format the pilots
+use: it waits for a pilot firm's template and a checked import. Duplicate warnings from
+**phase 2** are built. No exit criterion is met yet: none can be without pilot firms.
 
 The community items below that serve these phases are, in order: review queue (5), batch
 processing (7), real-world evaluation (1), deterministic coverage learned from corrections (3)

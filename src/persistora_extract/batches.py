@@ -60,11 +60,14 @@ def item_view(
     item: Any,
     extraction: Any | None,
     events: list[Any],
+    dup: dict[str, Any] | None = None,
 ) -> ItemView:
     """State, issues and values of one batch item.
 
     ``item`` is a BatchItem, ``extraction`` its current Extraction (or None), ``events`` the
-    extraction's review events oldest first.
+    extraction's review events oldest first, ``dup`` its duplicate summary (duplicates.summary)
+    when duplicates were looked for. An invoice with an unresolved likely duplicate is never
+    "ready": it goes to the "check" group until a reviewer decides.
     """
     out: dict[str, Any] = {
         "object": "batch_item",
@@ -79,6 +82,7 @@ def item_view(
         "issue_counts": {"blocking": 0, "warning": 0},
         "values": {},
         "can_retry": False,
+        "duplicates": dup,
     }
     if item.document_id is None:
         if item.upload_error_code:
@@ -107,10 +111,17 @@ def item_view(
         )
         return _finish(out, GROUP_FAILED, item.position)
 
-    fields = review.review_fields(extraction.template) or []
+    template = extraction.template
+    fields = review.review_fields(template) or []
     data = review.current_data(extraction.result, extraction.corrected_data)
-    evaluated = review.evaluate(extraction.result, (extraction.spec or {}).get("rules", []), data, fields)
-    status, _approval = review.review_status(events, fields)
+    evaluated = review.evaluate(
+        extraction.result,
+        (extraction.spec or {}).get("rules", []),
+        data,
+        fields,
+        quiet=review.QUIET_WHEN_EMPTY.get(template or "", set()),
+    )
+    status, _approval = review.review_status(events, review.all_fields(template))
     issues = evaluated["issues"]
     blocking = sum(1 for i in issues if i["severity"] == "blocking")
     warnings = len(issues) - blocking
@@ -124,7 +135,7 @@ def item_view(
         group = GROUP_APPROVED
     elif blocking:
         group = GROUP_BLOCKING
-    elif warnings:
+    elif warnings or (dup and dup.get("unresolved")):
         group = GROUP_CHECK
     else:
         group = GROUP_READY
@@ -151,6 +162,7 @@ def counts(views: list[ItemView]) -> dict[str, int]:
         "approved": states.count("approved"),
         "not_approved": sum(1 for s in states if s in REVIEW_STATES and s != "approved"),
         "with_issues": sum(1 for v in views if v.group in (GROUP_BLOCKING, GROUP_CHECK)),
+        "duplicates": sum(1 for v in views if (v.data.get("duplicates") or {}).get("unresolved")),
     }
 
 
@@ -187,14 +199,17 @@ class ExportPlan:
     excluded: list[dict[str, Any]]
 
 
-def export_plan(entries: list[tuple[Any, Any | None, list[Any]]], fields: list[str]) -> ExportPlan:
+def export_plan(entries: list[tuple[Any, Any | None, list[Any]]], template: str) -> ExportPlan:
     """Rows of the approved CSV for a batch, one per approved invoice.
 
     ``entries`` are (BatchItem, current Extraction or None, its review events oldest first),
     in upload order. A row holds the values of the item's latest approval (the snapshot taken
     when it was approved), never values edited since. An item has one current extraction (a
-    retry replaces it), and a file added twice is one item, so no invoice is in two rows.
+    retry replaces it), and a file added twice is one item, so no invoice is in two rows. The
+    columns are the published ones (review.APPROVED_CSV_FIELDS), whatever else is reviewed.
     """
+    status_fields = review.all_fields(template)
+    fields = review.approved_csv_fields(template)
     rows: list[list[str]] = []
     included: list[dict[str, Any]] = []
     excluded: list[dict[str, Any]] = []
@@ -202,7 +217,9 @@ def export_plan(entries: list[tuple[Any, Any | None, list[Any]]], fields: list[s
     for item, extraction, events in entries:
         view = item_view(item, extraction, events)
         state = view.data["state"]
-        status, approval = review.review_status(events, fields) if state in REVIEW_STATES else (state, None)
+        status, approval = (
+            review.review_status(events, status_fields) if state in REVIEW_STATES else (state, None)
+        )
         if status != "approved" or approval is None or extraction is None or extraction.id in seen:
             excluded.append(
                 {

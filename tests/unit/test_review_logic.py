@@ -11,6 +11,8 @@ from persistora_extract.templates import get_template
 
 SCHEMA = get_template("invoice")["schema"]
 FIELDS = review.REVIEW_FIELDS["invoice"]
+CSV_FIELDS = review.APPROVED_CSV_FIELDS["invoice"]  # the published columns of the approved CSV
+QUIET = review.QUIET_WHEN_EMPTY["invoice"]
 
 
 @pytest.mark.parametrize(
@@ -87,10 +89,10 @@ def test_approved_csv_formats_amounts_and_lists_corrected_fields():
     }
     original = {**values, "tax": None}
     content = review.approved_csv(
-        SCHEMA, FIELDS, values, original, "Dana", "2026-12-05T20:00:00+00:00", "demo.pdf", "ext_1"
+        SCHEMA, CSV_FIELDS, values, original, "Dana", "2026-12-05T20:00:00+00:00", "demo.pdf", "ext_1"
     )
     rows = list(csv.reader(io.StringIO(content.decode("utf-8"))))
-    assert rows[0] == [*FIELDS, *review.APPROVED_CSV_META]
+    assert rows[0] == [*CSV_FIELDS, *review.APPROVED_CSV_META]
     assert rows[1] == [
         "Larkspur",
         "LPP-2041",
@@ -124,7 +126,7 @@ def test_an_extractor_doubt_is_a_check_until_the_value_is_corrected():
     reason = "No label names the supplier and nothing on the page confirms this name."
     result = _result([reason])
     rules = get_template("invoice")["rules"]
-    out = review.evaluate(result, rules, review.current_data(result, None), FIELDS)
+    out = review.evaluate(result, rules, review.current_data(result, None), FIELDS, quiet=QUIET)
     vendor = out["fields"][0]
     assert vendor["path"] == "vendor_name" and vendor["status"] == "check"
     assert vendor["review_reasons"] == [reason]

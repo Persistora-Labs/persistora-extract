@@ -8,7 +8,7 @@ import hmac
 import secrets
 import threading
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime
 
 from fastapi import Request
@@ -49,6 +49,7 @@ class AppState:
     rate_limiter: RateLimiter
     bootstrap_hashes: dict[str, str]  # sha256(key) -> tenant
     worker: object | None = None
+    export_profiles: dict = field(default_factory=dict)  # name -> accounting.Profile
 
 
 class RateLimiter:
