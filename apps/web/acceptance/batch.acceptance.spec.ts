@@ -115,11 +115,28 @@ async function approve(page: Page) {
   await expect(page.getByTestId("review-status")).toHaveText("Approved");
 }
 
-async function openedFile(page: Page): Promise<string> {
-  const id = new URL(page.url()).searchParams.get("item");
-  const name = await page.locator(`[data-testid=batch-bar] [data-testid=batch-file]`).textContent();
-  expect(id).toMatch(/^bit_/);
-  return name!.trim();
+type Opened = { item: string; file: string };
+
+/**
+ * After a click that opens an invoice from the batch, wait until the review screen shows a
+ * different invoice than `previous` and return it. The click navigates on the client, so the
+ * previous invoice (and its batch bar) is still on screen for a moment: read nothing before
+ * the URL and the bar have both moved on.
+ */
+async function openedFile(page: Page, previous?: Opened): Promise<Opened> {
+  const reviewItem = () => {
+    const url = new URL(page.url());
+    return url.pathname.startsWith("/review") ? (url.searchParams.get("item") ?? "") : "";
+  };
+  const fileLabel = page.getByTestId("batch-bar").getByTestId("batch-file");
+  await expect.poll(reviewItem).toMatch(/^bit_/);
+  if (previous) {
+    await expect.poll(reviewItem).not.toBe(previous.item);
+    await expect(fileLabel).not.toHaveText(previous.file);
+  }
+  const item = reviewItem();
+  await expect(fileLabel).toBeVisible();
+  return { item, file: (await fileLabel.textContent())!.trim() };
 }
 
 function parseCsv(text: string): string[][] {
@@ -169,7 +186,7 @@ test("clean install: 20 invoices and a bad file, reviewed across a restart, expo
 
   // 1. The missed tax: enter it from the page, save, approve.
   await page.getByTestId("next-to-review").click();
-  expect(await openedFile(page)).toBe(MISSED_TAX.file);
+  expect((await openedFile(page)).file).toBe(MISSED_TAX.file);
   await expect(page.getByTestId("review-field-tax").getByTestId("field-review-status")).toHaveText("not found");
   await page.getByTestId("reviewer").fill(REVIEWER);
   await page.getByLabel("Tax", { exact: true }).fill(MISSED_TAX.tax.toFixed(2));
@@ -192,7 +209,8 @@ test("clean install: 20 invoices and a bad file, reviewed across a restart, expo
   await expect(item(MISSED_TAX.file)).toHaveAttribute("data-state", "approved");
   await expect(page.getByTestId("count-approved")).toHaveText("1 approved");
   await page.getByTestId("next-to-review").click();
-  expect(await openedFile(page)).toBe(TWO_TAXES.file);
+  let opened = await openedFile(page);
+  expect(opened.file).toBe(TWO_TAXES.file);
 
   // 4. GST and PST on two lines: the extractor took one; the tax to approve is their sum.
   await expect(page.getByTestId("review-field-tax").getByTestId("field-review-status")).toHaveText("rule failed");
@@ -206,7 +224,8 @@ test("clean install: 20 invoices and a bad file, reviewed across a restart, expo
   //    when the client's name is the first and largest text on the page. One is left for later.
   for (;;) {
     await page.getByTestId("next-invoice").click();
-    const file = await openedFile(page);
+    opened = await openedFile(page, opened);
+    const file = opened.file;
     if (file === UNAPPROVED.file) break;
     const t = truthFor(file);
     await expect(page.getByLabel("Vendor", { exact: true })).toHaveValue(t.supplier);
