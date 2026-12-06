@@ -181,6 +181,40 @@ images are 595 × 841 pixels, the same page at one pixel per point, so a box is 
 vertically. An annotated element box holds the label and the value, so the check is that at
 least half of the returned evidence box lies inside it (3-pixel margin), on page 1.
 
+## Private pilot batches
+
+`benchmarks/pilot.py` scores a firm's own invoices, shared with permission for a pilot, against
+the values the firm confirmed. Nothing in it is published: documents, truth and results stay on
+the machine that runs it, outside any git repository.
+
+```bash
+python -m benchmarks.pilot --docs D:/pilot/acme-nov --truth D:/pilot/acme-nov-truth.csv   --out D:/pilot/results/acme-nov --label "Acme, November 2026"   --approved D:/pilot/acme-nov-approved.csv --timings D:/pilot/acme-nov-timings.csv
+```
+
+- **Local and deterministic.** Every file goes through `run_extraction` with the `invoice`
+  template, deterministic mode and `local_only` on: no AI provider, no network. Same files,
+  same version, same results.
+- **Kept out of git.** The runner refuses a results directory inside a git work tree, and a
+  documents folder inside one unless `--fictional-docs` says they are made-up test files.
+  `pilot-data/` is also in `.gitignore`.
+- **Truth:** CSV with a `file` column and one column per scored field (`vendor_name`,
+  `invoice_number`, `invoice_date`, `due_date`, `currency`, `subtotal`, `tax`,
+  `total_amount`), or JSON. An absent column is not scored; an empty cell means the invoice
+  prints no such value. Bad rows stop the run before anything is extracted.
+- **Reported:** per-field accuracy, precision, recall and F1; missing values; spurious values;
+  wrong values that passed validation unflagged; wrong totals and which of them nothing
+  flagged; invoices where nothing was flagged but a value was wrong or missing; failed files;
+  extraction seconds per invoice (median, p95). With `--approved` (the batch's approved CSV
+  after review): the correction rate, corrections per field, and approved values that still
+  differ from the truth. With `--timings` (`file,manual_seconds,assisted_seconds`, timed by the
+  reviewer): manual and assisted time and, only over invoices timed both ways, the time saved.
+  The runner never times review and never estimates a saving.
+- **Output:** `results.json` (per invoice: outcome, expected and extracted value, validation
+  status) and `REPORT.md`, in `--out`. Both name the customer's files and values.
+
+No pilot batch has been scored yet: there are **no customer results** in this repository, and
+none should be added. Tests use fictional invoices only (`tests/unit/test_pilot_benchmark.py`).
+
 ## Metrics
 
 | Metric | Definition |
