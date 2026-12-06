@@ -1,7 +1,10 @@
 """Ground truth and scoring rules of the FATURA invoice benchmark (no dataset download needed)."""
 
+import json
+
 import pytest
 
+from benchmarks import fatura
 from benchmarks.fatura import (
     UNSCORABLE,
     Sample,
@@ -209,3 +212,33 @@ def test_missing_required_field_counts_as_flagged():
     a = aggregate(docs)
     assert a["invoices"]["nothing_flagged"] == 0
     assert a["per_field"]["invoice_number"]["counts"]["missing"] == 1
+
+
+def test_layout_groups_split_templates_by_parity():
+    assert fatura.layout_group(1) == "development"
+    assert fatura.layout_group(2) == "heldout"
+    assert fatura.layout_group(49) == "development"
+    assert fatura.layout_group(50) == "heldout"
+
+
+def test_review_flag_counts_as_flagged():
+    assert fatura.is_flagged(["wrong", "valid", "low", True])
+    assert fatura.is_flagged(["wrong", "rule_failed", "high", False])
+    assert not fatura.is_flagged(["wrong", "valid", "low", False])
+    assert not fatura.is_flagged(["wrong", "valid", "low"])  # runs recorded before the flag existed
+
+
+def test_compare_reports_fixed_and_regressed_fields(tmp_path):
+    def doc(name, template, vendor):
+        fields = {f: ["not_annotated", None, None] for f in fatura.FIELDS}
+        fields["vendor_name"] = [vendor, "valid", "low", False]
+        return {"file": name, "template": template, "status": "ok", "fields": fields, "mismatches": []}
+
+    for label, outcomes in (("base", ("wrong", "correct")), ("cand", ("correct", "wrong"))):
+        d = tmp_path / label
+        d.mkdir()
+        rows = [doc("Template1_Instance150", 1, outcomes[0]), doc("Template2_Instance150", 2, outcomes[1])]
+        (d / "documents.json").write_text(json.dumps(rows), encoding="utf-8")
+    md = fatura.compare_runs(tmp_path / "base", tmp_path / "cand")
+    assert "| vendor_name | 1 | 1 |" in md
+    assert "## heldout layouts, 1 invoices" in md
