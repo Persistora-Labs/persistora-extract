@@ -33,6 +33,9 @@ are optional add-ons you configure yourself.
 - **Verifiable output.** Every value carries its page, source text and box, a validation
   status and a quality level that is clearly labelled as a heuristic. Values a model returns
   that cannot be found in the document are flagged, never silently trusted.
+- **Review before export.** For invoices, a review screen lists missing and failing fields
+  first, keeps the extractor's value next to every correction with the reviewer's name and the
+  time, and exports a CSV of approved values only ([screenshot](docs/screenshots/review-invoice.png)).
 - **Your schema, validated.** Nine built-in templates or any JSON Schema, plus cross-field
   rules: totals add up, line items multiply out, due dates follow issue dates.
 - **API, SDK, CLI and web UI** over one pipeline, in one container, under Apache-2.0 with no

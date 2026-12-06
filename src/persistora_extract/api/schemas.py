@@ -80,6 +80,24 @@ class CorrectionIn(BaseModel):
     data: dict[str, Any]
 
 
+class ReviewCorrectionsIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    changes: dict[str, Any] = Field(
+        min_length=1,
+        description='Reviewed fields to set, e.g. {"tax": 52.0}. Null or "" clears a value.',
+    )
+    reviewer: str | None = Field(default=None, max_length=100, description="Name recorded with the change")
+
+
+class ReviewApproveIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    reviewer: str = Field(min_length=1, max_length=100, description="Name recorded with the approval")
+    acknowledge_issues: bool = Field(
+        default=False,
+        description="Approve although warnings (failed rules, empty optional fields) remain",
+    )
+
+
 class SchemaCreate(BaseModel):
     model_config = ConfigDict(populate_by_name=True, extra="forbid")
     name: str = Field(min_length=1, max_length=200)

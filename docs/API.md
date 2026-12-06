@@ -38,8 +38,12 @@ Base URL in the examples: `http://localhost:8000`.
 | `GET /v1/extractions/{id}` | Job status, stage, attempts, error, summary |
 | `POST /v1/extractions/{id}/cancel` | Cancel a queued or running job |
 | `GET /v1/extractions/{id}/result` | Full result (data, fields, evidence, validation) |
-| `PUT /v1/extractions/{id}/corrections` | Save corrected values `{"data": {...}}`; validated, original kept |
-| `GET /v1/extractions/{id}/export?format=json\|csv&corrected=true` | Download JSON or CSV |
+| `PUT /v1/extractions/{id}/corrections` | Save corrected values `{"data": {...}}`; validated, original kept, changes logged in the review history |
+| `GET /v1/extractions/{id}/export?format=json\|csv&corrected=true` | Download JSON or CSV (every field, extracted or corrected) |
+| `GET /v1/extractions/{id}/review` | Invoice review: reviewed values (problems first), validation re-run, unresolved issues, approval, history |
+| `POST /v1/extractions/{id}/review/corrections` | Correct reviewed fields `{"changes": {"tax": 52.0}, "reviewer": "Dana"}` |
+| `POST /v1/extractions/{id}/review/approve` | Approve `{"reviewer": "Dana", "acknowledge_issues": false}` |
+| `GET /v1/extractions/{id}/review/export?format=csv\|json` | Approved values only; `409 approval_required` until approved |
 | `DELETE /v1/extractions/{id}` | Delete one extraction |
 | `GET /v1/templates`, `GET /v1/templates/{name}` | Built-in templates with schema and rules |
 | `POST /v1/schemas`, `GET /v1/schemas`, `GET /v1/schemas/{id}`, `DELETE /v1/schemas/{id}` | Saved custom schemas |
@@ -111,6 +115,46 @@ a cloud provider in local-only mode fail immediately with `4xx`.
 `bbox` is `[x0, y0, x1, y1]` in the page's unit (`pt` for PDFs, `px` for images) with the origin
 at the top left. Formats without geometry (DOCX, XLSX, CSV, TXT, HTML) have `bbox: null`.
 
+## Reviewing an invoice
+
+Extractions made with the `invoice` template can be reviewed and approved before export. The
+review covers six fields: `vendor_name`, `invoice_number`, `invoice_date`, `subtotal`, `tax`
+and `total_amount`. The web UI's **Review invoice** button on a result uses these endpoints.
+
+```bash
+curl http://localhost:8000/v1/extractions/ext_.../review
+curl -H 'Content-Type: application/json' -d '{"changes": {"tax": 52.0}, "reviewer": "Dana"}' \
+  http://localhost:8000/v1/extractions/ext_.../review/corrections
+curl -H 'Content-Type: application/json' -d '{"reviewer": "Dana"}' \
+  http://localhost:8000/v1/extractions/ext_.../review/approve
+curl -OJ 'http://localhost:8000/v1/extractions/ext_.../review/export?format=csv'
+```
+
+- **The original is kept.** Reviewed values are stored next to the extractor's result, which
+  never changes: `GET /result` returns both, and `GET /export?corrected=false` returns the
+  original. Every change is appended to the review history with the field, previous value,
+  new value, reviewer and time.
+- **Validation runs again** on the reviewed values: the template's JSON Schema and its rules
+  (totals reconcile, line items, dates). `fields` lists problems first.
+- **Issues.** `blocking` issues (a required field empty, a value of the wrong type) prevent
+  approval. `warning` issues (a failed rule, an optional field that was not found) must be
+  fixed, or acknowledged with `"acknowledge_issues": true`; acknowledged issues are stored with
+  the approval.
+- **Status** is `not_reviewed`, `in_review`, `approved` or `changed_after_approval`. Any
+  correction to a reviewed field after approval, through either corrections endpoint, withdraws
+  the approval: the approved export answers `409 approval_required` until someone approves
+  again.
+- **Approved CSV:** a header row and one row per invoice with the six fields (amounts with two
+  decimals), then `corrected_fields`, `approved_by`, `approved_at`, `document` and
+  `extraction_id`. Cells a spreadsheet would read as a formula are prefixed with `'`. The JSON
+  format adds the original values and the history.
+- **Reviewer names are typed in, not authenticated.** With API-key authentication, reviews are
+  isolated per tenant like every other resource.
+
+Values are checked on input: amounts as plain numbers (`52.0` or `"52.00"`, no thousands
+separators), dates as `YYYY-MM-DD`, text up to 500 characters. Anything else answers
+`422 invalid_value` with `details.field`.
+
 ## Errors
 
 | HTTP | `code` | Meaning |
@@ -121,6 +165,8 @@ at the top left. Formats without geometry (DOCX, XLSX, CSV, TXT, HTML) have `bbo
 | 403 | `local_only_violation` | A cloud or public endpoint was requested in local-only mode |
 | 404 | `not_found` | Unknown resource, or another tenant's resource |
 | 409 | `conflict`, `result_not_ready` | State conflict (cancel a finished job, reused idempotency key, result not ready) |
+| 409 | `review_not_available`, `unresolved_issues`, `review_blocked`, `approval_required` | Review not offered for this template; warnings not acknowledged or blocking issues left; approved export before approval |
+| 422 | `invalid_value` | A reviewed value does not fit its field (`details.field` names it) |
 | 413 | `file_too_large` | Upload exceeds `PERSISTORA_MAX_UPLOAD_MB` |
 | 415 | `unsupported_file_type` | Content is not a supported format |
 | 422 | `empty_document`, `limit_exceeded`, `invalid_schema` | Input rejected |

@@ -10,8 +10,8 @@ from typing import Any
 from fastapi import APIRouter, Depends, File, Query, Request, Response, UploadFile
 from sqlalchemy import and_, or_, select
 
-from .. import __version__
-from ..db import Document, Extraction, SavedSchema, as_utc, utcnow
+from .. import __version__, review
+from ..db import Document, Extraction, ReviewEvent, SavedSchema, as_utc, utcnow
 from ..errors import Conflict, InvalidRequest, NotFound
 from ..export import to_csv, to_json
 from ..metrics import DOCUMENTS_UPLOADED
@@ -38,6 +38,8 @@ from .schemas import (
     ExtractionCreate,
     ExtractionOut,
     Page,
+    ReviewApproveIn,
+    ReviewCorrectionsIn,
     SchemaCreate,
     SchemaOut,
 )
@@ -471,8 +473,25 @@ def put_corrections(
         schema = result.get("schema") or {}
         errors = validate_instance(schema, body.data)
         rules = run_rules((e.spec or {}).get("rules", []), body.data)
+        # Keep the review history complete: every changed field is logged, and a change to an
+        # approved field means the invoice needs approval again.
+        before = review.current_data(result, e.corrected_data)
+        now = utcnow()
+        for field, previous, new in review.changed_top_level(before, body.data):
+            s.add(
+                ReviewEvent(
+                    tenant_id=tenant,
+                    extraction_id=e.id,
+                    kind="correction",
+                    field=field[:255],
+                    previous_value=previous,
+                    new_value=new,
+                    source="corrections_api",
+                    created_at=now,
+                )
+            )
         e.corrected_data = body.data
-        e.corrected_at = utcnow()
+        e.corrected_at = now
         s.commit()
         return {
             "id": e.id,
@@ -505,6 +524,235 @@ def export_extraction(
         content=body,
         media_type=media,
         headers={"Content-Disposition": f'attachment; filename="{e.id}.{format}"'},
+    )
+
+
+# --- review ---------------------------------------------------------------------------------
+
+
+def _review_context(s, tenant: str, extraction_id: str) -> tuple[Extraction, dict[str, Any], list[str]]:
+    e = s.get(Extraction, extraction_id)
+    if e is None or e.tenant_id != tenant:
+        raise NotFound("Extraction not found")
+    result = _result_or_409(e)
+    fields = review.review_fields(e.template)
+    if fields is None:
+        raise Conflict(
+            "Review is available for extractions with the invoice template", code="review_not_available"
+        )
+    return e, result, fields
+
+
+def _events(s, extraction_id: str) -> list[ReviewEvent]:
+    return list(
+        s.scalars(
+            select(ReviewEvent).where(ReviewEvent.extraction_id == extraction_id).order_by(ReviewEvent.id)
+        ).all()
+    )
+
+
+def _event_out(ev: ReviewEvent) -> dict[str, Any]:
+    out: dict[str, Any] = {
+        "id": ev.id,
+        "kind": ev.kind,
+        "reviewer": ev.reviewer,
+        "source": ev.source,
+        "created_at": as_utc(ev.created_at).isoformat(),  # type: ignore[union-attr]
+    }
+    if ev.kind == "correction":
+        out.update(field=ev.field, previous_value=ev.previous_value, new_value=ev.new_value)
+    else:
+        out.update(
+            values=(ev.new_value or {}).get("values"),
+            acknowledged_issues=(ev.new_value or {}).get("acknowledged_issues", []),
+        )
+    return out
+
+
+def _review_out(s, e: Extraction, result: dict[str, Any], fields: list[str]) -> dict[str, Any]:
+    events = _events(s, e.id)
+    data = review.current_data(result, e.corrected_data)
+    status, approval = review.review_status(events, fields)
+    doc = s.get(Document, e.document_id)
+    return {
+        "object": "review",
+        "extraction_id": e.id,
+        "document_id": e.document_id,
+        "document": {"filename": doc.filename, "file_type": doc.file_type} if doc else None,
+        "template": e.template,
+        "status": status,
+        "can_export": status == "approved",
+        "approval": _event_out(approval) if approval is not None else None,
+        **review.evaluate(result, (e.spec or {}).get("rules", []), data, fields),
+        "history": [_event_out(ev) for ev in events],
+    }
+
+
+@router.get(
+    "/extractions/{extraction_id}/review",
+    tags=["review"],
+    responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}},
+)
+def get_review(request: Request, extraction_id: str, tenant: str = Depends(get_tenant)):
+    """Reviewed values (issues first), re-run validation, unresolved issues, approval and history."""
+    with state(request).Session() as s:
+        e, result, fields = _review_context(s, tenant, extraction_id)
+        return _review_out(s, e, result, fields)
+
+
+@router.post(
+    "/extractions/{extraction_id}/review/corrections",
+    tags=["review"],
+    responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}, 422: {"model": ErrorResponse}},
+)
+def post_review_corrections(
+    request: Request, extraction_id: str, body: ReviewCorrectionsIn, tenant: str = Depends(get_tenant)
+):
+    """Correct reviewed fields. Each changed field is logged with its previous value; the
+    extractor's original result is kept. Changing an approved value withdraws the approval."""
+    with state(request).Session() as s:
+        e, result, fields = _review_context(s, tenant, extraction_id)
+        schema = result.get("schema") or {}
+        unknown = sorted(set(body.changes) - set(fields))
+        if unknown:
+            raise InvalidRequest(
+                f"Not a reviewed field: {', '.join(unknown)}", details={"reviewed_fields": fields}
+            )
+        try:
+            changes = {k: review.normalize_value(schema, k, v) for k, v in body.changes.items()}
+        except review.ReviewValueError as exc:
+            raise InvalidRequest(str(exc), code="invalid_value", details={"field": exc.field}) from exc
+        data = review.current_data(result, e.corrected_data)
+        now = utcnow()
+        reviewer = (body.reviewer or "").strip() or None
+        changed = False
+        for field, value in changes.items():
+            if review.same_value(data.get(field), value):
+                continue
+            s.add(
+                ReviewEvent(
+                    tenant_id=tenant,
+                    extraction_id=e.id,
+                    kind="correction",
+                    field=field,
+                    previous_value=data.get(field),
+                    new_value=value,
+                    reviewer=reviewer,
+                    source="review",
+                    created_at=now,
+                )
+            )
+            data[field] = value
+            changed = True
+        if changed:
+            e.corrected_data = data
+            e.corrected_at = now
+        s.commit()
+        return _review_out(s, e, result, fields)
+
+
+@router.post(
+    "/extractions/{extraction_id}/review/approve",
+    tags=["review"],
+    responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}, 422: {"model": ErrorResponse}},
+)
+def approve_review(
+    request: Request, extraction_id: str, body: ReviewApproveIn, tenant: str = Depends(get_tenant)
+):
+    """Approve the reviewed values. Blocking issues (an empty required field, an invalid value)
+    prevent approval; warnings (failed rules, empty optional fields) must be acknowledged."""
+    with state(request).Session() as s:
+        e, result, fields = _review_context(s, tenant, extraction_id)
+        current = _review_out(s, e, result, fields)
+        if current["status"] == "approved":
+            return current
+        blocking = [i for i in current["issues"] if i["severity"] == "blocking"]
+        if blocking:
+            raise Conflict(
+                "Resolve the blocking issues before approving",
+                code="review_blocked",
+                details={"issues": blocking},
+            )
+        warnings = [i for i in current["issues"] if i["severity"] == "warning"]
+        if warnings and not body.acknowledge_issues:
+            raise Conflict(
+                f"{len(warnings)} unresolved issue(s): resolve them or approve with acknowledge_issues",
+                code="unresolved_issues",
+                details={"issues": warnings},
+            )
+        data = review.current_data(result, e.corrected_data)
+        s.add(
+            ReviewEvent(
+                tenant_id=tenant,
+                extraction_id=e.id,
+                kind="approval",
+                new_value={"values": review.snapshot(data, fields), "acknowledged_issues": warnings},
+                reviewer=body.reviewer.strip(),
+                source="review",
+                created_at=utcnow(),
+            )
+        )
+        s.commit()
+        return _review_out(s, e, result, fields)
+
+
+@router.get(
+    "/extractions/{extraction_id}/review/export",
+    tags=["review"],
+    responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}},
+)
+def export_review(
+    request: Request,
+    extraction_id: str,
+    format: str = Query("csv", pattern="^(csv|json)$"),
+    tenant: str = Depends(get_tenant),
+):
+    """Approved values only: one CSV row per invoice, or JSON with the original values and the
+    history. Refused (409 approval_required) until the current values are approved."""
+    with state(request).Session() as s:
+        e, result, fields = _review_context(s, tenant, extraction_id)
+        out = _review_out(s, e, result, fields)
+        if out["status"] != "approved":
+            raise Conflict(
+                "Approve the invoice before exporting approved values"
+                if out["status"] != "changed_after_approval"
+                else "Approved values were changed: approve the invoice again before exporting",
+                code="approval_required",
+                details={"status": out["status"]},
+            )
+        approval = out["approval"]
+        values = approval["values"]
+        original = {f: (result.get("data") or {}).get(f) for f in fields}
+        filename = (out["document"] or {}).get("filename") or ""
+        if format == "csv":
+            content = review.approved_csv(
+                result.get("schema") or {},
+                fields,
+                values,
+                original,
+                approval["reviewer"],
+                approval["created_at"],
+                filename,
+                e.id,
+            )
+            media = "text/csv; charset=utf-8"
+        else:
+            payload = {
+                "extraction_id": e.id,
+                "document": filename,
+                "approved_values": values,
+                "original_values": original,
+                "approval": approval,
+                "history": out["history"],
+            }
+            content, media = (
+                json.dumps(payload, indent=2, ensure_ascii=False).encode("utf-8"),
+                "application/json",
+            )
+    return Response(
+        content=content,
+        media_type=media,
+        headers={"Content-Disposition": f'attachment; filename="{e.id}-approved.{format}"'},
     )
 
 

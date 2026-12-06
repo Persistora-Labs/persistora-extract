@@ -207,3 +207,58 @@ export interface Page<T> {
   has_more: boolean;
   next_cursor: string | null;
 }
+
+// --- invoice review ---------------------------------------------------------------------------
+
+export type ReviewStatus = "not_reviewed" | "in_review" | "approved" | "changed_after_approval";
+
+export interface ReviewField {
+  path: string;
+  kind: "number" | "date" | "text";
+  required: boolean;
+  value: unknown;
+  original_value: unknown;
+  corrected: boolean;
+  extraction_status: "extracted" | "missing";
+  evidence: Evidence | null;
+  method: string | null;
+  quality: FieldResult["quality"];
+  status: "valid" | "missing" | "missing_required" | "invalid" | "rule_failed";
+  messages: string[];
+}
+
+export interface ReviewIssue {
+  severity: "blocking" | "warning";
+  field: string | null;
+  rule?: string;
+  message: string;
+}
+
+export interface ReviewEvent {
+  id: number;
+  kind: "correction" | "approval";
+  reviewer: string | null;
+  source: "review" | "corrections_api";
+  created_at: string;
+  field?: string;
+  previous_value?: unknown;
+  new_value?: unknown;
+  values?: Record<string, unknown>;
+  acknowledged_issues?: ReviewIssue[];
+}
+
+export interface ReviewState {
+  object: "review";
+  extraction_id: string;
+  document_id: string;
+  document: { filename: string; file_type: string } | null;
+  template: string | null;
+  status: ReviewStatus;
+  can_export: boolean;
+  approval: ReviewEvent | null;
+  fields: ReviewField[];
+  rules: RuleResult[];
+  schema_valid: boolean;
+  issues: ReviewIssue[];
+  history: ReviewEvent[];
+}

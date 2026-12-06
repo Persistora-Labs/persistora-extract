@@ -30,9 +30,9 @@ The founder runs interviews and sales ([pilot interview script](docs/pilot/INTER
 |---|---|---|
 | Upload invoices | One file at a time (web playground, REST API, CLI, SDK). PDF, scans, photos; local OCR. | No batch upload. Clients are separated only by API key (one tenant per key, switched in Settings). |
 | Inspect evidence | Every value links to its page, text and box on the page image. Rules check that totals add up, line math and date order. | Quality scores are heuristic, not calibrated. |
-| Correct fields | Edits are saved next to the original, with validation re-run on the corrected values. | Corrections are not reused for the next invoice from the same supplier. |
-| Approve | Not available. | No approved state, reviewer or timestamp. Nothing separates "checked" from "corrected". |
-| Export for accounting | JSON, or a CSV with one row per field, for one document at a time. | No batch export, and no file an accounting system imports (one row per bill or bill line). |
+| Correct fields | The review screen lists missing and failing fields first. Edits are saved next to the original with the previous value, reviewer name and time, and validation runs again on the reviewed values. | Six fields only (vendor, invoice number, invoice date, subtotal, tax, total); due date, currency and line items are not reviewed. Corrections are not reused for the next invoice from the same supplier. |
+| Approve | Per invoice, by reviewer name and time. Changing an approved value requires approval again. | Names are typed in, not user accounts; no preparer and approver roles. One invoice at a time, no review queue. |
+| Export for accounting | A CSV of approved values (one row per invoice), plus JSON or a per-field CSV for any result. | One file per invoice, no batch export, and not yet in an accounting system's import format. |
 | Accuracy | Real invoices: not measured. On 1,250 generated invoices from another team (FATURA, 50 layouts), field F1 is 90.5%. Invoice number, dates, subtotal and total score 99–100%, and no total was wrong. | Supplier name scores 58% F1, and wrong names never fail validation. Tax scores 0% when the rate is printed in its label. See the [report](benchmarks/results/INVOICES.md). |
 
 ### Phases

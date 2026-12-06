@@ -40,3 +40,15 @@ test("documentation screenshots", async ({ page }) => {
   await expect(page.getByTestId("server-settings")).toBeVisible();
   await page.screenshot({ path: path.join(OUT, "settings.png") });
 });
+
+test("review screen screenshot", async ({ page }) => {
+  await page.goto("/playground/");
+  await page.getByTestId("file-input").setInputFiles(path.join(FIXTURES, "invoice_review_demo.pdf"));
+  await page.getByLabel("Template").selectOption("invoice");
+  await page.getByTestId("start-extraction").click();
+  await page.getByTestId("review-invoice").click();
+  await expect(page.getByTestId("review-field-tax")).toBeVisible();
+  await page.getByTestId("reviewer").fill("Dana (bookkeeper)");
+  await page.getByTestId("review-field-tax").click();
+  await page.screenshot({ path: path.join(OUT, "review-invoice.png") });
+});
