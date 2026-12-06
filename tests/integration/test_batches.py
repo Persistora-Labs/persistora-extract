@@ -102,7 +102,9 @@ def test_batch_queue_retry_and_resume(settings):
         b = client.get(f"/v1/batches/{bid}").json()
         assert b["last_item_id"] == items[DEMO]["id"]
         assert by_name(b)[CLEAN]["state"] == "approved"
-        assert [x["name"] for x in client.get("/v1/batches").json()["data"]] == ["Juniper Street Bakery, November"]
+        assert [x["name"] for x in client.get("/v1/batches").json()["data"]] == [
+            "Juniper Street Bakery, November"
+        ]
 
 
 def test_retry_after_a_transient_failure_succeeds(settings):
@@ -115,7 +117,11 @@ def test_retry_after_a_transient_failure_succeeds(settings):
         Session = client.app.state.persistora.Session
         with Session() as s:
             e = s.get(Extraction, item["extraction_id"])
-            e.status, e.error_code, e.error_message = "failed", "processing_timeout", "Processing exceeded the job timeout"
+            e.status, e.error_code, e.error_message = (
+                "failed",
+                "processing_timeout",
+                "Processing exceeded the job timeout",
+            )
             s.commit()
         assert client.get(f"/v1/batches/{bid}").json()["items"][0]["state"] == "failed"
         r = client.post(f"/v1/batches/{bid}/items/{item['id']}/retry")

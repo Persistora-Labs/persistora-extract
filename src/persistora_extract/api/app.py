@@ -130,7 +130,13 @@ def create_app(settings: Settings | None = None, *, start_worker: bool | None = 
             allow_origins=settings.cors_origin_list,
             allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
             allow_headers=["Authorization", "X-API-Key", "Content-Type", "Idempotency-Key", "X-Request-ID"],
-            expose_headers=["X-Request-ID", "Location", "Idempotent-Replayed", "Retry-After", "Batch-Duplicate"],
+            expose_headers=[
+                "X-Request-ID",
+                "Location",
+                "Idempotent-Replayed",
+                "Retry-After",
+                "Batch-Duplicate",
+            ],
         )
 
     @app.middleware("http")
