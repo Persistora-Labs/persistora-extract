@@ -25,6 +25,10 @@ class Settings(BaseSettings):
         default=None, description="SQLAlchemy URL. Defaults to SQLite inside data_dir."
     )
     web_dir: Path | None = Field(default=None, description="Directory with the built web UI to serve at /")
+    export_profiles_file: Path | None = Field(
+        default=None,
+        description="JSON file with accounting CSV export profiles (column mappings) next to the built-in one.",
+    )
 
     # --- security ------------------------------------------------------------------------
     auth_enabled: bool = False

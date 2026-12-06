@@ -127,7 +127,16 @@ def test_a_tax_with_its_rate_in_the_label_is_read_with_evidence(client):
     ev = fields["tax"]["evidence"]
     assert ev["page"] == 1 and len(ev["bbox"]) == 4 and "52.00" in ev["text"]
     assert fields["vendor_name"]["value"] == "Larkspur Paper & Print Co."
-    assert all(f["status"] == "valid" for f in rev["fields"]) and rev["issues"] == []
+    # Every value read passes; due date and currency are not printed on this invoice, and the
+    # accounting fields are for a reviewer to fill in: empty, with no issue raised.
+    assert all(f["status"] in ("valid", "empty") for f in rev["fields"]) and rev["issues"] == []
+    assert {f["path"] for f in rev["fields"] if f["status"] == "empty"} <= {
+        "due_date",
+        "currency",
+        "account_code",
+        "tax_code",
+        "description",
+    }
 
 
 def test_changing_an_approved_value_requires_approval_again(client):

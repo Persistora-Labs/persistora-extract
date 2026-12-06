@@ -118,6 +118,10 @@ class Extraction(Base):
     result: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     corrected_data: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     corrected_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    # Values a reviewer typed in that the document does not carry (account code, tax code,
+    # description). Kept apart from the extractor's result and from corrected_data, so the
+    # generic JSON and CSV exports are unchanged; every change is a review event.
+    entered_data: Mapped[dict[str, Any] | None] = mapped_column(JSON, nullable=True)
     worker_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)
     started_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
@@ -149,16 +153,40 @@ class ReviewEvent(Base):
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
 
 
+class Client(Base):
+    """A bookkeeping firm's client: a workspace that groups that client's batches.
+
+    A client lives inside one tenant (the firm's API key). It organises work; it is not a
+    security boundary: anyone with the tenant's key sees every client of the tenant.
+    ``name_key`` is the name folded for uniqueness inside the tenant.
+    """
+
+    __tablename__ = "clients"
+    __table_args__ = (UniqueConstraint("tenant_id", "name_key", name="uq_clients_tenant_name"),)
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("cli"))
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    name: Mapped[str] = mapped_column(String(200))
+    name_key: Mapped[str] = mapped_column(String(200))
+    accounting_system: Mapped[str | None] = mapped_column(String(100), nullable=True)
+    default_currency: Mapped[str | None] = mapped_column(String(3), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)
+    updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+
+
 class Batch(Base):
     """A set of invoices a bookkeeper uploads, reviews and exports together, inside one tenant.
 
     ``last_item_id`` is the item the reviewer last opened, so the batch can be resumed at the
-    same place after a refresh, a restart or from another browser.
+    same place after a refresh, a restart or from another browser. ``client_id`` is optional:
+    batches made before clients existed have none and keep working.
     """
 
     __tablename__ = "batches"
     id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("bat"))
     tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    client_id: Mapped[str | None] = mapped_column(
+        String(40), ForeignKey("clients.id", name="fk_batches_client_id"), nullable=True, index=True
+    )
     name: Mapped[str] = mapped_column(String(200))
     template: Mapped[str] = mapped_column(String(64), default="invoice")
     last_item_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
