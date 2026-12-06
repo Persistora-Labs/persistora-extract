@@ -223,8 +223,10 @@ export interface ReviewField {
   evidence: Evidence | null;
   method: string | null;
   quality: FieldResult["quality"];
-  status: "valid" | "missing" | "missing_required" | "invalid" | "rule_failed";
+  status: "valid" | "missing" | "missing_required" | "invalid" | "rule_failed" | "check";
   messages: string[];
+  /** Why the extractor doubts its own value (two candidate suppliers, a rate without an amount). */
+  review_reasons?: string[];
 }
 
 export interface ReviewIssue {

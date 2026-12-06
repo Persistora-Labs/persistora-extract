@@ -3,9 +3,9 @@ import path from "node:path";
 
 import { expect, test } from "@playwright/test";
 
-// Fictional invoice: subtotal 650.00 + "8% Sales Tax" 52.00 = 702.00. The deterministic engine
-// does not read a tax line with the rate before the label, so the bookkeeper enters it by hand.
-const DEMO = path.resolve(__dirname, "../../../tests/fixtures/invoice_review_demo.pdf");
+// Fictional invoice: subtotal 650.00 + "State levy (8%)" 52.00 = 702.00. The deterministic engine
+// does not know that tax wording, so the bookkeeper enters the tax by hand.
+const DEMO = path.resolve(__dirname, "../../../tests/fixtures/invoice_missed_tax.pdf");
 const CSV_HEADER =
   "vendor_name,invoice_number,invoice_date,subtotal,tax,total_amount,corrected_fields,approved_by,approved_at,document,extraction_id";
 
@@ -14,7 +14,7 @@ test("review: a missed tax is entered from the page, approved, kept after reload
   await page.goto("/playground/");
   const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.getByTestId("dropzone").click()]);
   await chooser.setFiles(DEMO);
-  await expect(page.getByTestId("uploaded-doc")).toContainText("invoice_review_demo.pdf");
+  await expect(page.getByTestId("uploaded-doc")).toContainText("invoice_missed_tax.pdf");
   await page.getByLabel("Template").selectOption("invoice");
   await page.getByTestId("start-extraction").click();
   await expect(page.getByTestId("result-viewer")).toBeVisible();

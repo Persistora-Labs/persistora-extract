@@ -10,7 +10,8 @@ Extraction hints live in an optional ``x-persistora`` object on any property::
 Supported hints: ``aliases`` (label synonyms, most specific first), ``strategy``
 (``label`` | ``header_block`` | ``currency`` | ``section_list`` | ``section_text`` | ``none``),
 ``pick`` (``first`` | ``last`` | ``max`` | ``min``), ``value`` (``text`` | ``token``),
-``lines`` (lines to join for multi-line values), ``headerless`` and ``stop`` for tables.
+``lines`` (lines to join for multi-line values), ``conflict`` (``review``: flag the field for
+review when labelled lines disagree), ``headerless`` and ``stop`` for tables.
 Without hints, aliases are derived from the property name and title.
 """
 
@@ -77,6 +78,7 @@ class FieldSpec:
     lines: int = 1
     required: bool = False
     pattern: str | None = None
+    conflict: str | None = None  # "review": different values on different labelled lines
 
     @property
     def alias_norms(self) -> list[tuple[int, str]]:
@@ -150,6 +152,7 @@ def _field_spec(path: str, name: str, schema: dict, required: bool) -> FieldSpec
         lines=int(hints.get("lines", 1)),
         required=required,
         pattern=schema.get("pattern"),
+        conflict=hints.get("conflict"),
     )
 
 

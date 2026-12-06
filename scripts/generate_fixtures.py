@@ -103,11 +103,16 @@ REVIEW_DEMO_ITEMS = [
 ]
 
 
+# A tax wording the deterministic engine does not read: the review flow's missed-tax case.
+MISSED_TAX_LABEL = "State levy (8%)"
+
+
 def review_demo_invoice(tax_label: str = "8% Sales Tax") -> bytes:
     """Fictional invoice for the review demo: 650.00 + 8% sales tax 52.00 = 702.00.
 
-    The tax line prints its rate before the label ("8% Sales Tax"), a wording the
-    deterministic engine does not read yet, so a reviewer has to enter the tax by hand.
+    The default tax line prints its rate before the label ("8% Sales Tax"); the engine reads
+    the amount and not the rate. ``invoice_missed_tax.pdf`` uses a wording the engine does not
+    know ("State levy (8%)"), so a reviewer has to enter the tax from the page.
     """
     from reportlab.lib.pagesizes import LETTER
     from reportlab.pdfgen import canvas
@@ -310,6 +315,7 @@ def main() -> None:
     write("items.csv", CSV_ITEMS)
     write("invoice.html", HTML_INVOICE)
     write("invoice_review_demo.pdf", review_demo_invoice())
+    write("invoice_missed_tax.pdf", review_demo_invoice(MISSED_TAX_LABEL))
     print(f"fixtures written to {OUT}")
 
 

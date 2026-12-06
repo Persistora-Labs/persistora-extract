@@ -11,9 +11,9 @@ in a demo, never a customer's document.
    (`cd apps/web && npm ci && npm run build`), then
    `uv run persistora-extract serve --web-dir apps/web/out`.
 2. Save the fictional invoice
-   [`tests/fixtures/invoice_review_demo.pdf`](../../tests/fixtures/invoice_review_demo.pdf) to
-   your desktop. Larkspur Paper & Print Co. bills Juniper Street Bakery: subtotal 650.00, "8%
-   Sales Tax" 52.00, total 702.00. Neither business is real.
+   [`tests/fixtures/invoice_missed_tax.pdf`](../../tests/fixtures/invoice_missed_tax.pdf) to
+   your desktop. Larkspur Paper & Print Co. bills Juniper Street Bakery: subtotal 650.00, "State
+   levy (8%)" 52.00, total 702.00. Neither business is real.
 3. Open the PDF once so you can show the tax line if asked.
 
 ## The demo
@@ -37,8 +37,10 @@ in a demo, never a customer's document.
   not built.
 - The CSV columns are ours. It is **not yet in the QuickBooks Online or Xero import format**;
   that mapping will be built from the first pilot firm's import template.
-- The tax was missed on purpose for this demo: the engine does not read a tax line that puts
-  the rate before the label. Accuracy on the firm's own invoices is **unknown until measured**
+- The tax was missed on purpose for this demo: "State levy" is a tax wording the engine does not
+  know. Common wordings with a rate in the label ("Sales Tax (8%)", "8% Sales Tax", "GST(9%):")
+  are read; [`invoice_review_demo.pdf`](../../tests/fixtures/invoice_review_demo.pdf) is the same
+  invoice with "8% Sales Tax". Accuracy on the firm's own invoices is **unknown until measured**
   on a batch they share.
 - The reviewer name is typed in. There are **no user accounts or roles** yet.
 - Make no promise about time saved. Ask the firm to time their current process instead.

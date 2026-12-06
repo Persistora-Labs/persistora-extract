@@ -122,7 +122,9 @@ def evaluate(result: dict, rules: list[dict], data: dict, fields: list[str]) -> 
     """Re-run schema validation and the template's rules on the reviewed values.
 
     Returns the per-field view (issues first), the rule results and the unresolved issues.
-    ``blocking`` issues prevent approval; ``warning`` issues must be acknowledged.
+    ``blocking`` issues prevent approval; ``warning`` issues must be acknowledged. A field the
+    extractor doubted (its ``review`` reasons: two candidate suppliers, a tax rate without an
+    amount) has status ``check`` until a reviewer changes the value.
     """
     schema = result.get("schema") or {}
     required = set(schema.get("required") or [])
@@ -142,15 +144,19 @@ def evaluate(result: dict, rules: list[dict], data: dict, fields: list[str]) -> 
             for r in failed_rules
             if any(_covers(rf, name) for rf in r.get("fields", []))
         ]
+        corrected = not same_value(value, original.get(name))
+        # The extractor's doubts apply to its own value: a correction settles them.
+        doubts = [] if corrected else [str(r) for r in f.get("review") or []]
         if value is None:
             status = "missing_required" if name in required else "missing"
         elif messages:
             status = "invalid"
         elif rule_msgs:
             status = "rule_failed"
+        elif doubts:
+            status = "check"
         else:
             status = "valid"
-        corrected = not same_value(value, original.get(name))
         quality = f.get("quality") or None
         view.append(
             {
@@ -166,6 +172,7 @@ def evaluate(result: dict, rules: list[dict], data: dict, fields: list[str]) -> 
                 "quality": quality,
                 "status": status,
                 "messages": messages + rule_msgs,
+                "review_reasons": doubts,
                 "_order": order,
             }
         )
@@ -173,7 +180,7 @@ def evaluate(result: dict, rules: list[dict], data: dict, fields: list[str]) -> 
     # Blocking problems first, then values that are missing, then values a rule disputes, then
     # values a reviewer changed (what a second reviewer checks), then extracted values with low
     # heuristic quality (likely wrong but not flagged by any rule).
-    rank = {"missing_required": 0, "invalid": 0, "missing": 1, "rule_failed": 2}
+    rank = {"missing_required": 0, "invalid": 0, "missing": 1, "rule_failed": 2, "check": 2}
 
     def sort_key(item: dict) -> tuple[int, int]:
         if item["status"] in rank:
@@ -200,9 +207,13 @@ def evaluate(result: dict, rules: list[dict], data: dict, fields: list[str]) -> 
                 {
                     "severity": "warning",
                     "field": name,
-                    "message": "Not found by the extractor. Enter it from the document, or 0 if the invoice has none.",
+                    "message": " ".join(item["review_reasons"])
+                    or "Not found by the extractor. Enter it from the document, or 0 if the invoice has none.",
                 }
             )
+        elif item["status"] == "check":
+            for reason in item["review_reasons"]:
+                issues.append({"severity": "warning", "field": name, "message": f"Check: {reason}"})
     for e in errors:
         if e["path"] not in fields:
             issues.append({"severity": "warning", "field": e["path"], "message": e["message"]})

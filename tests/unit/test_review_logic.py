@@ -104,3 +104,42 @@ def test_approved_csv_formats_amounts_and_lists_corrected_fields():
         "demo.pdf",
         "ext_1",
     ]
+
+
+def _result(review_reasons: list[str]) -> dict:
+    data = {
+        "vendor_name": "Northwind Traders",
+        "invoice_number": "7",
+        "invoice_date": "2026-11-03",
+        "subtotal": 10.0,
+        "tax": 0.0,
+        "total_amount": 10.0,
+    }
+    fields = [{"path": k, "status": "valid", "review": []} for k in data]
+    fields[0]["review"] = review_reasons
+    return {"schema": SCHEMA, "data": data, "fields": fields}
+
+
+def test_an_extractor_doubt_is_a_check_until_the_value_is_corrected():
+    reason = "No label names the supplier and nothing on the page confirms this name."
+    result = _result([reason])
+    rules = get_template("invoice")["rules"]
+    out = review.evaluate(result, rules, review.current_data(result, None), FIELDS)
+    vendor = out["fields"][0]
+    assert vendor["path"] == "vendor_name" and vendor["status"] == "check"
+    assert vendor["review_reasons"] == [reason]
+    assert out["issues"] == [{"severity": "warning", "field": "vendor_name", "message": f"Check: {reason}"}]
+
+    corrected = review.current_data(result, None) | {"vendor_name": "Northwind Traders Ltd"}
+    out = review.evaluate(result, rules, corrected, FIELDS)
+    vendor = next(f for f in out["fields"] if f["path"] == "vendor_name")
+    assert vendor["status"] == "valid" and vendor["review_reasons"] == [] and out["issues"] == []
+
+
+def test_a_missing_value_carries_the_extractors_reason():
+    result = _result([])
+    result["data"]["tax"] = None
+    result["fields"][4]["review"] = ["A rate (8%) is printed on page 1 but no amount was found next to it."]
+    out = review.evaluate(result, [], review.current_data(result, None), FIELDS)
+    [issue] = [i for i in out["issues"] if i["field"] == "tax"]
+    assert "8%" in issue["message"] and issue["severity"] == "warning"

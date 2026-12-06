@@ -10,7 +10,8 @@ from persistora_extract.config import Settings
 from persistora_extract.db import ReviewEvent
 from tests.conftest import make_client, upload, wait_done
 
-DEMO = "invoice_review_demo.pdf"  # fictional: 650.00 + 8% sales tax 52.00 = 702.00
+# Fictional: 650.00 + "State levy (8%)" 52.00 = 702.00, a tax wording the engine does not read.
+DEMO = "invoice_missed_tax.pdf"
 
 
 def extract(client, name: str = DEMO, template: str = "invoice", headers: dict | None = None) -> str:
@@ -30,7 +31,7 @@ def test_acceptance_scenario_tax_missed_corrected_approved_exported(settings):
     with make_client(settings) as client:
         ext = extract(client)
 
-        # The extractor misses the "8% Sales Tax" line, so the totals rule fails.
+        # The extractor misses the "State levy (8%)" line, so the totals rule fails.
         r = client.get(f"/v1/extractions/{ext}/review")
         assert r.status_code == 200, r.text
         rev = r.json()
@@ -115,6 +116,18 @@ def test_acceptance_scenario_tax_missed_corrected_approved_exported(settings):
         assert next(f for f in rev["fields"] if f["path"] == "tax")["value"] == 52.0
         assert [h["kind"] for h in rev["history"]] == ["correction", "approval"]
         assert csv_rows(client.get(f"/v1/extractions/{ext}/review/export").content)[0]["tax"] == "52.00"
+
+
+def test_a_tax_with_its_rate_in_the_label_is_read_with_evidence(client):
+    # The same invoice with "8% Sales Tax": the amount is read, the rate is not.
+    ext = extract(client, "invoice_review_demo.pdf")
+    rev = client.get(f"/v1/extractions/{ext}/review").json()
+    fields = {f["path"]: f for f in rev["fields"]}
+    assert fields["tax"]["value"] == 52.0 and fields["tax"]["status"] == "valid"
+    ev = fields["tax"]["evidence"]
+    assert ev["page"] == 1 and len(ev["bbox"]) == 4 and "52.00" in ev["text"]
+    assert fields["vendor_name"]["value"] == "Larkspur Paper & Print Co."
+    assert all(f["status"] == "valid" for f in rev["fields"]) and rev["issues"] == []
 
 
 def test_changing_an_approved_value_requires_approval_again(client):

@@ -74,12 +74,39 @@ _METHOD_WEIGHT = {
     "inline": 0.72,
     "table": 0.86,
     "header_block": 0.5,
+    "letterhead": 0.62,  # letterhead name with evidence that it names a business
     "document_scan": 0.5,
     "section": 0.7,
     "pattern_scan": 0.62,
 }
 _PHONE_RX = re.compile(r"(\+?\d[\d\s().-]{7,}\d)")
 _EMAIL_URL_RX = re.compile(r"@|www\.|https?://|\.com\b|\.org\b|\.net\b", re.I)
+
+# Words that may sit between an amount's label and the amount without being the amount: a
+# rate ("(8%)", "@ 20 %"), a tax code ("TAX:VAT", "GST"), a bracketed note ("(incl. VAT)").
+# "Sales Tax (8%): 52.00" and "TAX:VAT (4.75%): 11.35 $" read as 52.00 and 11.35, never 8 or 4.75.
+_RATE = r"\(?\s*@?\s*\d{1,2}(?:[.,]\d{1,3})?\s*%\s*\)?"
+_QUALIFIER_RX = re.compile(
+    r"^[\s:：\-–—=/]*(?:"
+    + _RATE
+    + r"|(?:VAT|GST|HST|PST|QST|IVA|TVA|MwSt|USt|sales\s+tax|tax)\b"
+    + r"|\([^()\d]{0,30}\)"
+    + r"|(?:@|at|rate|on|of|incl\.?|excl\.?|included|amount)(?![\w])"
+    + r")",
+    re.I,
+)
+_PERCENT_RX = re.compile(r"\d{1,2}(?:[.,]\d{1,3})?\s*%")
+
+
+def strip_qualifiers(text: str) -> tuple[str, list[str]]:
+    """Remove rate and tax-code qualifiers at the start of ``text``; return the rest and the rates."""
+    rates: list[str] = []
+    while True:
+        m = _QUALIFIER_RX.match(text)
+        if not m or m.end() == 0 or not m.group(0).strip(" :：-–—=/"):
+            return text, rates
+        rates.extend(r.replace(" ", "") for r in _PERCENT_RX.findall(m.group(0)))
+        text = text[m.end() :]
 
 
 def match_label_at(text: str, alias: str) -> int | None:
@@ -136,6 +163,8 @@ class Candidate:
     ambiguous: bool = False
     currency: str | None = None
     notes: list[str] = field(default_factory=list)
+    review: list[str] = field(default_factory=list)  # reasons a person should check the value
+    label: str | None = None  # the alias that matched, for label-based candidates
 
     @property
     def score(self) -> float:
@@ -150,11 +179,16 @@ class Candidate:
 class DocIndex:
     def __init__(self, doc: ParsedDocument, plan: SchemaPlan, date_order: str = "MDY"):
         self.doc = doc
+        self.plan = plan
         self.date_order = date_order
         text = doc.text
         self.decimal_hint = detect_decimal_separator(text)
         self.date_hint = detect_date_order(text)
         self.label_norms = sorted(plan.all_label_norms(), key=len, reverse=True)
+        # Column labels of the schema's tables: a line made of them is a table header.
+        self.column_norms = {n for t in plan.tables for c in t.columns for _, n in c.alias_norms}
+        # Review reasons for fields the extractor could not settle (e.g. a rate but no amount).
+        self.review: dict[str, list[str]] = {}
         self.by_page: dict[int, list[LineRef]] = {}
         self.all: list[LineRef] = []
         order = 0
@@ -169,7 +203,8 @@ class DocIndex:
 
     # --- helpers ---------------------------------------------------------------------------
     def looks_like_label(self, text: str) -> bool:
-        for alias in self.label_norms:
+        # Party headings ("Ship to:", "Buyer") are labels even when no field of the schema uses them.
+        for alias in (*self.label_norms, *_PARTY_LABELS):
             pos = match_label_at(text, alias)
             if pos is None:
                 continue
@@ -189,6 +224,15 @@ class DocIndex:
                 if pos is not None and tail[pos:].lstrip().startswith((":", "：")):
                     return text[: m.start()]
         return text
+
+    def is_table_header(self, ref: LineRef, seg_index: int) -> bool:
+        """True if the line is a table's column header ("Description  Qty  Price  Tax  Amount"):
+        a value below one of its labels is a table cell, not that field's value."""
+        others = [s for k, s in enumerate(ref.segments) if k != seg_index]
+        if len(others) < 2:
+            return False
+        hits = sum(1 for s in others if norm_label(s.text) in self.column_norms)
+        return hits >= 2
 
     def below(
         self, ref: LineRef, seg_index: int, seg: Segment, count: int = 1
@@ -295,6 +339,7 @@ def _value_bbox(seg: Segment, start_char: int) -> BBoxT | None:
 def _label_candidates(spec: FieldSpec, index: DocIndex) -> list[Candidate]:
     cands: list[Candidate] = []
     aliases = spec.alias_norms
+    is_num = spec.type in ("number", "integer")
     for ref in index.all:
         for si, seg in enumerate(ref.segments):
             starts = [0] + [m.end() for m in re.finditer(r"\s+", seg.text)]
@@ -304,52 +349,71 @@ def _label_candidates(spec: FieldSpec, index: DocIndex) -> list[Candidate]:
                 for rank, alias in aliases:
                     pos = match_label_at(sub, alias)
                     if pos is not None:
-                        hit = (rank, pos)
+                        hit = (rank, pos, alias)
                         break
                 if hit is None:
                     continue
-                rank, pos = hit
+                rank, pos, alias = hit
                 inline = st > 0
                 rem_raw = sub[pos:]
+                rates: list[str] = []
+                if is_num:
+                    # "Sales Tax (8%): 52.00", "TAX:VAT (4.75%): 11.35": skip the rate and the code.
+                    rem_raw, rates = strip_qualifiers(rem_raw)
                 has_colon = rem_raw.lstrip().startswith((":", "："))
-                if (
-                    inline
-                    and not has_colon
-                    and spec.type not in ("number", "integer")
-                    and spec.format != "date"
-                ):
+                if inline and not has_colon and not is_num and spec.format != "date":
                     continue
+                if not has_colon and spec.type == "string" and _money_segments(ref) >= 2:
+                    continue  # "From  ...  $19.16  2.00  $38.32" is a table row, not a label
                 rem = strip_seps(rem_raw)
                 if rem:
                     co = index.coerce(spec, rem)
                     if co:
-                        start_char = st + pos + (len(rem_raw) - len(rem_raw.lstrip(_LEAD_SEPS)))
-                        cands.append(
-                            _cand(
-                                co,
-                                "inline" if inline else "same_line",
-                                rank,
-                                ref,
-                                seg,
-                                _value_bbox(seg, start_char),
-                            )
+                        start_char = st + len(sub) - len(rem_raw.lstrip(_LEAD_SEPS))
+                        c = _cand(
+                            co,
+                            "inline" if inline else "same_line",
+                            rank,
+                            ref,
+                            seg,
+                            _value_bbox(seg, start_char),
                         )
+                        c.label = alias
+                        cands.append(c)
                         break
-                    # e.g. "Tax (8%)  $12.00": a short qualifier, value in the next segment.
-                    if inline or len(rem) > 12 or si + 1 >= len(ref.segments):
+                    # A short qualifier with the value in the next segment ("Tax (8%)  $12.00")
+                    # was removed above, so for amounts other words after the label mean the
+                    # label is part of a sentence or a description ("Tax physical."), unless
+                    # they read as the rest of a longer label ("Total Due:  2,000.00").
+                    if (
+                        inline
+                        or (is_num and not _label_tail(rem_raw))
+                        or len(rem) > 12
+                        or si + 1 >= len(ref.segments)
+                    ):
+                        if rates:
+                            _note_rate_only(spec, index, rates, ref)
                         break
                 if inline:
-                    break
+                    # "8% Sales Tax  52.00": the label ends its segment and only a rate precedes it.
+                    prefix_rest, _ = strip_qualifiers(seg.text[:st])
+                    if not (is_num and not rem and not strip_seps(prefix_rest)):
+                        break
+                    rates.extend(r.replace(" ", "") for r in _PERCENT_RX.findall(seg.text[:st]))
                 # Label without a value in the same segment: look right, then below.
                 if si + 1 < len(ref.segments):
                     nxt = ref.segments[si + 1]
                     if not index.looks_like_label(nxt.text):
                         co = index.coerce(spec, nxt.text)
                         if co:
-                            cands.append(_cand(co, "next_segment", rank, ref, nxt, nxt.bbox))
+                            c = _cand(co, "next_segment", rank, ref, nxt, nxt.bbox)
+                            c.label = alias
+                            cands.append(c)
                             break
                 if rem:
                     break
+                if is_num and index.is_table_header(ref, si):
+                    break  # the value below a column label is a table cell, e.g. a line's tax
                 below = index.below(ref, si, seg, count=max(spec.lines, 1))
                 if below and not index.looks_like_label(below[0][1].text):
                     if spec.lines > 1 and spec.type == "string":
@@ -366,14 +430,50 @@ def _label_candidates(spec: FieldSpec, index: DocIndex) -> list[Candidate]:
                                 union_bbox([s.bbox for _, s in below]),
                             )
                             c.text = " / ".join(r.line.text for r, _ in below)
+                            c.label = alias
                             cands.append(c)
                     else:
                         bref, bseg = below[0]
                         co = index.coerce(spec, bseg.text)
                         if co:
-                            cands.append(_cand(co, "below", rank, bref, bseg, bseg.bbox))
+                            c = _cand(co, "below", rank, bref, bseg, bseg.bbox)
+                            c.label = alias
+                            cands.append(c)
+                elif rates:
+                    _note_rate_only(spec, index, rates, ref)
                 break
     return cands
+
+
+def _label_tail(rest: str) -> bool:
+    """Words after a matched label that still belong to the label: "Due:", "Due", "Amount Due"
+    (capitalised, at most two words, no full stop), as opposed to a sentence ("physical.")."""
+    text = rest.strip()
+    if text.endswith((":", "：")):
+        return True
+    words = text.split()
+    return 0 < len(words) <= 2 and all(w[:1].isupper() for w in words) and not text.endswith(".")
+
+
+def _money_segments(ref: LineRef) -> int:
+    """How many segments of the line are amounts."""
+    return sum(
+        1
+        for sg in ref.segments
+        if re.fullmatch(r"[^\w\s]?\s?[S$€£]?\s?-?\d[\d,.]*\.\d{2}\s?[^\w\s]?", sg.text.strip())
+    )
+
+
+def _note_rate_only(spec: FieldSpec, index: DocIndex, rates: list[str], ref: LineRef) -> None:
+    """Remember that a labelled rate was printed without an amount next to it."""
+    reason = (
+        f"A rate ({', '.join(dict.fromkeys(rates))}) is printed on page {ref.page.number} "
+        f'("{ref.line.text.strip()[:80]}") but no amount was found next to it. '
+        "Enter the amount from the document."
+    )
+    reasons = index.review.setdefault(spec.path, [])
+    if reason not in reasons:
+        reasons.append(reason)
 
 
 def _cand(co, method: str, rank: int, ref: LineRef, seg: Segment, bbox: BBoxT | None) -> Candidate:
@@ -394,57 +494,222 @@ def _cand(co, method: str, rank: int, ref: LineRef, seg: Segment, bbox: BBoxT | 
     )
 
 
-def _header_block_candidates(spec: FieldSpec, index: DocIndex) -> list[Candidate]:
+# Labels that introduce the other party (the customer, the delivery address). The names under
+# them are never the supplier.
+_PARTY_LABELS = [
+    norm_label(x)
+    for x in [
+        "bill to",
+        "billed to",
+        "bill_to",
+        "invoice to",
+        "invoiced to",
+        "ship to",
+        "ship_to",
+        "shipped to",
+        "shipping address",
+        "deliver to",
+        "delivery address",
+        "sold to",
+        "buyer",
+        "customer",
+        "client",
+        "consignee",
+        "recipient",
+        "attention",
+        "attn",
+    ]
+]
+_COMPANY_RX = re.compile(
+    r"\b(?:inc|incorporated|llc|llp|lp|ltd|limited|co|corp|corporation|company|group|gmbh|ag|sa|sas|sarl|"
+    r"bv|nv|plc|pty|pte|oy|ab|srl|spa|kg|holdings|partners|associates|industries|enterprises|services|"
+    r"solutions|studio|studios|supply|supplies|trading|sons|brothers|bros)\b\.?"
+    r"|\s(?:&|and)\s",
+    re.I,
+)
+_HYPHEN_NAME_RX = re.compile(r"^[A-Z][a-z]+(?:-[A-Z][a-z]+)+$")  # "Kelly-Moss"
+_ADDRESS_RX = re.compile(
+    r"\b(?:street|st\.|road|rd\.|avenue|ave\.?|suite|apt\.?|unit|floor|blvd|lane|ln\.|drive|dr\.|"
+    r"po box|p\.o\. box)\b|\b[A-Z]{2}\s+\d{5}(?:-\d{4})?\b",
+    re.I,
+)
+_DOMAIN_RX = re.compile(r"(?:@|www\.|https?://(?:www\.)?)([a-z0-9][a-z0-9-]{2,})\.", re.I)
+_LETTERS_RX = re.compile(r"[A-Za-z]+")
+
+
+def _company_key(text: str) -> str:
+    return "".join(ch.lower() for ch in text if ch.isalnum())
+
+
+def _looks_like_junk(text: str) -> bool:
+    """OCR of logo artwork or noise: mostly one- and two-letter fragments, few letters."""
+    runs = _LETTERS_RX.findall(text)
+    letters = sum(len(r) for r in runs)
+    if letters < 3 or letters < len(text.replace(" ", "")) * 0.6:
+        return True
+    short = sum(1 for r in runs if len(r) <= 2)
+    return len(runs) >= 2 and short * 2 > len(runs)
+
+
+def _is_title(text: str) -> bool:
+    n = norm_label(text)
+    for t in _TITLE_WORDS:
+        if n == t or (n.startswith(t) and len(n) - len(t) < 3):
+            return True
+        if len(n) >= 5 and t.startswith(n) and len(t) - len(n) <= 3:  # OCR cut it short
+            return True
+    return False
+
+
+def _block_labels(spec: FieldSpec, index: DocIndex) -> list[str]:
+    """Labels whose block is never the letterhead: party headings (bill to, ship to, buyer),
+    the labels of the schema's other free-text fields (a purchase order's "Vendor:" block is
+    not its letterhead) and table column headings (line items sit below them)."""
+    labels = set(_PARTY_LABELS)
+    for f in index.plan.fields:
+        if f is spec or f.type != "string" or f.format or f.enum:
+            continue
+        labels.update(n for _, n in f.alias_norms if len(n) >= 2)
+    labels.update(n for n in index.column_norms if len(n) >= 4)
+    return sorted(labels, key=len, reverse=True)
+
+
+def _party_blocks(index: DocIndex, refs: list[LineRef], labels: list[str]) -> set[tuple[int, int]]:
+    """(line order, segment index) of every segment in a labelled block (bill to, ship to,
+    vendor, a table column) near the top of the page."""
+    out: set[tuple[int, int]] = set()
+    for i, ref in enumerate(refs):
+        for si, seg in enumerate(ref.segments):
+            if not any(match_label_at(seg.text, p) is not None for p in labels):
+                continue
+            out.add((ref.order, si))
+            if seg.bbox is None:
+                for nxt in refs[i + 1 : i + 5]:
+                    out.update((nxt.order, k) for k in range(len(nxt.segments)))
+                continue
+            x0, _, x1, bottom = seg.bbox
+            width = max(x1 - x0, 60.0)
+            last = bottom
+            line_h = max(seg.bbox[3] - seg.bbox[1], 1.0)
+            for nxt in refs[i + 1 : i + 8]:
+                if nxt.line.bbox is None or nxt.line.bbox[1] - last > line_h * 2.5:
+                    break
+                hit = False
+                for k, s in enumerate(nxt.segments):
+                    if s.bbox and min(s.bbox[2], x0 + width * 2) - max(s.bbox[0], x0 - line_h) > 0:
+                        out.add((nxt.order, k))
+                        last = max(last, s.bbox[3])
+                        hit = True
+                if not hit:
+                    continue
+    return out
+
+
+def _supplier_candidates(spec: FieldSpec, index: DocIndex) -> list[Candidate]:
+    """The supplier's name when no label names it: the letterhead of the first page.
+
+    Every segment in the top part of page 1 is a candidate unless it is a title, a label or a
+    labelled value, an address, a phone number, an e-mail or web address, logo noise, or part of
+    a bill-to / ship-to block. Candidates are ranked by evidence that they name a business (a
+    company form such as "Ltd" or "& Sons", the same name in the invoice's web or e-mail
+    address), by type size and by position. When the evidence is thin or two candidates are
+    close, the value is returned with a review reason instead of being trusted silently.
+    """
     if not index.doc.pages:
         return []
     page = index.doc.pages[0]
     refs = index.by_page.get(page.number, [])
-    if page.height and refs and refs[0].line.bbox:
-        region = [r for r in refs if r.line.bbox and r.line.bbox[1] < page.height * 0.3]
-    else:
-        region = refs[:6]
-    # Only the masthead: stop after the first line that carries a recognised label.
-    for k, r in enumerate(region):
-        if any(index.looks_like_label(sg.text) or ":" in sg.text for sg in r.segments):
-            region = region[: k + 1]
-            break
-    eligible: list[tuple[float, LineRef, Segment]] = []
+    if not refs:
+        return []
+    geometry = bool(page.height and refs[0].line.bbox)
+    region = (
+        [r for r in refs if r.line.bbox and r.line.bbox[1] < page.height * 0.4]  # type: ignore[operator]
+        if geometry
+        else refs[:12]
+    )
+    blocked = _party_blocks(index, refs, _block_labels(spec, index))
+    domains = {_company_key(d) for d in _DOMAIN_RX.findall(page.text)}
+    heights = sorted(w.bbox[3] - w.bbox[1] for r in refs for w in r.line.words if w.bbox and w.text.strip())
+    median_h = heights[len(heights) // 2] if heights else 0.0
+    other_labels = [n for n in index.label_norms if len(n) >= 4]
+
+    scored: list[tuple[float, Candidate, list[str]]] = []
     for ref in region:
-        for seg in ref.segments:
+        for si, seg in enumerate(ref.segments):
             text = seg.text.strip()
-            n = norm_label(text)
-            if (
-                len(n) < 3
-                or n in _TITLE_WORDS
-                or any(n.startswith(t) and len(n) - len(t) < 3 for t in _TITLE_WORDS)
-            ):
+            if (ref.order, si) in blocked or len(norm_label(text)) < 3 or _is_title(text):
                 continue
-            if index.looks_like_label(text) or ":" in text:
+            if ":" in text or index.looks_like_label(text):
                 continue
+            if any(match_label_at(text, a) is not None for a in other_labels):
+                continue  # "Invoice number INV-1", "Date 12/03": a label and its value
             digits = sum(ch.isdigit() for ch in text)
             if digits > len(text) * 0.3 or _EMAIL_URL_RX.search(text) or _PHONE_RX.search(text):
                 continue
-            if re.match(r"^\d+\s", text):  # street address
+            if re.match(r"^\d+\s", text) or _ADDRESS_RX.search(text):
                 continue
-            heights = [w.bbox[3] - w.bbox[1] for w in seg.words if w.bbox]
-            eligible.append((max(heights) if heights else 0.0, ref, seg))
-    if not eligible:
+            if _looks_like_junk(text):
+                continue
+            h = max((w.bbox[3] - w.bbox[1] for w in seg.words if w.bbox), default=0.0)
+            key = _company_key(text)
+            company = bool(_COMPANY_RX.search(text) or _HYPHEN_NAME_RX.match(text))
+            core = _company_key(_COMPANY_RX.sub(" ", text))
+            web = any(
+                len(d) >= 5 and (key == d or key in d or d in key or (len(core) >= 5 and core in d))
+                for d in domains
+            )
+            tokens = text.split()
+            logo_like = len(tokens) == 1 and text.isupper() and median_h and h > median_h * 1.6
+            if logo_like and not web:
+                continue  # a word drawn as a logo, not confirmed anywhere else on the page
+            evidence = []
+            score = 1.0
+            if company:
+                score += 1.0
+                evidence.append("company form")
+            if web:
+                score += 1.5
+                evidence.append("matches the web or e-mail address")
+            if median_h and h:
+                score += 0.5 * max(0.0, min(h / median_h - 1.0, 1.0))
+            if geometry and ref.line.bbox:
+                score += 0.5 * (1.0 - min(ref.line.bbox[1] / (page.height * 0.4), 1.0))  # type: ignore[operator]
+            if seg.confidence is not None and seg.confidence < 0.85:
+                score -= 0.5
+            c = Candidate(
+                value=text,
+                raw=text,
+                method="header_block",
+                rank=0,
+                order=ref.order,
+                page=ref.page.number,
+                text=ref.line.text,
+                bbox=seg.bbox,
+                confidence=seg.confidence,
+                notes=["taken from the letterhead of the first page (no supplier label found)"],
+            )
+            scored.append((score, c, evidence))
+    if not scored:
         return []
-    tallest = max(h for h, _, _ in eligible)
-    h, ref, seg = next(e for e in eligible if e[0] >= tallest * 0.95)
-    c = Candidate(
-        value=seg.text.strip(),
-        raw=seg.text.strip(),
-        method="header_block",
-        rank=0,
-        order=ref.order,
-        page=ref.page.number,
-        text=ref.line.text,
-        bbox=seg.bbox,
-        confidence=seg.confidence,
-        notes=["taken from the prominent text at the top of the first page (no label found)"],
-    )
-    return [c]
+    scored.sort(key=lambda x: (-x[0], x[1].order))
+    best_score, best, evidence = scored[0]
+    if evidence:
+        best.notes.append("evidence: " + ", ".join(evidence))
+        best.method = "letterhead"
+    else:
+        best.review.append(
+            "No label names the supplier and nothing on the page confirms this name "
+            "(no company form, not in the web or e-mail address). Check it against the letterhead."
+        )
+    if len(scored) > 1:
+        second_score, second, second_evidence = scored[1]
+        if (
+            second_evidence
+            and best_score - second_score < 0.6
+            and _company_key(second.value) != _company_key(best.value)
+        ):
+            best.review.append(f'Two names could be the supplier: "{best.value}" and "{second.value}".')
+    return [best]
 
 
 def _currency_candidates(spec: FieldSpec, index: DocIndex) -> list[Candidate]:
@@ -584,6 +849,8 @@ def _to_field_result(path: str, cand: Candidate | None, method_prefix: str = "de
     if cand.ambiguous:
         signals.append("ambiguous_parse")
     score = cand.score
+    if cand.review:
+        signals.append("needs_review")
     return FieldResult(
         path=path,
         value=cand.value,
@@ -592,6 +859,21 @@ def _to_field_result(path: str, cand: Candidate | None, method_prefix: str = "de
         evidence=Evidence(page=cand.page, text=cand.text[:500], bbox=cand.bbox),
         quality=Quality(score=score, level=level_for(score), signals=signals),
         notes=cand.notes,
+        review=list(cand.review),
+    )
+
+
+def _conflict_review(cands: list[Candidate], chosen: Candidate) -> str | None:
+    """A review reason when labelled lines give different values ("GST 60.17" and "VAT 21.52")."""
+    labelled = [c for c in cands if c.method in ("same_line", "inline", "next_segment")]
+    lines = {c.order: c for c in labelled}
+    values = {round(c.value, 4) if isinstance(c.value, int | float) else c.value for c in lines.values()}
+    if len(lines) < 2 or len(values) < 2:
+        return None
+    listed = "; ".join(f'"{c.text.strip()[:60]}"' for c in sorted(lines.values(), key=lambda c: c.order)[:4])
+    return (
+        f"{len(lines)} lines could hold this value: {listed}. "
+        f"{chosen.raw} was taken; if several apply (two taxes, say), enter their total."
     )
 
 
@@ -1025,14 +1307,20 @@ def extract_deterministic(
         if not cands and spec.strategy == "pattern":
             cands = _pattern_candidates(spec, index)
         if not cands and spec.strategy == "header_block":
-            cands = _header_block_candidates(spec, index)
+            cands = _supplier_candidates(spec, index)
         if not cands and spec.strategy == "currency":
             cands = _currency_candidates(spec, index)
         if spec.strategy == "section_text":
             c = _section_candidate(spec, index)
             cands = [c] if c else _label_candidates(spec, index)
         chosen = _choose(cands, spec.pick)
+        if chosen is not None and spec.conflict == "review":
+            reason = _conflict_review(cands, chosen)
+            if reason:
+                chosen.review.append(reason)
         fr = _to_field_result(spec.path, chosen)
+        if chosen is None and index.review.get(spec.path):
+            fr.review = list(index.review[spec.path])
         results.append(fr)
         if chosen is not None:
             set_path(data, spec.path, chosen.value)
