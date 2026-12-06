@@ -13,7 +13,7 @@ const ACCEPT = ".pdf,.png,.jpg,.jpeg,.docx,.xlsx,.csv,.txt,.html,.htm";
 
 const QUEUE: Record<BatchQueue, [string, string]> = {
   must_fix: ["Must fix", "A required value is empty or invalid."],
-  check: ["Check", "A value is missing, a check failed, or the extractor was unsure."],
+  check: ["Check", "A value is missing, a check failed, the extractor was unsure, or the invoice may be a duplicate."],
   failed: ["Failed", "The file could not be processed. Retry it, or add a readable copy."],
   ready: ["Ready to approve", "Every value passes the checks."],
   processing: ["Processing", "Being read now."],
@@ -140,7 +140,28 @@ export function BatchScreen({ id, focusItem, children }: { id: string; focusItem
           <span className="pill bg-emerald-100 text-emerald-800" data-testid="count-approved">
             {c.approved} approved
           </span>
+          {(c.duplicates ?? 0) > 0 && (
+            <span className="pill bg-orange-100 text-orange-900" data-testid="count-duplicates">
+              {c.duplicates} possible duplicate{c.duplicates === 1 ? "" : "s"} to resolve
+            </span>
+          )}
         </div>
+        {c.files > 0 && (
+          <div className="mt-3" data-testid="batch-progress">
+            <div className="flex justify-between text-xs text-slate-500">
+              <span>
+                {c.files - c.processing} of {c.files} file{c.files === 1 ? "" : "s"} processed
+              </span>
+              <span>
+                {c.approved} of {c.files} approved
+              </span>
+            </div>
+            <div className="mt-1 flex h-2 overflow-hidden rounded-full bg-slate-100" aria-hidden>
+              <div className="bg-emerald-500" style={{ width: `${(100 * c.approved) / c.files}%` }} />
+              <div className="bg-sky-300" style={{ width: `${(100 * (c.files - c.processing - c.approved)) / c.files}%` }} />
+            </div>
+          </div>
+        )}
         <div className="mt-3 flex flex-wrap items-center gap-2">
           {next ? (
             <Link className="btn-primary" href={reviewHref(batch.id, next)} data-testid="next-to-review">
@@ -257,6 +278,19 @@ function ItemRow({ batchId, item, focused, busy, onRetry }: { batchId: string; i
             {text}
           </span>
           {item.retries > 0 && <span className="pill bg-slate-100 text-slate-600">retried {item.retries}×</span>}
+          {item.duplicates?.marked_duplicate_of ? (
+            <span className="pill bg-slate-100 text-slate-700" data-testid="item-duplicate" title="Left out of accounting exports">
+              marked duplicate
+            </span>
+          ) : (item.duplicates?.unresolved ?? 0) > 0 ? (
+            <span className="pill bg-orange-100 text-orange-900" data-testid="item-duplicate">
+              possible duplicate: resolve
+            </span>
+          ) : (item.duplicates?.possible ?? 0) > 0 ? (
+            <span className="pill bg-orange-50 text-orange-800" data-testid="item-duplicate">
+              similar invoice
+            </span>
+          ) : null}
         </div>
       </div>
       <div className="min-w-0 text-slate-700">

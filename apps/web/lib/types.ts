@@ -219,14 +219,19 @@ export interface ReviewField {
   value: unknown;
   original_value: unknown;
   corrected: boolean;
-  extraction_status: "extracted" | "missing";
+  extraction_status: "extracted" | "missing" | "not_extracted";
   evidence: Evidence | null;
   method: string | null;
   quality: FieldResult["quality"];
-  status: "valid" | "missing" | "missing_required" | "invalid" | "rule_failed" | "check";
+  /** "empty": an optional value the invoice may not print; "entered": typed in by a reviewer. */
+  status: "valid" | "missing" | "missing_required" | "invalid" | "rule_failed" | "check" | "empty" | "entered";
   messages: string[];
   /** Why the extractor doubts its own value (two candidate suppliers, a rate without an amount). */
   review_reasons?: string[];
+  /** "extracted": read from the document; "entered": only a reviewer fills it in (account code…). */
+  origin?: "extracted" | "entered";
+  /** Where the current value came from. */
+  value_source?: "extracted" | "corrected" | "entered" | "empty";
 }
 
 export interface ReviewIssue {
@@ -238,7 +243,7 @@ export interface ReviewIssue {
 
 export interface ReviewEvent {
   id: number;
-  kind: "correction" | "approval";
+  kind: "correction" | "approval" | "duplicate_decision";
   reviewer: string | null;
   source: "review" | "corrections_api";
   created_at: string;
@@ -247,6 +252,56 @@ export interface ReviewEvent {
   new_value?: unknown;
   values?: Record<string, unknown>;
   acknowledged_issues?: ReviewIssue[];
+  other_extraction_id?: string;
+  other_filename?: string;
+  decision?: DuplicateDecision;
+  reason?: string;
+}
+
+export type DuplicateDecision = "not_duplicate" | "duplicate";
+
+export interface InvoiceRef {
+  extraction_id: string;
+  item_id: string;
+  batch_id: string;
+  batch_name: string;
+  filename: string;
+}
+
+export interface DuplicateMatch {
+  level: "likely" | "possible";
+  other: InvoiceRef;
+  signals: { field: string; same: boolean; this: unknown; other: unknown }[];
+  decision: {
+    decision: DuplicateDecision;
+    reason: string;
+    reviewer: string | null;
+    created_at: string;
+    duplicate_extraction_id: string | null;
+  } | null;
+  resolved: boolean;
+}
+
+export interface DuplicateSummary {
+  likely: number;
+  possible: number;
+  unresolved: number;
+  marked_duplicate_of: InvoiceRef | null;
+}
+
+export interface AccountingReadiness {
+  profile: string;
+  label: string;
+  required: string[];
+  ready: boolean;
+  problems: string[];
+}
+
+export interface ClientRef {
+  id: string;
+  name: string;
+  accounting_system?: string | null;
+  default_currency: string | null;
 }
 
 export interface ReviewState {
@@ -263,6 +318,11 @@ export interface ReviewState {
   schema_valid: boolean;
   issues: ReviewIssue[];
   history: ReviewEvent[];
+  batch?: { id: string; name: string; item_id: string } | null;
+  client?: ClientRef | null;
+  duplicates?: DuplicateMatch[];
+  duplicate_summary?: DuplicateSummary | null;
+  accounting?: AccountingReadiness;
 }
 
 export type BatchItemState =
@@ -293,6 +353,7 @@ export interface BatchItem {
   issue_counts: { blocking: number; warning: number };
   values: Record<string, unknown>;
   can_retry: boolean;
+  duplicates?: DuplicateSummary | null;
 }
 
 export interface BatchCounts {
@@ -302,12 +363,16 @@ export interface BatchCounts {
   approved: number;
   not_approved: number;
   with_issues: number;
+  /** Invoices with a likely duplicate that no reviewer has decided on. */
+  duplicates?: number;
 }
 
 export interface BatchSummary {
   object: "batch";
   id: string;
   name: string;
+  client_id?: string | null;
+  client?: ClientRef | null;
   template: string;
   files: number;
   last_item_id: string | null;
@@ -327,5 +392,32 @@ export interface BatchExportSummary {
   rows: number;
   columns: string[];
   included: { item_id: string; filename: string; extraction_id: string }[];
-  excluded: { item_id: string; filename: string; state: BatchItemState; reason: string }[];
+  excluded: { item_id: string; filename: string; state: BatchItemState; reason: string; reasons?: string[] }[];
+  /** Accounting profiles only. */
+  profile?: ExportProfile;
+  counts?: { total: number; approved: number; exportable: number; excluded: number };
+  modified_cells?: { item_id: string; filename: string; column: string; note: string }[];
+}
+
+export interface ExportProfile {
+  object: "export_profile";
+  name: string;
+  label: string;
+  description: string;
+  columns: ({ header: string; source?: string; value?: string } | string)[];
+  required: string[];
+  compatibility_note?: string;
+  builtin: boolean;
+  verified_import: boolean;
+}
+
+export interface Client {
+  object: "client";
+  id: string;
+  name: string;
+  accounting_system: string | null;
+  default_currency: string | null;
+  batches: number;
+  created_at: string;
+  updated_at: string;
 }

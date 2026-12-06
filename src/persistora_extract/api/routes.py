@@ -10,7 +10,7 @@ from typing import Any
 from fastapi import APIRouter, Depends, File, Query, Request, Response, UploadFile
 from sqlalchemy import and_, or_, select
 
-from .. import __version__, review
+from .. import __version__, accounting, duplicates, review
 from ..db import Document, Extraction, ReviewEvent, SavedSchema, as_utc, utcnow
 from ..errors import Conflict, InvalidRequest, NotFound
 from ..export import to_csv, to_json
@@ -22,6 +22,7 @@ from ..security.limits import check_upload_size, sanitize_filename
 from ..storage import document_key, document_prefix
 from ..templates import get_template, list_templates
 from ..validation import check_user_schema, run_rules, validate_instance
+from . import workspace
 from .deps import (
     decode_cursor,
     encode_cursor,
@@ -34,6 +35,7 @@ from .deps import (
 from .schemas import (
     CorrectionIn,
     DocumentOut,
+    DuplicateDecisionIn,
     ErrorResponse,
     ExtractionCreate,
     ExtractionOut,
@@ -567,6 +569,14 @@ def _event_out(ev: ReviewEvent) -> dict[str, Any]:
     }
     if ev.kind == "correction":
         out.update(field=ev.field, previous_value=ev.previous_value, new_value=ev.new_value)
+    elif ev.kind == "duplicate_decision":
+        payload = ev.new_value or {}
+        out.update(
+            other_extraction_id=payload.get("other_extraction_id"),
+            other_filename=payload.get("other_filename"),
+            decision=payload.get("decision"),
+            reason=payload.get("reason"),
+        )
     else:
         out.update(
             values=(ev.new_value or {}).get("values"),
@@ -575,23 +585,88 @@ def _event_out(ev: ReviewEvent) -> dict[str, Any]:
     return out
 
 
-def _review_out(s, e: Extraction, result: dict[str, Any], fields: list[str]) -> dict[str, Any]:
+def _current(e: Extraction, result: dict[str, Any]) -> tuple[dict[str, Any], dict[str, Any]]:
+    """(values read from the document with corrections, values a reviewer entered)."""
+    return review.current_data(result, e.corrected_data), dict(e.entered_data or {})
+
+
+def _placement(s, tenant: str, e: Extraction) -> dict[str, Any]:
+    """Where the invoice is (batch, client) and its possible duplicates in the client's batches."""
+    found = workspace.item_of_extraction(s, tenant, e.id)
+    if found is None:
+        return {"batch": None, "client": None, "matches": [], "dup": None}
+    item, batch = found
+    client = workspace.client_of(s, tenant, batch)
+    matches = workspace.duplicate_matches(s, tenant, batch).get(e.id, [])
+    return {
+        "batch": {"id": batch.id, "name": batch.name, "item_id": item.id},
+        "client": {
+            "id": client.id,
+            "name": client.name,
+            "accounting_system": client.accounting_system,
+            "default_currency": client.default_currency,
+        }
+        if client
+        else None,
+        "matches": matches,
+        "dup": duplicates.summary(e.id, matches),
+    }
+
+
+def _review_out(
+    s,
+    e: Extraction,
+    result: dict[str, Any],
+    fields: list[str],
+    *,
+    tenant: str,
+    profile: accounting.Profile | None = None,
+) -> dict[str, Any]:
     events = _events(s, e.id)
-    data = review.current_data(result, e.corrected_data)
-    status, approval = review.review_status(events, fields)
+    data, entered = _current(e, result)
+    template = e.template
+    status, approval = review.review_status(events, review.all_fields(template))
     doc = s.get(Document, e.document_id)
+    where = _placement(s, tenant, e)
+    profile = profile or accounting.GENERIC
     return {
         "object": "review",
         "extraction_id": e.id,
         "document_id": e.document_id,
         "document": {"filename": doc.filename, "file_type": doc.file_type} if doc else None,
-        "template": e.template,
+        "template": template,
         "status": status,
         "can_export": status == "approved",
         "approval": _event_out(approval) if approval is not None else None,
-        **review.evaluate(result, (e.spec or {}).get("rules", []), data, fields),
+        **review.evaluate(
+            result,
+            (e.spec or {}).get("rules", []),
+            data,
+            fields,
+            quiet=review.QUIET_WHEN_EMPTY.get(template or "", set()),
+            entered=entered,
+            entered_names=review.entered_fields(template),
+        ),
+        "batch": where["batch"],
+        "client": where["client"],
+        "duplicates": where["matches"],
+        "duplicate_summary": where["dup"],
+        "accounting": accounting.readiness(profile, {**data, **entered}, where["dup"]),
         "history": [_event_out(ev) for ev in events],
     }
+
+
+def _review_profile(request: Request, name: str | None) -> accounting.Profile | None:
+    if name is None:
+        return None
+    profiles = state(request).export_profiles
+    if name not in profiles:
+        raise InvalidRequest(
+            f"Unknown export profile '{name}'",
+            code="unknown_export_profile",
+            details={"profiles": list(profiles)},
+        )
+    return profiles[name]
 
 
 @router.get(
@@ -599,11 +674,21 @@ def _review_out(s, e: Extraction, result: dict[str, Any], fields: list[str]) -> 
     tags=["review"],
     responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}},
 )
-def get_review(request: Request, extraction_id: str, tenant: str = Depends(get_tenant)):
-    """Reviewed values (issues first), re-run validation, unresolved issues, approval and history."""
+def get_review(
+    request: Request,
+    extraction_id: str,
+    profile: str | None = Query(
+        None, description="Accounting profile to check readiness against (default: accounting)"
+    ),
+    tenant: str = Depends(get_tenant),
+):
+    """Reviewed values (issues first), re-run validation, unresolved issues, approval and history;
+    for an invoice in a batch, its possible duplicates and whether it is ready for the accounting
+    export."""
+    prof = _review_profile(request, profile)
     with state(request).Session() as s:
         e, result, fields = _review_context(s, tenant, extraction_id)
-        return _review_out(s, e, result, fields)
+        return _review_out(s, e, result, fields, tenant=tenant, profile=prof)
 
 
 @router.post(
@@ -614,26 +699,35 @@ def get_review(request: Request, extraction_id: str, tenant: str = Depends(get_t
 def post_review_corrections(
     request: Request, extraction_id: str, body: ReviewCorrectionsIn, tenant: str = Depends(get_tenant)
 ):
-    """Correct reviewed fields. Each changed field is logged with its previous value; the
-    extractor's original result is kept. Changing an approved value withdraws the approval."""
+    """Correct reviewed fields, or enter the accounting fields (account_code, tax_code,
+    description). Each changed field is logged with its previous value; the extractor's original
+    result is kept. Changing any reviewed field of an approved invoice withdraws the approval."""
     with state(request).Session() as s:
         e, result, fields = _review_context(s, tenant, extraction_id)
         schema = result.get("schema") or {}
-        unknown = sorted(set(body.changes) - set(fields))
+        entered_names = review.entered_fields(e.template)
+        allowed = [*fields, *entered_names]
+        unknown = sorted(set(body.changes) - set(allowed))
         if unknown:
             raise InvalidRequest(
-                f"Not a reviewed field: {', '.join(unknown)}", details={"reviewed_fields": fields}
+                f"Not a reviewed field: {', '.join(unknown)}", details={"reviewed_fields": allowed}
             )
         try:
-            changes = {k: review.normalize_value(schema, k, v) for k, v in body.changes.items()}
+            changes = {
+                k: review.normalize_entered(k, v)
+                if k in entered_names
+                else review.normalize_value(schema, k, v)
+                for k, v in body.changes.items()
+            }
         except review.ReviewValueError as exc:
             raise InvalidRequest(str(exc), code="invalid_value", details={"field": exc.field}) from exc
-        data = review.current_data(result, e.corrected_data)
+        data, entered = _current(e, result)
         now = utcnow()
         reviewer = (body.reviewer or "").strip() or None
-        changed = False
+        changed_data = changed_entered = False
         for field, value in changes.items():
-            if review.same_value(data.get(field), value):
+            target = entered if field in entered_names else data
+            if review.same_value(target.get(field), value):
                 continue
             s.add(
                 ReviewEvent(
@@ -641,20 +735,25 @@ def post_review_corrections(
                     extraction_id=e.id,
                     kind="correction",
                     field=field,
-                    previous_value=data.get(field),
+                    previous_value=target.get(field),
                     new_value=value,
                     reviewer=reviewer,
                     source="review",
                     created_at=now,
                 )
             )
-            data[field] = value
-            changed = True
-        if changed:
+            target[field] = value
+            if field in entered_names:
+                changed_entered = True
+            else:
+                changed_data = True
+        if changed_data:
             e.corrected_data = data
             e.corrected_at = now
+        if changed_entered:
+            e.entered_data = {k: v for k, v in entered.items() if v is not None} or None
         s.commit()
-        return _review_out(s, e, result, fields)
+        return _review_out(s, e, result, fields, tenant=tenant)
 
 
 @router.post(
@@ -666,10 +765,11 @@ def approve_review(
     request: Request, extraction_id: str, body: ReviewApproveIn, tenant: str = Depends(get_tenant)
 ):
     """Approve the reviewed values. Blocking issues (an empty required field, an invalid value)
-    prevent approval; warnings (failed rules, empty optional fields) must be acknowledged."""
+    prevent approval; warnings (failed rules, empty optional fields) must be acknowledged. The
+    approval records every reviewed and entered value."""
     with state(request).Session() as s:
         e, result, fields = _review_context(s, tenant, extraction_id)
-        current = _review_out(s, e, result, fields)
+        current = _review_out(s, e, result, fields, tenant=tenant)
         if current["status"] == "approved":
             return current
         blocking = [i for i in current["issues"] if i["severity"] == "blocking"]
@@ -686,20 +786,71 @@ def approve_review(
                 code="unresolved_issues",
                 details={"issues": warnings},
             )
-        data = review.current_data(result, e.corrected_data)
+        data, entered = _current(e, result)
         s.add(
             ReviewEvent(
                 tenant_id=tenant,
                 extraction_id=e.id,
                 kind="approval",
-                new_value={"values": review.snapshot(data, fields), "acknowledged_issues": warnings},
+                new_value={
+                    "values": review.snapshot({**data, **entered}, review.all_fields(e.template)),
+                    "acknowledged_issues": warnings,
+                },
                 reviewer=body.reviewer.strip(),
                 source="review",
                 created_at=utcnow(),
             )
         )
         s.commit()
-        return _review_out(s, e, result, fields)
+        return _review_out(s, e, result, fields, tenant=tenant)
+
+
+@router.post(
+    "/extractions/{extraction_id}/review/duplicates",
+    tags=["review"],
+    responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}, 422: {"model": ErrorResponse}},
+)
+def decide_duplicate(
+    request: Request, extraction_id: str, body: DuplicateDecisionIn, tenant: str = Depends(get_tenant)
+):
+    """Resolve a possible duplicate: ``not_duplicate`` (both invoices are genuine) or
+    ``duplicate`` (this invoice repeats the other one: it is left out of accounting exports;
+    nothing is deleted). The decision, the reason and the reviewer are kept in the history; a
+    later decision on the same pair replaces it. The other invoice must be a current match."""
+    with state(request).Session() as s:
+        e, result, fields = _review_context(s, tenant, extraction_id)
+        where = _placement(s, tenant, e)
+        match = next(
+            (m for m in where["matches"] if m["other"]["extraction_id"] == body.other_extraction_id), None
+        )
+        if match is None:
+            raise Conflict(
+                "That invoice is not a possible duplicate of this one (anymore)",
+                code="not_a_duplicate_match",
+                details={"other_extraction_id": body.other_extraction_id},
+            )
+        s.add(
+            ReviewEvent(
+                tenant_id=tenant,
+                extraction_id=e.id,
+                kind="duplicate_decision",
+                field=body.other_extraction_id,
+                new_value={
+                    "other_extraction_id": body.other_extraction_id,
+                    "other_filename": match["other"]["filename"],
+                    "other_batch_id": match["other"]["batch_id"],
+                    "decision": body.decision,
+                    "reason": body.reason.strip(),
+                    "level": match["level"],
+                    "signals": match["signals"],
+                },
+                reviewer=body.reviewer.strip(),
+                source="review",
+                created_at=utcnow(),
+            )
+        )
+        s.commit()
+        return _review_out(s, e, result, fields, tenant=tenant)
 
 
 @router.get(
@@ -717,7 +868,7 @@ def export_review(
     history. Refused (409 approval_required) until the current values are approved."""
     with state(request).Session() as s:
         e, result, fields = _review_context(s, tenant, extraction_id)
-        out = _review_out(s, e, result, fields)
+        out = _review_out(s, e, result, fields, tenant=tenant)
         if out["status"] != "approved":
             raise Conflict(
                 "Approve the invoice before exporting approved values"
@@ -728,14 +879,14 @@ def export_review(
             )
         approval = out["approval"]
         values = approval["values"]
-        original = {f: (result.get("data") or {}).get(f) for f in fields}
         filename = (out["document"] or {}).get("filename") or ""
         if format == "csv":
+            csv_fields = review.approved_csv_fields(e.template)
             content = review.approved_csv(
                 result.get("schema") or {},
-                fields,
+                csv_fields,
                 values,
-                original,
+                {f: (result.get("data") or {}).get(f) for f in csv_fields},
                 approval["reviewer"],
                 approval["created_at"],
                 filename,
@@ -747,7 +898,7 @@ def export_review(
                 "extraction_id": e.id,
                 "document": filename,
                 "approved_values": values,
-                "original_values": original,
+                "original_values": {f: (result.get("data") or {}).get(f) for f in fields},
                 "approval": approval,
                 "history": out["history"],
             }

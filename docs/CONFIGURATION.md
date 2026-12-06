@@ -13,6 +13,7 @@ the defaults from `src/persistora_extract/config.py`.
 | `PERSISTORA_WEB_DIR` | none (`/app/web` in Docker) | Directory with the built web UI to serve at `/` |
 | `PERSISTORA_CORS_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Comma-separated origins allowed to call the API from a browser (empty in Docker) |
 | `PERSISTORA_RETENTION_HOURS` | `0` | Delete documents, previews and results after N hours; `0` keeps them |
+| `PERSISTORA_EXPORT_PROFILES_FILE` | none | JSON file with accounting CSV profiles (column mappings) offered next to the built-in generic one; an invalid file stops the server at start. See [exports/ACCOUNTING_CSV.md](exports/ACCOUNTING_CSV.md) |
 
 `persistora-extract serve` takes `--host` (default `127.0.0.1`), `--port` (default `8000`) and
 `--web-dir`. The Docker image binds `0.0.0.0` inside the container; Compose publishes it on

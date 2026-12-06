@@ -40,17 +40,20 @@ Base URL in the examples: `http://localhost:8000`.
 | `GET /v1/extractions/{id}/result` | Full result (data, fields, evidence, validation) |
 | `PUT /v1/extractions/{id}/corrections` | Save corrected values `{"data": {...}}`; validated, original kept, changes logged in the review history |
 | `GET /v1/extractions/{id}/export?format=json\|csv&corrected=true` | Download JSON or CSV (every field, extracted or corrected) |
-| `GET /v1/extractions/{id}/review` | Invoice review: reviewed values (problems first), validation re-run, unresolved issues, approval, history |
-| `POST /v1/extractions/{id}/review/corrections` | Correct reviewed fields `{"changes": {"tax": 52.0}, "reviewer": "Dana"}` |
+| `GET /v1/extractions/{id}/review?profile=accounting` | Invoice review: reviewed values (problems first), validation re-run, unresolved issues, approval, history, the batch and client, possible duplicates, and readiness for an accounting export profile |
+| `POST /v1/extractions/{id}/review/corrections` | Correct reviewed fields or enter accounting fields `{"changes": {"tax": 52.0, "account_code": "6100"}, "reviewer": "Dana"}` |
+| `POST /v1/extractions/{id}/review/duplicates` | Decide on a possible duplicate `{"other_extraction_id": "ext_...", "decision": "duplicate" \| "not_duplicate", "reason": "...", "reviewer": "Dana"}` |
 | `POST /v1/extractions/{id}/review/approve` | Approve `{"reviewer": "Dana", "acknowledge_issues": false}` |
 | `GET /v1/extractions/{id}/review/export?format=csv\|json` | Approved values only; `409 approval_required` until approved |
 | `DELETE /v1/extractions/{id}` | Delete one extraction |
-| `POST /v1/batches`, `GET /v1/batches`, `GET /v1/batches/{id}` | Batches of invoices: create `{"name": "..."}`, list, and one batch with its items in review-queue order, counts and the next item to review |
+| `POST /v1/clients`, `GET /v1/clients`, `GET /v1/clients/{id}`, `PATCH /v1/clients/{id}` | Client workspaces of a firm: create `{"name", "accounting_system", "default_currency"}`, list, read, change |
+| `POST /v1/batches`, `GET /v1/batches?client_id=`, `GET /v1/batches/{id}`, `PATCH /v1/batches/{id}` | Batches of invoices: create `{"name": "...", "client_id": "cli_..."}` (client optional), list (all, one client's, or `client_id=none`), one batch with its items in review-queue order, counts and the next item to review; rename or move to a client |
 | `POST /v1/batches/{id}/files` | Add one file (multipart `file`); `201` with the item, or `200` and `Batch-Duplicate: true` if the same content is already in the batch. A refused file is listed with its error. |
 | `POST /v1/batches/{id}/items/{item_id}/retry` | Extract a failed file again; `409 not_retryable` otherwise |
 | `PUT /v1/batches/{id}/position` | Remember the item the reviewer opened last `{"item_id": "bit_..."}` |
-| `GET /v1/batches/{id}/export/summary` | What the batch export would hold: approved rows and every file left out, with the reason |
-| `GET /v1/batches/{id}/export` | One CSV row per approved invoice of the batch; `409 nothing_approved` if none |
+| `GET /v1/batches/{id}/export/summary?profile=` | What the batch export would hold: approved rows and every file left out, with the reason; with `profile=accounting` also counts, every reason, the columns and the cells protected against formulas |
+| `GET /v1/batches/{id}/export?profile=` | One CSV row per approved invoice of the batch; `409 nothing_approved` if none. With `profile=accounting` (or a custom profile), the [accounting CSV](exports/ACCOUNTING_CSV.md); `409 nothing_exportable` if no invoice qualifies |
+| `GET /v1/export-profiles` | The batch export formats: the default approved CSV and each accounting profile, with columns and required values. All answer `verified_import: false` |
 | `GET /v1/templates`, `GET /v1/templates/{name}` | Built-in templates with schema and rules |
 | `POST /v1/schemas`, `GET /v1/schemas`, `GET /v1/schemas/{id}`, `DELETE /v1/schemas/{id}` | Saved custom schemas |
 | `GET /v1/settings` | Effective non-secret settings (limits, local-only, OCR engine) |
@@ -124,8 +127,10 @@ at the top left. Formats without geometry (DOCX, XLSX, CSV, TXT, HTML) have `bbo
 ## Reviewing an invoice
 
 Extractions made with the `invoice` template can be reviewed and approved before export. The
-review covers six fields: `vendor_name`, `invoice_number`, `invoice_date`, `subtotal`, `tax`
-and `total_amount`. The web UI's **Review invoice** button on a result uses these endpoints.
+review covers eight fields read from the document, `vendor_name`, `invoice_number`,
+`invoice_date`, `due_date`, `currency`, `subtotal`, `tax` and `total_amount`, and three
+**accounting fields** that only a reviewer enters: `account_code`, `tax_code` and
+`description`. The web UI's **Review invoice** button on a result uses these endpoints.
 
 ```bash
 curl http://localhost:8000/v1/extractions/ext_.../review
@@ -156,6 +161,22 @@ curl -OJ 'http://localhost:8000/v1/extractions/ext_.../review/export?format=csv'
   format adds the original values and the history.
 - **Reviewer names are typed in, not authenticated.** With API-key authentication, reviews are
   isolated per tenant like every other resource.
+- **Where a value came from.** Each field has `origin` (`document` or `entered`) and
+  `value_source`: `extracted` (as read), `corrected` (changed by a reviewer), `entered` (an
+  accounting field a reviewer typed) or `empty`. Accounting fields are never filled in
+  automatically; an empty `due_date` or accounting field is not an issue (`status: empty`).
+- **Accounting fields** take text up to 100 characters (`account_code`, `tax_code`) or 500
+  (`description`). `currency` must be a three-letter ISO 4217 code; it is stored upper case. The
+  client's default currency is offered on the review screen when the invoice shows none, and is
+  saved as the reviewer's correction only when the reviewer chooses it.
+- **The approved CSV keeps its six columns.** Due date, currency and the accounting fields go
+  into the [accounting CSV](exports/ACCOUNTING_CSV.md), not into the approved CSV, whose
+  published columns are unchanged. Editing any reviewed or accounting field after approval
+  withdraws the approval.
+- **Context.** The review also returns `batch` and `client` (when the extraction belongs to a
+  batch), `duplicates` and `duplicate_summary` (below), and `accounting`: whether the current
+  values would go into the accounting export once approved, with `problems` listing why not.
+  `?profile=` picks the profile (default `accounting`).
 
 - **Field status** `check` means the extractor returned a value but doubts it (two names could
   be the supplier, two tax lines with different amounts); its reasons are in `review_reasons`
@@ -167,7 +188,10 @@ A batch is one client's invoices for a period, reviewed one by one with the revi
 above and exported together.
 
 ```bash
-curl -H 'Content-Type: application/json' -d '{"name": "Juniper Street Bakery, November"}'   http://localhost:8000/v1/batches
+curl -H 'Content-Type: application/json' -d '{"name": "Juniper Street Bakery", "default_currency": "USD"}' \
+  http://localhost:8000/v1/clients
+curl -H 'Content-Type: application/json' -d '{"name": "November 2026", "client_id": "cli_..."}' \
+  http://localhost:8000/v1/batches
 curl -F file=@invoice-1.pdf http://localhost:8000/v1/batches/bat_.../files
 curl http://localhost:8000/v1/batches/bat_...
 curl http://localhost:8000/v1/batches/bat_.../export/summary
@@ -186,7 +210,56 @@ curl -OJ http://localhost:8000/v1/batches/bat_.../export
 - **Export.** The [approved invoices CSV](exports/APPROVED_INVOICES_CSV.md), the same columns as
   the single-invoice approved CSV, one row per approved invoice in upload order, with the values
   as approved. Not approved, changed after approval, failed and processing files are left out
-  and listed by the summary.
+  and listed by the summary. `?profile=accounting` gives the [accounting CSV](exports/ACCOUNTING_CSV.md)
+  instead; `?profile=approved` is the default file.
+
+## Clients
+
+A client is one of the firm's customers: a workspace for its batches, and the scope in which
+duplicate invoices are looked for.
+
+- `name` (1–200 characters) is unique within the tenant, ignoring case and extra spaces:
+  a second client with the same name answers `409 client_exists` with `details.client_id`.
+  `accounting_system` (up to 100 characters) is a note for the team; it does not choose the
+  export format. `default_currency` is a three-letter code or `null`.
+- `PATCH` changes only the keys sent; `null` clears an optional key. The response includes
+  `batches`, the number of the client's batches.
+- A batch without a client works as before. `PATCH /v1/batches/{id}` with `client_id` puts an
+  existing batch under a client (or `null` takes it out); its files and approvals stay.
+- **Clients are not access control.** Everyone with the tenant's API key sees every client of
+  that tenant. Tenants (API keys) remain the security boundary: another tenant's clients,
+  batches, reviews, documents and exports answer `404`, and duplicates are never looked for
+  across tenants.
+
+## Duplicate invoices
+
+Each processed invoice in a batch is compared with the other invoices of the same client (all
+its batches), or of the same batch when the batch has no client. Supplier names are compared
+after ignoring case, accents, punctuation and legal forms (`Co.`, `Ltd`, `GmbH`...); invoice
+numbers after ignoring case, spaces, punctuation and leading zeros (`INV-00042` = `inv 42`).
+
+| Level | When |
+|---|---|
+| `likely` | same supplier and same invoice number |
+| `possible` | same invoice number and the same total or date; or the same supplier, total and date |
+
+This is a heuristic check, not proof: two genuine invoices can share these values, and a
+duplicate with a misread number is missed.
+
+- `GET .../review` lists `duplicates`: each match with its `level`, the `other` invoice
+  (extraction, item, batch and file name), `signals` (supplier, number, date, currency, total:
+  this invoice's value, the other's, and whether they are the same), the latest `decision` and
+  whether it is `resolved`. In a batch, each item has a `duplicates` summary (`likely`,
+  `possible`, `unresolved`, `marked_duplicate_of`) and the batch `counts.duplicates`.
+- An invoice with an **unresolved likely** duplicate goes to the `check` group of the queue and
+  is left out of accounting exports until someone decides.
+- `POST .../review/duplicates` records the decision for the pair, with the reason and reviewer:
+  `duplicate` (this invoice is the duplicate of the other: left out of accounting exports) or
+  `not_duplicate` (both are genuine). A later decision on the same pair replaces it; the
+  history keeps both. Only a current match can be decided (`409 not_a_duplicate_match`).
+  Nothing is deleted: both files, extractions and reviews stay.
+- The default approved CSV does not change: a duplicate decision does not remove an approved
+  invoice from it.
 
 Values are checked on input: amounts as plain numbers (`52.0` or `"52.00"`, no thousands
 separators), dates as `YYYY-MM-DD`, text up to 500 characters. Anything else answers
@@ -204,6 +277,10 @@ separators), dates as `YYYY-MM-DD`, text up to 500 characters. Anything else ans
 | 409 | `conflict`, `result_not_ready` | State conflict (cancel a finished job, reused idempotency key, result not ready) |
 | 409 | `review_not_available`, `unresolved_issues`, `review_blocked`, `approval_required` | Review not offered for this template; warnings not acknowledged or blocking issues left; approved export before approval |
 | 422 | `invalid_value` | A reviewed value does not fit its field (`details.field` names it) |
+| 409 | `client_exists` | A client with that name exists in this tenant (`details.client_id`) |
+| 409 | `not_a_duplicate_match` | The duplicate decision names an invoice that is not a current match |
+| 409 | `nothing_approved`, `nothing_exportable`, `not_retryable` | Batch export with no approved invoice, accounting export with no invoice that qualifies (`details` has the counts and reasons), retry of a file that did not fail |
+| 422 | `unknown_export_profile` | `profile` names no export profile (`details.profiles` lists them) |
 | 413 | `file_too_large` | Upload exceeds `PERSISTORA_MAX_UPLOAD_MB` |
 | 415 | `unsupported_file_type` | Content is not a supported format |
 | 422 | `empty_document`, `limit_exceeded`, `invalid_schema` | Input rejected |

@@ -20,6 +20,7 @@ from sqlalchemy import text
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from .. import __version__
+from ..accounting import load_profiles
 from ..config import Settings, get_settings
 from ..db import make_engine, make_session_factory, migrate
 from ..errors import PersistoraError
@@ -27,6 +28,7 @@ from ..metrics import HTTP_LATENCY, HTTP_REQUESTS
 from ..security.redact import install_log_redaction
 from ..storage import LocalStorage
 from .batch_routes import router as batch_router
+from .client_routes import router as client_router
 from .deps import AppState, RateLimiter, hash_key
 from .routes import router
 
@@ -85,6 +87,8 @@ def create_app(settings: Settings | None = None, *, start_worker: bool | None = 
     settings = settings or get_settings()
     install_log_redaction()
     settings.data_dir.mkdir(parents=True, exist_ok=True)
+    # A broken profile file stops the server here, with the reason, instead of at export time.
+    export_profiles = load_profiles(settings.export_profiles_file)
     url = settings.resolved_database_url
     migrate(url)
     engine = make_engine(url)
@@ -96,6 +100,7 @@ def create_app(settings: Settings | None = None, *, start_worker: bool | None = 
         storage=storage,
         rate_limiter=RateLimiter(settings.rate_limit_per_minute),
         bootstrap_hashes={hash_key(k): t for t, k in settings.bootstrap_keys()},
+        export_profiles=export_profiles,
     )
     run_worker = settings.worker_enabled if start_worker is None else start_worker
 
@@ -220,6 +225,7 @@ def create_app(settings: Settings | None = None, *, start_worker: bool | None = 
 
     app.include_router(router)
     app.include_router(batch_router)
+    app.include_router(client_router)
 
     web_dir = settings.web_dir or bundled_web_dir()
     if web_dir and Path(web_dir).is_dir():

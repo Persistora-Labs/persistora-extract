@@ -19,6 +19,13 @@ Online, Xero or any other accounting product, and no such compatibility is claim
 a product's bill import will be built from a pilot firm's own import template and checked with
 a real import before it is described as compatible.
 
+This file is unchanged by the accounting workflow: the same eleven columns, and due date,
+currency and the reviewer's account code, tax code and description are **not** added to it.
+They are in the [accounting CSV](ACCOUNTING_CSV.md), a separate batch export
+(`?profile=accounting`) with its own column mapping, which also leaves out invoices with an
+unresolved duplicate warning. Invoices approved before this version still export here as they
+did.
+
 ## Format
 
 - UTF-8 without a byte order mark, comma separated, `\n` line endings, fields quoted with `"`
@@ -62,6 +69,8 @@ spreadsheet shows it instead of running it as a formula.
   failed extraction instead of adding a row.
 - A batch with no approved invoice has nothing to export: the endpoint answers
   `409 nothing_approved`.
+- A possible duplicate across batches does not remove an approved invoice from this file; the
+  accounting CSV is the export that holds them back until a reviewer decides.
 
 ## Example
 

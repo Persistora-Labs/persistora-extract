@@ -1,7 +1,9 @@
-"""Batch API (/v1/batches): upload many invoices, review them in queue order, retry failures.
+"""Batch API (/v1/batches): upload many invoices, review them in queue order, retry failures,
+and export the approved ones (the default approved CSV, or an accounting profile).
 
 Every batch, item, document and extraction carries the tenant of the API key that created it,
-and every route checks it: a batch never reaches across tenants.
+and every route checks it: a batch never reaches across tenants. A batch may belong to a client
+of the same tenant; batches made before clients existed have none and work as before.
 """
 
 from __future__ import annotations
@@ -14,15 +16,17 @@ from fastapi import APIRouter, Depends, File, Query, Request, Response, UploadFi
 from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
-from .. import batches, review
-from ..db import Batch, BatchItem, Extraction, ReviewEvent, as_utc, utcnow
+from .. import accounting, batches, review
+from ..db import Batch, BatchItem, Client, Extraction, ReviewEvent, as_utc, utcnow
 from ..errors import Conflict, InvalidRequest, NotFound, PersistoraError
 from ..pipeline import ExtractionSpec
 from ..security.filetype import detect_file_type
 from ..security.limits import check_upload_size, sanitize_filename
+from . import workspace
+from .client_routes import get_client
 from .deps import decode_cursor, encode_cursor, get_tenant, state
 from .routes import CHUNK, new_document
-from .schemas import BatchCreate, BatchPositionIn, ErrorResponse, Page
+from .schemas import BatchCreate, BatchPositionIn, BatchUpdate, ErrorResponse, Page
 
 router = APIRouter(
     prefix="/v1",
@@ -45,11 +49,15 @@ def _item(s, tenant: str, batch: Batch, item_id: str) -> BatchItem:
     return it
 
 
-def _batch_summary(b: Batch, files: int) -> dict[str, Any]:
+def _batch_summary(b: Batch, files: int, client: Client | None = None) -> dict[str, Any]:
     return {
         "object": "batch",
         "id": b.id,
         "name": b.name,
+        "client_id": b.client_id,
+        "client": {"id": client.id, "name": client.name, "default_currency": client.default_currency}
+        if client is not None
+        else None,
         "template": b.template,
         "files": files,
         "last_item_id": b.last_item_id,
@@ -87,13 +95,20 @@ def _entries(s, tenant: str, batch: Batch) -> list[tuple[BatchItem, Extraction |
     ]
 
 
-def item_views(s, tenant: str, batch: Batch) -> list[batches.ItemView]:
-    return [batches.item_view(it, e, evs) for it, e, evs in _entries(s, tenant, batch)]
+def item_views(
+    s, tenant: str, batch: Batch, dups: dict[str, dict[str, Any]] | None = None
+) -> list[batches.ItemView]:
+    dups = dups or {}
+    return [
+        batches.item_view(it, e, evs, dups.get(it.extraction_id or ""))
+        for it, e, evs in _entries(s, tenant, batch)
+    ]
 
 
 def batch_out(s, tenant: str, b: Batch) -> dict[str, Any]:
-    views = item_views(s, tenant, b)
-    out = _batch_summary(b, len(views))
+    dups = workspace.duplicate_summaries(workspace.duplicate_matches(s, tenant, b))
+    views = item_views(s, tenant, b, dups)
+    out = _batch_summary(b, len(views), workspace.client_of(s, tenant, b))
     out.update(
         counts=batches.counts(views),
         next_item_id=batches.next_to_review(views),
@@ -128,11 +143,17 @@ def create_batch(request: Request, response: Response, body: BatchCreate, tenant
             "Batches support templates with a review screen: invoice", details={"template": body.template}
         )
     with state(request).Session() as s:
-        b = Batch(tenant_id=tenant, name=body.name.strip(), template=body.template)
+        client = get_client(s, tenant, body.client_id) if body.client_id else None
+        b = Batch(
+            tenant_id=tenant,
+            name=body.name.strip(),
+            template=body.template,
+            client_id=client.id if client else None,
+        )
         s.add(b)
         s.commit()
         response.headers["Location"] = f"/v1/batches/{b.id}"
-        return _batch_summary(b, 0)
+        return _batch_summary(b, 0, client)
 
 
 @router.get("/batches", response_model=Page)
@@ -140,10 +161,17 @@ def list_batches(
     request: Request,
     limit: int = Query(20, ge=1, le=100),
     cursor: str | None = None,
+    client_id: str | None = Query(
+        None, description="Only this client's batches; 'none' lists the batches without a client"
+    ),
     tenant: str = Depends(get_tenant),
 ):
     with state(request).Session() as s:
         q = select(Batch).where(Batch.tenant_id == tenant)
+        if client_id == "none":
+            q = q.where(Batch.client_id.is_(None))
+        elif client_id:
+            q = q.where(Batch.client_id == get_client(s, tenant, client_id).id)
         if cursor:
             from sqlalchemy import and_, or_
 
@@ -159,17 +187,50 @@ def list_batches(
                 .group_by(BatchItem.batch_id)
             ).all()
         )
+        client_ids = {b.client_id for b in rows if b.client_id}
+        clients = (
+            {
+                c.id: c
+                for c in s.scalars(
+                    select(Client).where(Client.tenant_id == tenant, Client.id.in_(client_ids))
+                ).all()
+            }
+            if client_ids
+            else {}
+        )
         nxt = encode_cursor(as_utc(rows[-1].created_at), rows[-1].id) if has_more and rows else None  # type: ignore[arg-type]
         return Page(
-            data=[_batch_summary(b, files.get(b.id, 0)) for b in rows], has_more=has_more, next_cursor=nxt
+            data=[_batch_summary(b, files.get(b.id, 0), clients.get(b.client_id or "")) for b in rows],
+            has_more=has_more,
+            next_cursor=nxt,
         )
 
 
 @router.get("/batches/{batch_id}")
 def get_batch(request: Request, batch_id: str, tenant: str = Depends(get_tenant)):
-    """The batch with every file in review-queue order, the counts, and where to continue."""
+    """The batch with every file in review-queue order, the counts, and where to continue.
+    Each processed invoice carries its possible duplicates in the client's batches (``duplicates``)."""
     with state(request).Session() as s:
         return batch_out(s, tenant, _batch(s, tenant, batch_id))
+
+
+@router.patch("/batches/{batch_id}", responses={422: {"model": ErrorResponse}})
+def update_batch(request: Request, batch_id: str, body: BatchUpdate, tenant: str = Depends(get_tenant)):
+    """Rename a batch, or put it under a client (null removes the client). Only the fields sent
+    change. Its files, reviews and approvals are not touched; duplicate warnings are then looked
+    for among the new client's batches."""
+    sent = body.model_fields_set
+    with state(request).Session() as s:
+        b = _batch(s, tenant, batch_id)
+        if "name" in sent:
+            if body.name is None or not body.name.strip():
+                raise InvalidRequest("A batch needs a name", details={"field": "name"})
+            b.name = body.name.strip()
+        if "client_id" in sent:
+            b.client_id = get_client(s, tenant, body.client_id).id if body.client_id else None
+        b.updated_at = utcnow()
+        s.commit()
+        return batch_out(s, tenant, b)
 
 
 @router.post(
@@ -326,7 +387,57 @@ def set_batch_position(
 
 
 def _export_plan(s, tenant: str, b: Batch) -> batches.ExportPlan:
-    return batches.export_plan(_entries(s, tenant, b), review.review_fields(b.template) or [])
+    return batches.export_plan(_entries(s, tenant, b), b.template)
+
+
+def _profile(request: Request, name: str | None) -> accounting.Profile | None:
+    """The accounting profile asked for, or None for the default approved CSV."""
+    if name is None or name == accounting.APPROVED_PROFILE:
+        return None
+    profiles = state(request).export_profiles
+    if name not in profiles:
+        raise InvalidRequest(
+            f"Unknown export profile '{name}'",
+            code="unknown_export_profile",
+            details={"profiles": [accounting.APPROVED_PROFILE, *profiles]},
+        )
+    return profiles[name]
+
+
+def _accounting_plan(s, tenant: str, b: Batch, profile: accounting.Profile) -> accounting.AccountingPlan:
+    dups = workspace.duplicate_summaries(workspace.duplicate_matches(s, tenant, b))
+    client = workspace.client_of(s, tenant, b)
+    meta = {"batch_name": b.name, "client_name": client.name if client else None}
+    return accounting.plan(_entries(s, tenant, b), b.template, profile, dups, meta)
+
+
+PROFILE_QUERY = Query(
+    None,
+    description="Export profile: omit (or 'approved') for the default approved CSV; 'accounting' for "
+    "the generic accounting CSV; or a profile from PERSISTORA_EXPORT_PROFILES_FILE",
+)
+
+
+@router.get("/export-profiles", tags=["batches"])
+def list_export_profiles(request: Request, tenant: str = Depends(get_tenant)):
+    """The batch export formats: the default approved CSV and every accounting profile, with
+    their columns and required values. None is verified against an accounting product."""
+    default = {
+        "object": "export_profile",
+        "name": accounting.APPROVED_PROFILE,
+        "label": "Approved invoices CSV (default)",
+        "description": "docs/exports/APPROVED_INVOICES_CSV.md: our own columns, one row per approved invoice.",
+        "columns": review.approved_csv_header(review.approved_csv_fields("invoice")),
+        "required": [],
+        "builtin": True,
+        "verified_import": False,
+    }
+    return {
+        "object": "list",
+        "data": [default, *(p.to_dict() for p in state(request).export_profiles.values())],
+        "has_more": False,
+        "next_cursor": None,
+    }
 
 
 def _summary_out(b: Batch, plan: batches.ExportPlan) -> dict[str, Any]:
@@ -340,24 +451,68 @@ def _summary_out(b: Batch, plan: batches.ExportPlan) -> dict[str, Any]:
     }
 
 
-@router.get("/batches/{batch_id}/export/summary")
-def batch_export_summary(request: Request, batch_id: str, tenant: str = Depends(get_tenant)):
+@router.get("/batches/{batch_id}/export/summary", responses={422: {"model": ErrorResponse}})
+def batch_export_summary(
+    request: Request, batch_id: str, profile: str | None = PROFILE_QUERY, tenant: str = Depends(get_tenant)
+):
     """What the batch export would hold now: the approved invoices (one row each, in upload
-    order) and every file left out, with the reason. Nothing is recorded."""
+    order) and every file left out, with the reason. Nothing is recorded.
+
+    With an accounting ``profile``: the counts (total, approved, exportable, excluded), the
+    profile and its columns, every reason a file is left out (``reasons``), and every cell
+    written with a leading ' against formula injection (``modified_cells``)."""
+    prof = _profile(request, profile)
     with state(request).Session() as s:
         b = _batch(s, tenant, batch_id)
-        return _summary_out(b, _export_plan(s, tenant, b))
+        if prof is None:
+            return _summary_out(b, _export_plan(s, tenant, b))
+        return {
+            "object": "batch_export_summary",
+            "batch_id": b.id,
+            **_accounting_plan(s, tenant, b, prof).summary(),
+        }
 
 
 @router.get(
     "/batches/{batch_id}/export",
-    responses={409: {"model": ErrorResponse}, 200: {"content": {"text/csv": {}}}},
+    responses={
+        409: {"model": ErrorResponse},
+        422: {"model": ErrorResponse},
+        200: {"content": {"text/csv": {}}},
+    },
 )
-def export_batch(request: Request, batch_id: str, tenant: str = Depends(get_tenant)):
+def export_batch(
+    request: Request, batch_id: str, profile: str | None = PROFILE_QUERY, tenant: str = Depends(get_tenant)
+):
     """The approved invoices of the batch as one CSV: one row per approved invoice with its
     approved values (docs/exports/APPROVED_INVOICES_CSV.md). Invoices not approved, changed
     after approval, failed or still processing are left out; 409 nothing_approved if none is
-    approved."""
+    approved.
+
+    With an accounting ``profile`` (docs/exports/ACCOUNTING_CSV.md), approved invoices are also
+    left out when a value the profile requires is empty, an amount has more decimals than the
+    profile allows, or a likely duplicate is unresolved; 409 nothing_exportable if none is left."""
+    prof = _profile(request, profile)
+    if prof is not None:
+        with state(request).Session() as s:
+            b = _batch(s, tenant, batch_id)
+            aplan = _accounting_plan(s, tenant, b, prof)
+        if not aplan.rows:
+            raise Conflict(
+                "No invoice in this batch can be exported with this profile yet",
+                code="nothing_exportable",
+                details={"counts": aplan.summary()["counts"], "excluded": aplan.excluded},
+            )
+        return Response(
+            content=aplan.csv(),
+            media_type="text/csv; charset=utf-8",
+            headers={
+                "Content-Disposition": f'attachment; filename="{b.id}-{prof.name}.csv"',
+                "Batch-Export-Rows": str(len(aplan.rows)),
+                "Batch-Export-Excluded": str(len(aplan.excluded)),
+                "Export-Profile": prof.name,
+            },
+        )
     with state(request).Session() as s:
         b = _batch(s, tenant, batch_id)
         plan = _export_plan(s, tenant, b)

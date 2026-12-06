@@ -14,9 +14,16 @@ an acceptable price. Write down what they say and show, not what we hoped to hea
 - Ask for permission to take notes. Record only with explicit consent.
 - Do not promise accuracy, time savings or compliance. Persistora Extract is alpha software;
   invoice accuracy on real documents has not been measured yet.
-- Know what exists today: one invoice at a time, evidence for each value, corrections, and a
-  JSON or per-field CSV export. Batch upload, approval and an import file for the accounting
-  system are planned for the pilot, not built. Say so if asked.
+- Know what exists today (built and tested on fictional invoices): one workspace per client,
+  monthly batches with many files at once, a review queue with problems first, evidence for
+  each value, corrections, account code, tax code and description entered by the reviewer,
+  approval by name, duplicate warnings across a client's months, and a **generic** accounting
+  CSV with a preview of what is left out and why ([demo](BATCH_DEMO.md)).
+- Know what does not: the CSV has **not** been imported into QuickBooks Online, Xero or any
+  other product. A mapping to their system is built from the template they share and is
+  compatible only after a real import has been checked with them. No line items, no supplier
+  list, no user accounts. Accuracy and time saved on their invoices are unmeasured. Say so if
+  asked.
 
 ## 1. Context (5 minutes)
 
@@ -51,7 +58,15 @@ week. Do not ask them to explain it in the abstract.
       for testing only. It is stored outside our source code repository, is never published,
       and is deleted at the end of the pilot or on request.
 11. Could you share the import file format you use (a blank template, or a sample with fake
-    values)? Which columns are required?
+    values)? Which columns are required? Which date format, decimal separator and encoding
+    does the import expect? Are account codes and tax codes required on each bill, and where
+    do they come from (chart of accounts, supplier defaults)?
+    - Without this template there is no import to verify: it is the first blocker for the
+      pilot. Ask whether they can do a test import into a demo company or a copy of the books.
+    - For the pilot benchmark, ask the reviewer to time a few invoices both ways: typed in by
+      hand as today, and reviewed in Persistora Extract. Record seconds per invoice and file
+      name (`file,manual_seconds,assisted_seconds`). Only measured times are reported
+      (`benchmarks/pilot.py`); no saving is estimated.
 
 ## 4. Buyer and budget (5 minutes)
 
@@ -64,10 +79,12 @@ week. Do not ask them to explain it in the abstract.
 
 Describe the pilot plainly, then listen:
 
-> For 30 days we process your real batches with you. You upload invoices, check the values
-> against the highlighted evidence, correct what is wrong, and export a file your accounting
-> system imports. We measure time per invoice and how many fields you had to correct, against
-> today's process. We are testing a price of $299 per month for the firm.
+> For 30 days we process your real batches with you, on your own computer. You upload a
+> client's invoices, check the values against the highlighted evidence, correct what is wrong,
+> add the account codes, and export a file. In the first week we map that file to your
+> accounting system's import template and check a test import together. We measure time per
+> invoice and how many fields you had to correct, against today's process. We are testing a
+> price of $299 per month for the firm.
 
 15. What would the pilot have to show for you to keep paying after 30 days?
 16. Is $299 per month high, low, or about right for that result? What would you compare it
@@ -81,5 +98,6 @@ Record within 24 hours, in the pilot notes (outside this repository):
 - invoices per month, clients, people, accounting systems, current tools and their cost;
 - measured minutes per invoice, if timed;
 - whether a sample batch and import format were promised, and the permission status;
+- the accounting system, its import template status, and whether a test import is possible;
 - the buyer, and the stated price reaction in their words;
 - the next step and its date.
