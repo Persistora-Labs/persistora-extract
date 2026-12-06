@@ -3,6 +3,7 @@
 import csv
 import io
 import json
+from pathlib import Path
 
 import pytest
 
@@ -185,3 +186,11 @@ def test_unreadable_profile_file(tmp_path):
     )
     with pytest.raises(acc.ProfileError, match="defined twice"):
         acc.load_profiles(bad)
+
+
+def test_the_documented_example_profile_file_is_valid():
+    path = Path(__file__).resolve().parents[2] / "docs" / "exports" / "accounting-profile.example.json"
+    profiles = acc.load_profiles(path)
+    p = profiles["firm-bills"]
+    assert p.header[0] == "Supplier" and p.date_format == "DD/MM/YYYY"
+    assert p.to_dict()["verified_import"] is False

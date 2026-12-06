@@ -1,0 +1,26 @@
+{
+  "profiles": [
+    {
+      "name": "firm-bills",
+      "label": "Bills import (our template)",
+      "description": "Illustration only: made-up column names, not any accounting product's template.",
+      "columns": [
+        {"header": "Supplier", "source": "vendor_name"},
+        {"header": "Bill No", "source": "invoice_number"},
+        {"header": "Bill Date", "source": "invoice_date"},
+        {"header": "Due Date", "source": "due_date"},
+        {"header": "Account", "source": "account_code"},
+        {"header": "Memo", "source": "description"},
+        {"header": "Amount", "source": "total_amount"},
+        {"header": "Tax Code", "source": "tax_code"},
+        {"header": "Currency", "source": "currency"},
+        {"header": "Status", "value": "Draft"}
+      ],
+      "required": ["vendor_name", "invoice_number", "invoice_date", "total_amount", "account_code"],
+      "date_format": "DD/MM/YYYY",
+      "amount_decimals": "currency",
+      "bom": false,
+      "compatibility_note": "Example mapping; not checked with any import."
+    }
+  ]
+}

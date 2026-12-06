@@ -36,6 +36,12 @@ are optional add-ons you configure yourself.
 - **Review before export.** For invoices, a review screen lists missing and failing fields
   first, keeps the extractor's value next to every correction with the reviewer's name and the
   time, and exports a CSV of approved values only ([screenshot](docs/screenshots/review-invoice.png)).
+- **Monthly batches for bookkeeping firms.** One workspace per client; upload a month of
+  supplier invoices at once, review them problems first, enter account and tax codes, resolve
+  duplicate warnings across the client's months, and download a CSV for the accounting system
+  with every invoice left out listed and explained ([bookkeeping quickstart](docs/pilot/BOOKKEEPING_QUICKSTART.md)).
+  The accounting CSV is a generic format: no import into QuickBooks Online, Xero or another
+  product has been verified yet.
 - **Your schema, validated.** Nine built-in templates or any JSON Schema, plus cross-field
   rules: totals add up, line items multiply out, due dates follow issue dates.
 - **API, SDK, CLI and web UI** over one pipeline, in one container, under Apache-2.0 with no
@@ -205,6 +211,10 @@ See [SECURITY.md](SECURITY.md) and the [threat model](docs/security/THREAT_MODEL
   scope for this alpha.
 - The built-in rate limiter is per process; use a reverse proxy for internet-facing setups.
 - The Docker image and PostgreSQL support are verified in CI, not on every platform.
+- The accounting CSV has not been imported into any accounting product. It is a generic
+  format; a firm's own template is mapped with a profile file and is compatible only once a
+  real import has been checked. Duplicate warnings are heuristic. Reviewer names are typed in;
+  there are no user accounts or roles.
 
 ## Documentation
 
@@ -212,6 +222,7 @@ See [SECURITY.md](SECURITY.md) and the [threat model](docs/security/THREAT_MODEL
 |---|---|
 | Architecture, diagrams and decisions | [docs/architecture](docs/architecture/README.md), [ADRs](docs/adr/README.md) |
 | REST API | [docs/API.md](docs/API.md) (and `/docs` on a running server) |
+| Bookkeeping firms: clients, batches, review, accounting CSV | [docs/pilot/BOOKKEEPING_QUICKSTART.md](docs/pilot/BOOKKEEPING_QUICKSTART.md), [accounting CSV](docs/exports/ACCOUNTING_CSV.md), [approved invoices CSV](docs/exports/APPROVED_INVOICES_CSV.md) |
 | Configuration | [docs/CONFIGURATION.md](docs/CONFIGURATION.md) |
 | Troubleshooting | [docs/TROUBLESHOOTING.md](docs/TROUBLESHOOTING.md) |
 | Security | [SECURITY.md](SECURITY.md), [threat model](docs/security/THREAT_MODEL.md) |
@@ -230,8 +241,9 @@ See [SECURITY.md](SECURITY.md) and the [threat model](docs/security/THREAT_MODEL
 
 ## Roadmap and contributing
 
-Next: real-world benchmarks, a review queue, webhooks, batch processing, S3-compatible storage
-and integrations (MCP, LangChain, LlamaIndex, n8n). See [ROADMAP.md](ROADMAP.md).
+Next: measuring accuracy on permissioned pilot batches from bookkeeping firms, an import
+mapping checked against a pilot firm's accounting system, webhooks, S3-compatible storage and
+integrations (MCP, LangChain, LlamaIndex, n8n). See [ROADMAP.md](ROADMAP.md).
 
 Contributions are welcome: read [CONTRIBUTING.md](CONTRIBUTING.md) and the
 [Code of Conduct](CODE_OF_CONDUCT.md). Please never attach real customer documents to issues.
