@@ -320,3 +320,12 @@ export interface Batch extends BatchSummary {
   next_item_id: string | null;
   items: BatchItem[];
 }
+
+export interface BatchExportSummary {
+  object: "batch_export_summary";
+  batch_id: string;
+  rows: number;
+  columns: string[];
+  included: { item_id: string; filename: string; extraction_id: string }[];
+  excluded: { item_id: string; filename: string; state: BatchItemState; reason: string }[];
+}

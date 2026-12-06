@@ -264,6 +264,43 @@ def _csv_value(kind: str, value: Any) -> str:
     return _csv_safe(value)
 
 
+def approved_csv_header(fields: list[str]) -> list[str]:
+    """The columns of the approved CSV (docs/exports/approved-invoices.schema.json)."""
+    return [*fields, *APPROVED_CSV_META]
+
+
+def approved_csv_row(
+    schema: dict,
+    fields: list[str],
+    values: dict[str, Any],
+    original: dict[str, Any],
+    approved_by: str | None,
+    approved_at: str,
+    document: str,
+    extraction_id: str,
+) -> list[str]:
+    """One approved invoice as a CSV row: the approved values, which of them a reviewer
+    changed, who approved them and when, and the way back to the original extraction."""
+    corrected = [f for f in fields if not same_value(values.get(f), original.get(f))]
+    return [
+        *[_csv_value(field_kind(schema, f), values.get(f)) for f in fields],
+        _csv_safe(" ".join(corrected)),
+        _csv_safe(approved_by),
+        approved_at,
+        _csv_safe(document),
+        extraction_id,
+    ]
+
+
+def csv_document(header: list[str], rows: list[list[str]]) -> bytes:
+    """UTF-8 (no byte order mark), comma separated, LF line endings, quoted only when needed."""
+    buf = io.StringIO()
+    writer = csv.writer(buf, lineterminator="\n")
+    writer.writerow(header)
+    writer.writerows(rows)
+    return buf.getvalue().encode("utf-8")
+
+
 def approved_csv(
     schema: dict,
     fields: list[str],
@@ -275,18 +312,7 @@ def approved_csv(
     extraction_id: str,
 ) -> bytes:
     """One header row and one row per approved invoice, ready for a spreadsheet or an import."""
-    buf = io.StringIO()
-    writer = csv.writer(buf, lineterminator="\n")
-    writer.writerow([*fields, *APPROVED_CSV_META])
-    corrected = [f for f in fields if not same_value(values.get(f), original.get(f))]
-    writer.writerow(
-        [
-            *[_csv_value(field_kind(schema, f), values.get(f)) for f in fields],
-            _csv_safe(" ".join(corrected)),
-            _csv_safe(approved_by),
-            approved_at,
-            _csv_safe(document),
-            extraction_id,
-        ]
+    row = approved_csv_row(
+        schema, fields, values, original, approved_by, approved_at, document, extraction_id
     )
-    return buf.getvalue().encode("utf-8")
+    return csv_document(approved_csv_header(fields), [row])

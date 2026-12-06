@@ -1,3 +1,4 @@
+import fs from "node:fs";
 import path from "node:path";
 
 import { expect, test } from "@playwright/test";
@@ -65,4 +66,15 @@ test("batch: files in review-queue order, review from the queue, resume, retry o
   await expect(page.getByTestId("count-files")).toHaveText("4 files");
   await expect(item("invoice_missed_tax.pdf").getByTestId("review-item")).toHaveAttribute("href", reviewed!);
   await expect(page.getByTestId("count-approved")).toHaveText("1 approved");
+
+  // The batch CSV: what it holds is shown first, then one row per approved invoice.
+  await expect(page.getByTestId("export-included")).toHaveText("1 approved invoice");
+  await expect(page.getByTestId("export-excluded")).toContainText("truncated.pdf: failed to process");
+  await expect(page.getByTestId("export-excluded")).toContainText("invoice.pdf: not approved yet");
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByTestId("download-batch-csv").click()]);
+  expect(download.suggestedFilename()).toBe(`${batchId}-approved.csv`);
+  const lines = fs.readFileSync(await download.path(), "utf8").trim().split("\n");
+  expect(lines).toHaveLength(2);
+  expect(lines[1]).toContain("Larkspur Paper & Print Co.,LPP-2041,2026-11-03,650.00,52.00,702.00,tax,Dana (bookkeeper),");
+  expect(lines[1]).toContain(",invoice_missed_tax.pdf,ext_");
 });

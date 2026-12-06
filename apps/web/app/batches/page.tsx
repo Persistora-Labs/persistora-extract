@@ -4,6 +4,7 @@ import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useState } from "react";
 
+import { BatchExport } from "@/components/BatchExport";
 import { BatchScreen } from "@/components/BatchScreen";
 import { ErrorBox, Notice, PageHeader, Spinner } from "@/components/ui";
 import { api, errorText } from "@/lib/api";
@@ -81,7 +82,9 @@ function BatchDetail({ id, item }: { id: string; item: string | null }) {
           All batches
         </Link>
       </PageHeader>
-      <BatchScreen id={id} focusItem={item} />
+      <BatchScreen id={id} focusItem={item}>
+        {(b) => <BatchExport batch={b} />}
+      </BatchScreen>
     </div>
   );
 }

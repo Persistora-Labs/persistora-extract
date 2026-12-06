@@ -58,8 +58,9 @@ def _batch_summary(b: Batch, files: int) -> dict[str, Any]:
     }
 
 
-def item_views(s, tenant: str, batch: Batch) -> list[batches.ItemView]:
-    """Views of every item in the batch, loaded with one query per table."""
+def _entries(s, tenant: str, batch: Batch) -> list[tuple[BatchItem, Extraction | None, list[ReviewEvent]]]:
+    """Every item of the batch in upload order, with its current extraction and review events
+    (oldest first), loaded with one query per table."""
     items = list(
         s.scalars(
             select(BatchItem)
@@ -82,9 +83,12 @@ def item_views(s, tenant: str, batch: Batch) -> list[batches.ItemView]:
     ).all():
         events[ev.extraction_id].append(ev)
     return [
-        batches.item_view(it, extractions.get(it.extraction_id or ""), events.get(it.extraction_id or "", []))
-        for it in items
+        (it, extractions.get(it.extraction_id or ""), events.get(it.extraction_id or "", [])) for it in items
     ]
+
+
+def item_views(s, tenant: str, batch: Batch) -> list[batches.ItemView]:
+    return [batches.item_view(it, e, evs) for it, e, evs in _entries(s, tenant, batch)]
 
 
 def batch_out(s, tenant: str, b: Batch) -> dict[str, Any]:
@@ -319,3 +323,56 @@ def set_batch_position(
         b.last_item_id = body.item_id
         s.commit()
         return {"object": "batch_position", "batch_id": b.id, "last_item_id": b.last_item_id}
+
+
+def _export_plan(s, tenant: str, b: Batch) -> batches.ExportPlan:
+    return batches.export_plan(_entries(s, tenant, b), review.review_fields(b.template) or [])
+
+
+def _summary_out(b: Batch, plan: batches.ExportPlan) -> dict[str, Any]:
+    return {
+        "object": "batch_export_summary",
+        "batch_id": b.id,
+        "rows": len(plan.rows),
+        "columns": plan.header,
+        "included": plan.included,
+        "excluded": plan.excluded,
+    }
+
+
+@router.get("/batches/{batch_id}/export/summary")
+def batch_export_summary(request: Request, batch_id: str, tenant: str = Depends(get_tenant)):
+    """What the batch export would hold now: the approved invoices (one row each, in upload
+    order) and every file left out, with the reason. Nothing is recorded."""
+    with state(request).Session() as s:
+        b = _batch(s, tenant, batch_id)
+        return _summary_out(b, _export_plan(s, tenant, b))
+
+
+@router.get(
+    "/batches/{batch_id}/export",
+    responses={409: {"model": ErrorResponse}, 200: {"content": {"text/csv": {}}}},
+)
+def export_batch(request: Request, batch_id: str, tenant: str = Depends(get_tenant)):
+    """The approved invoices of the batch as one CSV: one row per approved invoice with its
+    approved values (docs/exports/APPROVED_INVOICES_CSV.md). Invoices not approved, changed
+    after approval, failed or still processing are left out; 409 nothing_approved if none is
+    approved."""
+    with state(request).Session() as s:
+        b = _batch(s, tenant, batch_id)
+        plan = _export_plan(s, tenant, b)
+    if not plan.rows:
+        raise Conflict(
+            "No invoice in this batch is approved yet",
+            code="nothing_approved",
+            details={"excluded": len(plan.excluded)},
+        )
+    return Response(
+        content=review.csv_document(plan.header, plan.rows),
+        media_type="text/csv; charset=utf-8",
+        headers={
+            "Content-Disposition": f'attachment; filename="{b.id}-approved.csv"',
+            "Batch-Export-Rows": str(len(plan.rows)),
+            "Batch-Export-Excluded": str(len(plan.excluded)),
+        },
+    )

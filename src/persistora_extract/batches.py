@@ -9,6 +9,7 @@ review in :mod:`persistora_extract.review`, so a batch adds no second way to cha
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import UTC
 from typing import Any
 
 from . import review
@@ -162,3 +163,74 @@ def next_to_review(views: list[ItemView], after: str | None = None) -> str | Non
         if v.group in (GROUP_BLOCKING, GROUP_CHECK, GROUP_READY) and v.data["id"] != after:
             return v.data["id"]
     return None
+
+
+# Why a file is left out of the batch export, by item state.
+EXCLUDED_BECAUSE = {
+    "not_reviewed": "not approved yet",
+    "in_review": "not approved yet",
+    "changed_after_approval": "changed after approval: approve it again",
+    PROCESSING: "still processing",
+    FAILED: "failed to process",
+    REJECTED: "refused at upload",
+    REMOVED: "document deleted",
+}
+
+
+@dataclass
+class ExportPlan:
+    """What a batch export holds: approved rows in upload order, and every file left out."""
+
+    header: list[str]
+    rows: list[list[str]]
+    included: list[dict[str, Any]]
+    excluded: list[dict[str, Any]]
+
+
+def export_plan(entries: list[tuple[Any, Any | None, list[Any]]], fields: list[str]) -> ExportPlan:
+    """Rows of the approved CSV for a batch, one per approved invoice.
+
+    ``entries`` are (BatchItem, current Extraction or None, its review events oldest first),
+    in upload order. A row holds the values of the item's latest approval (the snapshot taken
+    when it was approved), never values edited since. An item has one current extraction (a
+    retry replaces it), and a file added twice is one item, so no invoice is in two rows.
+    """
+    rows: list[list[str]] = []
+    included: list[dict[str, Any]] = []
+    excluded: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for item, extraction, events in entries:
+        view = item_view(item, extraction, events)
+        state = view.data["state"]
+        status, approval = review.review_status(events, fields) if state in REVIEW_STATES else (state, None)
+        if status != "approved" or approval is None or extraction is None or extraction.id in seen:
+            excluded.append(
+                {
+                    "item_id": item.id,
+                    "filename": item.filename,
+                    "state": state,
+                    "reason": EXCLUDED_BECAUSE.get(state, state),
+                }
+            )
+            continue
+        seen.add(extraction.id)
+        result = extraction.result or {}
+        values = (approval.new_value or {}).get("values") or {}
+        original = {f: (result.get("data") or {}).get(f) for f in fields}
+        approved_at = approval.created_at
+        if approved_at.tzinfo is None:
+            approved_at = approved_at.replace(tzinfo=UTC)
+        rows.append(
+            review.approved_csv_row(
+                result.get("schema") or {},
+                fields,
+                values,
+                original,
+                approval.reviewer,
+                approved_at.isoformat(),
+                item.filename,
+                extraction.id,
+            )
+        )
+        included.append({"item_id": item.id, "filename": item.filename, "extraction_id": extraction.id})
+    return ExportPlan(review.approved_csv_header(fields), rows, included, excluded)

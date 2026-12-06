@@ -1,22 +1,6 @@
 "use client";
 
-import type {
-  Batch,
-  BatchItem,
-  BatchSummary,
-  DocumentInfo,
-  Extraction,
-  ExtractionResult,
-  JsonSchema,
-  Page,
-  ProviderStatus,
-  ReviewState,
-  Sample,
-  SavedSchema,
-  ServerSettings,
-  TemplateDetail,
-  TemplateSummary,
-} from "./types";
+import type { Batch, BatchExportSummary, BatchItem, BatchSummary, DocumentInfo, Extraction, ExtractionResult, JsonSchema, Page, ProviderStatus, ReviewState, Sample, SavedSchema, ServerSettings, TemplateDetail, TemplateSummary } from "./types";
 
 const BASE_KEY = "persistora.apiBase";
 const KEY_KEY = "persistora.apiKey";
@@ -184,6 +168,8 @@ export const api = {
   retryBatchItem: (id: string, itemId: string) => json<BatchItem>(`/v1/batches/${id}/items/${itemId}/retry`, { method: "POST" }),
   setBatchPosition: (id: string, itemId: string) =>
     json<{ last_item_id: string }>(`/v1/batches/${id}/position`, { method: "PUT", ...body({ item_id: itemId }) }),
+  batchExportSummary: (id: string) => json<BatchExportSummary>(`/v1/batches/${id}/export/summary`),
+  downloadBatchCsv: (id: string) => saveFile(`/v1/batches/${id}/export`, `${id}-approved.csv`),
 
   schemas: () => json<Page<SavedSchema>>("/v1/schemas?limit=100").then((r) => r.data),
   createSchema: (name: string, schema: JsonSchema, rules: Record<string, unknown>[], description = "") =>
