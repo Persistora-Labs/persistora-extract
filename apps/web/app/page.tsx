@@ -91,7 +91,7 @@ const COMPARISON: { row: string; ours: string; cloud: string; hosted: string; os
   },
   {
     row: "Maturity",
-    ours: "Alpha. Measured on synthetic documents and one set of real receipts",
+    ours: "Beta. Measured on synthetic documents and one set of real receipts",
     cloud: "Production services",
     hosted: "Production services",
     oss: "Established projects with large communities",
@@ -135,7 +135,7 @@ function SelfHostedHome() {
   return (
     <div>
       <section className="pt-14 pb-10 text-center">
-        <p className="pill mx-auto bg-brand-50 text-brand-700">Open source · self-hosted · alpha</p>
+        <p className="pill mx-auto bg-brand-50 text-brand-700">Open source · self-hosted · beta</p>
         <h1 className="mx-auto mt-4 max-w-3xl text-4xl font-semibold tracking-tight text-slate-900 sm:text-5xl">
           Any document. Structured data. Your infrastructure.
         </h1>
@@ -304,7 +304,7 @@ function SelfHostedHome() {
       </section>
 
       <section className="card mb-4 p-6">
-        <h2 className="text-lg font-semibold text-slate-900">What this alpha is, and is not</h2>
+        <h2 className="text-lg font-semibold text-slate-900">What this beta is, and is not</h2>
         <ul className="mt-3 grid gap-2 text-sm text-slate-700 md:grid-cols-2">
           <li>✓ Native and scanned PDF, PNG and JPEG; DOCX, XLSX, CSV, TXT and HTML.</li>
           <li>✓ Templates for invoices, receipts, purchase orders and six more document types.</li>

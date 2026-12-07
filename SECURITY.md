@@ -2,11 +2,11 @@
 
 ## Supported versions
 
-Persistora Extract is in **alpha**. Security fixes go into the latest release only.
+Persistora Extract is in **beta**. Security fixes go into the latest release only.
 
 | Version | Supported |
 |---|---|
-| 0.1.x (alpha) | yes |
+| 0.1.x (beta) | yes |
 | older | no |
 
 ## Reporting a vulnerability

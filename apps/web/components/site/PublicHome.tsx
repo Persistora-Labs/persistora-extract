@@ -46,7 +46,7 @@ const IN_RELEASE = [
   "Optional local or cloud AI models you configure (experimental, not benchmarked)",
 ];
 
-const ON_MAIN = [
+const FOR_BOOKKEEPERS = [
   "Invoice review, correction and approval",
   "Monthly batches per client with a review queue",
   "Duplicate warnings and a generic accounting CSV (no import into an accounting product verified yet)",
@@ -166,14 +166,11 @@ export function PublicHome() {
                 </li>
               ))}
             </ul>
-            <h3 className="mt-7 text-base font-semibold text-slate-950">On main, not yet released</h3>
-            <p className="mt-1 text-slate-500">
-              For bookkeeping firms. To try these, clone without <code className="text-slate-700">--branch</code>.
-            </p>
+            <h3 className="mt-7 text-base font-semibold text-slate-950">For bookkeeping firms</h3>
             <ul className="mt-3 space-y-2">
-              {ON_MAIN.map((item) => (
+              {FOR_BOOKKEEPERS.map((item) => (
                 <li key={item} className="flex gap-2.5">
-                  <DotIcon />
+                  <CheckIcon />
                   <span>{item}</span>
                 </li>
               ))}
@@ -234,14 +231,6 @@ function CheckIcon() {
   return (
     <svg aria-hidden viewBox="0 0 20 20" className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600" fill="none" stroke="currentColor" strokeWidth="2.5">
       <path d="m4.5 10.5 3.5 3.5 7.5-8" strokeLinecap="round" strokeLinejoin="round" />
-    </svg>
-  );
-}
-
-function DotIcon() {
-  return (
-    <svg aria-hidden viewBox="0 0 20 20" className="mt-0.5 h-4 w-4 shrink-0 text-slate-400" fill="currentColor">
-      <circle cx="10" cy="10" r="3.5" />
     </svg>
   );
 }

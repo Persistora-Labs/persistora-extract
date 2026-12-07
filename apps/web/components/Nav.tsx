@@ -43,7 +43,7 @@ export function Nav() {
             P
           </span>
           Persistora Extract
-          <span className="pill bg-amber-100 text-amber-800">alpha</span>
+          <span className="pill bg-amber-100 text-amber-800">beta</span>
         </Link>
         <nav className="hidden flex-1 items-center gap-1 md:flex" aria-label="Main">
           {LINKS.map((l) => (

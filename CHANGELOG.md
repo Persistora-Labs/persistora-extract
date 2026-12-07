@@ -7,6 +7,11 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0-beta.1] - 2026-12-07
+
+First beta, for supervised pilots with bookkeeping firms. Release notes:
+[docs/releases/v0.1.0-beta.1.md](docs/releases/v0.1.0-beta.1.md).
+
 ### Added
 
 - **Safe approval** (beta stabilisation). Every review response has `version`, the number of
@@ -161,7 +166,7 @@ Other changes:
   changes. Unlabelled controls got labels; a page preview that failed no longer marks later
   pages as unavailable; spaces typed in a schema field name become `_` instead of vanishing.
 - **Public website.** The home page leads with the interactive demo ("Try the demo", "Run
-  locally"), the install commands are pinned to `v0.1.0-alpha.1`, and features that are on
+  locally"), the install commands are pinned to the release (`v0.1.0-beta.1`), and features that are on
   `main` but not released are labelled as such. Each page has its own title, description and
   canonical URL, with a social preview image; app-only notice pages name the page, say whether it
   is released, and are not indexed. Mobile menu closes with Escape; code blocks keep the copy
@@ -279,5 +284,6 @@ First public alpha. Everything below is implemented and covered by automated tes
   formulas are out of scope for this alpha.
 - See [SECURITY.md](SECURITY.md) and `docs/security/THREAT_MODEL.md` for security limitations.
 
-[Unreleased]: https://github.com/Persistora-Labs/persistora-extract/compare/v0.1.0-alpha.1...HEAD
+[Unreleased]: https://github.com/Persistora-Labs/persistora-extract/compare/v0.1.0-beta.1...HEAD
+[0.1.0-beta.1]: https://github.com/Persistora-Labs/persistora-extract/compare/v0.1.0-alpha.1...v0.1.0-beta.1
 [0.1.0-alpha.1]: https://github.com/Persistora-Labs/persistora-extract/releases/tag/v0.1.0-alpha.1

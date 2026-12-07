@@ -105,7 +105,7 @@ export function SiteHeader() {
           </nav>
         )}
         <p className="border-t border-amber-200 bg-amber-50 px-4 py-1.5 text-center text-xs text-amber-950 sm:text-sm" data-testid="release-status">
-          <strong className="font-semibold">Alpha software.</strong> Latest release{" "}
+          <strong className="font-semibold">Beta software.</strong> Latest release{" "}
           <a href={LINKS.release} className="site-focus rounded-sm font-medium underline underline-offset-2">
             {RELEASE}
           </a>
@@ -138,7 +138,7 @@ export function SiteFooter() {
             Persistora Extract
           </div>
           <p className="mt-3 max-w-md">
-            Open source under Apache-2.0. Alpha software from Persistora Labs. This website is static: no account, cookies,
+            Open source under Apache-2.0. Beta software from Persistora Labs. This website is static: no account, cookies,
             analytics or uploads.
           </p>
           <p className="mt-2">
@@ -198,7 +198,8 @@ const PAGE_NAMES: Record<string, string> = {
 };
 
 /** App pages added after the release the install commands are pinned to. */
-const UNRELEASED = new Set(["/batches", "/clients", "/review"]);
+// Empty while every app page is in the release; add a route here when a page lands on main first.
+const UNRELEASED = new Set<string>([]);
 
 /** On the public website, pages that need the API explain how to run it instead of calling a backend. */
 export function PublicRouteGuard({ children }: { children: React.ReactNode }) {
