@@ -279,9 +279,19 @@ class ParsedDate:
     ambiguous: bool = False
 
 
-def _year(y: str) -> int:
+def _year(y: str, today: date | None = None) -> int:
+    """A four-digit year as printed; a two-digit year in the century that puts it at most 80
+    years before or 20 years after today ("99" is 1999 and "24" is 2024, read in 2026)."""
     v = int(y)
-    return v + 2000 if v < 100 and len(y) == 2 else v
+    if len(y) != 2:
+        return v
+    current = (today or date.today()).year
+    year = current - current % 100 + v
+    if year > current + 20:
+        year -= 100
+    elif year < current - 80:
+        year += 100
+    return year
 
 
 def _safe_date(y: int, m: int, d: int) -> date | None:
