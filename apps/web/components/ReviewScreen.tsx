@@ -166,7 +166,7 @@ export function ReviewScreen({ result, onChange }: { result: ExtractionResult; o
       apply(await api.reviewApprove(id, reviewer.trim(), ack));
       onChange?.();
       setAck(false);
-      setMessage("Invoice approved. The approved CSV is ready to download.");
+      setMessage("Invoice approved. The approved CSV and JSON are ready to download.");
     });
 
   const decide = (match: DuplicateMatch, decision: DuplicateDecision, reason: string) =>
@@ -222,15 +222,29 @@ export function ReviewScreen({ result, onChange }: { result: ExtractionResult; o
             >
               Download approved CSV
             </button>
-            <button className="btn-secondary" onClick={() => run("original", () => api.download(id, "json", false))} disabled={!!busy}>
-              Original extraction (JSON)
+            <button
+              className="btn-secondary"
+              onClick={() => run("json", () => api.downloadApproved(id, "json"))}
+              disabled={!review.can_export || !!busy}
+              data-testid="download-approved-json"
+            >
+              Download approved JSON
+            </button>
+            <button
+              className="btn-secondary"
+              onClick={() => run("original", () => api.download(id, "json", false))}
+              disabled={!!busy}
+              title="What the extractor read, before any correction or approval. Not the approved values."
+              data-testid="download-original"
+            >
+              Extractor&apos;s original values, not reviewed (JSON)
             </button>
           </div>
           {!review.can_export && (
             <p className="mt-2 text-xs text-slate-500">
               {review.status === "changed_after_approval"
                 ? "A value changed after approval. Approve the invoice again to export it."
-                : "The approved CSV is available once the invoice is approved."}
+                : "The approved CSV and JSON are available once the invoice is approved."}
             </p>
           )}
           {message && (

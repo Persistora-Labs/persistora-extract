@@ -68,6 +68,16 @@ test("review: a missed tax is entered from the page, approved, kept after reload
   expect(lines[0]).toBe(CSV_HEADER);
   expect(lines[1]).toContain("Larkspur Paper & Print Co.,LPP-2041,2026-11-03,650.00,52.00,702.00,tax,Dana (bookkeeper),");
 
+  // The approved JSON holds the corrected values too. The extractor's original output is a
+  // separate download, named so nobody takes it for the approved values.
+  const [jsonDl] = await Promise.all([page.waitForEvent("download"), page.getByTestId("download-approved-json").click()]);
+  expect(jsonDl.suggestedFilename()).toBe(`${extractionId}-approved.json`);
+  const approvedJson = JSON.parse(fs.readFileSync(await jsonDl.path(), "utf8"));
+  expect(Number(approvedJson.approved_values.tax)).toBe(52);
+  expect(Number(approvedJson.approved_values.total_amount)).toBe(702);
+  expect(approvedJson.original_values.tax).toBeNull();
+  await expect(page.getByTestId("download-original")).toHaveText(/original values, not reviewed/);
+
   // A second reviewer sees what the extractor returned and what changed; the original is intact.
   await expect(page.getByTestId("review-field-tax").getByTestId("original-value")).toHaveText("nothing");
   await expect(page.getByTestId("review-history").getByTestId("history-entry")).toHaveCount(2);
@@ -80,8 +90,10 @@ test("review: a missed tax is entered from the page, approved, kept after reload
   await page.getByTestId("save-review").click();
   await expect(page.getByTestId("review-status")).toHaveText("Changed after approval");
   await expect(page.getByTestId("download-approved")).toBeDisabled();
+  await expect(page.getByTestId("download-approved-json")).toBeDisabled();
   expect((await request.get(`/v1/extractions/${extractionId}/review/export`)).status()).toBe(409);
   await page.getByTestId("approve").click();
   await expect(page.getByTestId("review-status")).toHaveText("Approved");
   await expect(page.getByTestId("download-approved")).toBeEnabled();
+  await expect(page.getByTestId("download-approved-json")).toBeEnabled();
 });

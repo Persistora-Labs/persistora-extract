@@ -153,7 +153,9 @@ export const api = {
       method: "POST",
       ...body({ reviewer, acknowledge_issues: acknowledgeIssues }),
     }),
-  downloadApproved: (id: string) => saveFile(`/v1/extractions/${id}/review/export?format=csv`, `${id}-approved.csv`),
+  /** The approved values only (refused until the invoice is approved): CSV row or JSON. */
+  downloadApproved: (id: string, format: "csv" | "json" = "csv") =>
+    saveFile(`/v1/extractions/${seg(id)}/review/export?format=${format}`, `${id}-approved.${format}`),
 
   /** Batches, newest first; with a client id only that client's, with "none" those without a client. Every page. */
   batches: (clientId?: string) => listAll<BatchSummary>("/v1/batches", clientId ? { client_id: clientId } : {}),
