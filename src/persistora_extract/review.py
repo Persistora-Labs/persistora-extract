@@ -8,15 +8,13 @@ extraction's ``corrected_data``), and every change and approval is appended to t
 from __future__ import annotations
 
 import copy
-import csv
-import io
 import math
 import re
 from datetime import date
 from decimal import Decimal
 from typing import Any
 
-from .export import _csv_safe, decimal_text
+from .export import _csv_safe, csv_text, decimal_text
 from .validation import run_rules, validate_instance
 
 # Fields read from the document that a reviewer checks and approves, per template, in the order a
@@ -421,12 +419,9 @@ def approved_csv_row(
 
 
 def csv_document(header: list[str], rows: list[list[str]]) -> bytes:
-    """UTF-8 (no byte order mark), comma separated, LF line endings, quoted only when needed."""
-    buf = io.StringIO()
-    writer = csv.writer(buf, lineterminator="\n")
-    writer.writerow(header)
-    writer.writerows(rows)
-    return buf.getvalue().encode("utf-8")
+    """UTF-8 (no byte order mark), comma separated, LF line endings, quoted only when needed: a
+    comma, quote or line break, and also a ";" or a tab (export.csv_text)."""
+    return csv_text([header, *rows]).encode("utf-8")
 
 
 def approved_csv(

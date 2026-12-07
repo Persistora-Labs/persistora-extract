@@ -2,15 +2,18 @@
 
 from __future__ import annotations
 
-import csv
-import io
 import json
 import re
+from collections.abc import Iterable
 from decimal import Decimal, localcontext
 from typing import Any
 
 _FORMULA_PREFIX = ("=", "+", "-", "@", "\t", "\r")
 _NUMERIC = re.compile(r"^-?\d+(?:\.\d+)?$")
+# A spreadsheet that splits cells on ";" or a tab (a ";" list separator, a paste) starts a new
+# cell after each of them, and one that ignores quotes starts a new row after a line break.
+_SEGMENT_SPLIT = re.compile(r"([;\t\r\n]+)")
+_NEEDS_QUOTES = re.compile(r'[,";\t\r\n]')
 
 
 def decimal_text(value: int | float, min_places: int = 0) -> str:
@@ -31,7 +34,11 @@ def decimal_text(value: int | float, min_places: int = 0) -> str:
 
 
 def _csv_safe(value: Any) -> str:
-    """Neutralise spreadsheet formula injection (OWASP CSV injection guidance)."""
+    """Neutralise spreadsheet formula injection (OWASP CSV injection guidance).
+
+    Every part of the text that a spreadsheet could read as a cell of its own (the start, and
+    what follows a ";", a tab or a line break) and that starts with = + - @ (after spaces) gets a
+    leading "'". A cell that is a plain number, negative ones included, stays a number."""
     if value is None:
         return ""
     if isinstance(value, bool):
@@ -41,9 +48,26 @@ def _csv_safe(value: Any) -> str:
     if isinstance(value, list | dict):
         value = json.dumps(value, ensure_ascii=False)
     text = str(value)
-    if text.startswith(_FORMULA_PREFIX) and not _NUMERIC.match(text):
-        return "'" + text
-    return text
+    if _NUMERIC.match(text):
+        return text
+    if text.lstrip(" ").startswith(_FORMULA_PREFIX):
+        text = "'" + text
+    parts = _SEGMENT_SPLIT.split(text)
+    for i in range(2, len(parts), 2):  # the parts that follow a separator
+        if parts[i].lstrip(" ").startswith(_FORMULA_PREFIX[:4]):
+            parts[i] = "'" + parts[i]
+    return "".join(parts)
+
+
+def _csv_cell(cell: str) -> str:
+    """A cell quoted when it holds a comma, quote or line break (as the csv module does) and also
+    when it holds a ";" or a tab, so a spreadsheet using either as separator keeps it whole."""
+    return '"' + cell.replace('"', '""') + '"' if _NEEDS_QUOTES.search(cell) else cell
+
+
+def csv_text(rows: Iterable[list[str]]) -> str:
+    """Comma separated, LF line endings, quotes doubled; cells are written as given."""
+    return "".join(",".join(_csv_cell(c) for c in row) + "\n" for row in rows)
 
 
 def export_payload(result: dict[str, Any], corrected: dict[str, Any] | None = None) -> dict[str, Any]:
@@ -84,9 +108,7 @@ def to_csv(result: dict[str, Any], corrected: dict[str, Any] | None = None) -> b
     """One row per field path: value plus evidence, method, validation and quality."""
     data = corrected if corrected is not None else result.get("data") or {}
     fields = {f["path"]: f for f in result.get("fields", [])}
-    buf = io.StringIO()
-    writer = csv.writer(buf, lineterminator="\n")
-    writer.writerow(
+    rows: list[list[str]] = [
         [
             "field",
             "value",
@@ -100,15 +122,15 @@ def to_csv(result: dict[str, Any], corrected: dict[str, Any] | None = None) -> b
             "evidence_text",
             "corrected",
         ]
-    )
+    ]
     for path, value in _flatten(data):
         f = fields.get(path, {})
         ev = f.get("evidence") or {}
         original = f.get("value")
         was_corrected = corrected is not None and path in fields and original != value
-        writer.writerow(
+        rows.append(
             [
-                path,
+                _csv_safe(path),
                 _csv_safe(value),
                 "corrected"
                 if was_corrected
@@ -123,4 +145,4 @@ def to_csv(result: dict[str, Any], corrected: dict[str, Any] | None = None) -> b
                 "true" if was_corrected else "false",
             ]
         )
-    return buf.getvalue().encode("utf-8")
+    return csv_text(rows).encode("utf-8")

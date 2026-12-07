@@ -1,21 +1,24 @@
-"""Review integrity over the API: versions, atomic approval, exact decimals.
+"""Review integrity over the API: versions, atomic approval, exact decimals, safe CSV cells.
 
 Regression tests for:
 - an approval that recorded stale values when a correction committed while it ran;
 - the review ``version`` / approve ``expected_version`` contract (409 review_changed);
 - the approved CSV rounding amounts with float formatting (10.005 -> 10.01) and corrections
-  with more than four decimals being rounded silently.
+  with more than four decimals being rounded silently;
+- spreadsheet formulas hidden after a ``;`` in a cell of any CSV export.
 """
 
 import csv
 import io
+import re
 import threading
 
 import pytest
 
 from persistora_extract import review
 from persistora_extract.api import routes
-from tests.conftest import upload, wait_done
+from tests.conftest import load_fixture, upload, wait_done
+from tests.integration.test_batches import add, wait_batch
 
 # Fictional: 650.00 + "State levy (8%)" 52.00 = 702.00, a tax wording the engine does not read.
 DEMO = "invoice_missed_tax.pdf"
@@ -173,3 +176,70 @@ def test_four_decimals_are_accepted_as_entered(client):
     assert (
         r.status_code == 200 and next(f for f in r.json()["fields"] if f["path"] == "tax")["value"] == 52.1234
     )
+
+
+# --- formula injection after a ";" -------------------------------------------------------------
+
+_TRIGGER = re.compile(r"^\s*[=+\-@]")
+_PLAIN_NUMBER = re.compile(r"^-?\d+(?:\.\d+)?$")
+
+
+def assert_no_formula(content: str) -> None:
+    for delimiter in (",", ";"):
+        for record in csv.reader(io.StringIO(content), delimiter=delimiter):
+            for cell in record:
+                assert not _TRIGGER.match(cell) or _PLAIN_NUMBER.match(cell.strip()), (delimiter, cell)
+
+
+def test_no_export_hides_a_formula_after_a_semicolon(client):
+    batch = client.post("/v1/batches", json={"name": "Maple;=1+1;Bakery"}).json()
+    item = add(client, batch["id"], DEMO, load_fixture(DEMO)).json()
+    wait_batch(client, batch["id"])
+    ext = item["extraction_id"]
+    assert (
+        correct(
+            client,
+            ext,
+            {
+                "vendor_name": "Maple;=1+1;Bakery",
+                "invoice_number": "INV;  @SUM(A1)",
+                "tax": "52.00",
+                "currency": "USD",
+                "account_code": "6100;-2+3",
+                "description": "Flour\t=cmd|' /C calc'!A0",
+            },
+        ).status_code
+        == 200
+    )
+    assert approve(client, ext, reviewer="Dana;=HYPERLINK(1)").status_code == 200
+
+    exports = {
+        "extraction CSV": client.get(f"/v1/extractions/{ext}/export", params={"format": "csv"}),
+        "approved CSV": client.get(f"/v1/extractions/{ext}/review/export"),
+        "batch CSV": client.get(f"/v1/batches/{batch['id']}/export"),
+        "accounting CSV": client.get(f"/v1/batches/{batch['id']}/export", params={"profile": "accounting"}),
+    }
+    for name, r in exports.items():
+        assert r.status_code == 200, (name, r.text)
+        assert_no_formula(r.text)
+        assert '"Maple;\'=1+1;Bakery"' in r.text, name  # quoted, and the formula part neutralised
+
+    summary = client.get(f"/v1/batches/{batch['id']}/export/summary", params={"profile": "accounting"}).json()
+    modified = {c["column"] for c in summary["modified_cells"]}
+    assert {"supplier_name", "invoice_number", "account_code", "description"} <= modified
+
+
+def test_negative_amounts_stay_numbers_in_the_csv(client):
+    ext = extract(client)
+    assert (
+        correct(client, ext, {"tax": "-52.00", "total_amount": "-702.00", "subtotal": "-650.00"}).status_code
+        == 200
+    )
+    assert approve(client, ext).status_code == 200
+    [row] = list(csv.DictReader(io.StringIO(client.get(f"/v1/extractions/{ext}/review/export").text)))
+    assert (row["subtotal"], row["tax"], row["total_amount"]) == ("-650.00", "-52.00", "-702.00")
+    cells = {
+        r[0]: r[1]
+        for r in csv.reader(io.StringIO(client.get(f"/v1/extractions/{ext}/export?format=csv").text))
+    }
+    assert cells["total_amount"] == "-702.0"

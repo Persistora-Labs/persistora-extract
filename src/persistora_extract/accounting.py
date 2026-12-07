@@ -535,8 +535,9 @@ def plan(
                     "item_id": item.id,
                     "filename": item.filename,
                     "column": header,
-                    "note": "starts with = + - @ or a control character: written with a leading ' so a "
-                    "spreadsheet shows it instead of running it as a formula",
+                    "note": "starts with = + - @ or a control character, or has a part after a ; a tab "
+                    "or a line break that does: written with a leading ' there so a spreadsheet shows "
+                    "it instead of running it as a formula",
                 }
             )
     return out
