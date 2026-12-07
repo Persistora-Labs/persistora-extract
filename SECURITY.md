@@ -54,7 +54,8 @@ points:
 - **Local-only by default.** Unless `PERSISTORA_LOCAL_ONLY=false`, every provider request must
   go to a loopback or private address; the check runs on each request, redirects are not
   followed, and proxy settings (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, the Windows system
-  proxy) are ignored so a proxy cannot carry document text off the machine.
+  proxy) are ignored so a proxy cannot carry document text off the machine. With
+  `PERSISTORA_LOCAL_ONLY=false` proxy settings apply again, for networks that need one.
 - **Secrets stay on the server.** Provider keys are read from the environment, never returned by
   the API, never sent to the browser and redacted from errors and logs.
 - **Authentication is off by default** for local use, and turns on as soon as

@@ -24,7 +24,7 @@ or when `PERSISTORA_ALLOWED_HOSTS` names a non-loopback host while authenticatio
 
 | Variable | Default | Description |
 |---|---|---|
-| `PERSISTORA_LOCAL_ONLY` | `true` | Refuse every provider endpoint that is not loopback, private or link-local. Provider requests never use `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY` or the system proxy |
+| `PERSISTORA_LOCAL_ONLY` | `true` | Refuse every provider endpoint that is not loopback, private or link-local. While on, provider requests never use `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY` or the system proxy (with `false` they do) |
 | `PERSISTORA_AUTH_ENABLED` | `false`, or `true` when `PERSISTORA_API_KEYS` is set | Require an API key on `/v1` endpoints and `/metrics`. Setting `PERSISTORA_API_KEYS` turns it on; an explicit `PERSISTORA_AUTH_ENABLED=false` keeps it off (the server logs a warning at startup) |
 | `PERSISTORA_API_KEYS` | none | Bootstrap keys `tenant:key,tenant2:key2` (hashed in memory); turns authentication on. Keys shorter than 16 characters log a warning. Or use `persistora-extract keys create` (with `PERSISTORA_AUTH_ENABLED=true`) |
 | `PERSISTORA_ALLOWED_HOSTS` | `localhost,127.0.0.1,[::1]` | Host names the server answers to (comma list; ports ignored; `*.example.com` matches subdomains; `*` turns the check off). Other `Host` headers get `400 invalid_host`. Add your hostname or LAN IP when the server is reached by another name, e.g. behind a reverse proxy. `/health` and `/ready` answer any Host |
