@@ -878,7 +878,11 @@ def _to_field_result(path: str, cand: Candidate | None, method_prefix: str = "de
     if cand.ambiguous:
         signals.append("ambiguous_parse")
     score = cand.score
-    if cand.review:
+    review = list(cand.review)
+    doubt = _ambiguity_review(cand)
+    if doubt and doubt not in review:
+        review.append(doubt)
+    if review:
         signals.append("needs_review")
     return FieldResult(
         path=path,
@@ -888,8 +892,27 @@ def _to_field_result(path: str, cand: Candidate | None, method_prefix: str = "de
         evidence=Evidence(page=cand.page, text=cand.text[:500], bbox=cand.bbox),
         quality=Quality(score=score, level=level_for(score), signals=signals),
         notes=cand.notes,
-        review=list(cand.review),
+        review=review,
     )
+
+
+def _ambiguity_review(cand: Candidate) -> str | None:
+    """A review reason for a value the document does not settle: a date that reads either way
+    round, an amount whose separator can be thousands or decimals."""
+    if not cand.ambiguous:
+        return None
+    if isinstance(cand.value, str):
+        return (
+            f'The date "{cand.raw}" can be read as day/month or month/day and nothing in the document '
+            f"settles the order; it was read as {cand.value}. Check it against the document."
+        )
+    if isinstance(cand.value, int | float):
+        shown = str(int(cand.value)) if float(cand.value).is_integer() else repr(float(cand.value))
+        return (
+            f'In "{cand.raw}" the separator can mean thousands or decimals and nothing in the document '
+            f"settles it; it was read as {shown}. Check it against the document."
+        )
+    return None
 
 
 def _conflict_review(cands: list[Candidate], chosen: Candidate) -> str | None:

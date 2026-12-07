@@ -108,6 +108,15 @@ def _norm(text: str) -> str:
     return re.sub(r"[^0-9a-z]+", "", text.lower())
 
 
+# Values at least this long (letters and digits only) may be found anywhere in the text, so a
+# supplier name that OCR ran into the next word still counts; shorter ones must be whole words.
+_LONG = 12
+_UNGROUNDED_REVIEW = (
+    "The AI model returned this value, but it is not in the document text. Check it against the "
+    "document: correct it, or clear it if the document does not show it."
+)
+
+
 class Grounder:
     def __init__(self, doc: ParsedDocument):
         self.doc = doc
@@ -116,11 +125,14 @@ class Grounder:
         text = doc.text
         dec = detect_decimal_separator(text)
         order = detect_date_order(text)
+        self.text_lower = text.lower()
         self.numbers: set[float] = set()
-        for m in re.finditer(r"[-(]?[$€£₹]?\s?\d[\d,.' ]*", text):
-            pn = parse_number(m.group(0), dec)
-            if pn is not None:
-                self.numbers.add(round(abs(pn.value), 2))
+        for m in re.finditer(r"[-(]?[$€£₹]?\s?\d[\d,.'  ]*", text):
+            # The run as one amount ("1 234,56") and each part of it ("2  150.00  300.00").
+            for part in dict.fromkeys([m.group(0), *m.group(0).split()]):
+                pn = parse_number(part, dec)
+                if pn is not None:
+                    self.numbers.add(round(abs(pn.value), 4))
         self.dates: set[str] = set()
         for m in re.finditer(
             r"\d{4}[-/.]\d{1,2}[-/.]\d{1,2}|\d{1,2}[-/.]\d{1,2}[-/.]\d{2,4}|"
@@ -138,21 +150,31 @@ class Grounder:
         if isinstance(value, bool):
             return True
         if isinstance(value, int | float):
-            return round(abs(float(value)), 2) in self.numbers
+            return round(abs(float(value)), 4) in self.numbers
         if isinstance(value, str):
             if re.fullmatch(r"\d{4}-\d{2}-\d{2}", value):
-                return value in self.dates or _norm(value) in self.all_norm
+                return value in self.dates or self._appears(value)
             n = _norm(value)
             if not n:
                 return True
-            if n in self.all_norm:
+            # A short value must appear as whole words: "USD" is not in "plus disposal".
+            if n in self.all_norm and (len(n) >= _LONG or self._appears(value)):
                 return True
-            tokens = [_norm(t) for t in value.split() if _norm(t)]
+            tokens = [t for t in value.split() if _norm(t)]
             if len(tokens) >= 3:
-                found = sum(1 for t in tokens if t in self.all_norm)
+                found = sum(1 for t in tokens if self._appears(t))
                 return found / len(tokens) >= 0.8
             return False
         return True
+
+    def _appears(self, value: str) -> bool:
+        """``value`` is in the document text as whole words (case, spaces and punctuation aside)."""
+        words = re.findall(r"[0-9a-z]+", value.lower())
+        if not words:
+            return True
+        between = "[^0-9a-z]*"
+        rx = "(?<![0-9a-z])" + between.join(re.escape(w) for w in words) + "(?![0-9a-z])"
+        return re.search(rx, self.text_lower) is not None
 
     def locate(self, quote: str | None, page_hint: int | None) -> tuple[int | None, str | None, BBoxT | None]:
         if not quote:
@@ -343,10 +365,12 @@ def extract_with_llm(
         if grounded and quote_found:
             score = 0.86
         notes = list(notes_by_path.get(path, []))
+        review: list[str] = []
         if not grounded:
             notes.append(
                 "value could not be found in the document text (possible hallucination); review before use"
             )
+            review.append(_UNGROUNDED_REVIEW)
         results.append(
             FieldResult(
                 path=path,
@@ -359,6 +383,7 @@ def extract_with_llm(
                 quality=Quality(score=score, level=level_for(score), signals=signals),
                 grounded=grounded,
                 notes=notes,
+                review=review,
             )
         )
     ungrounded = [r.path for r in results if r.grounded is False]
