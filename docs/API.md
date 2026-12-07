@@ -38,7 +38,7 @@ Base URL in the examples: `http://localhost:8000`.
 | `GET /v1/extractions` | List jobs; filter with `status` and `document_id` |
 | `GET /v1/extractions/{id}` | Job status, stage, attempts, error, summary |
 | `POST /v1/extractions/{id}/cancel` | Cancel a queued or running job |
-| `GET /v1/extractions/{id}/result` | Full result (data, fields, evidence, validation) |
+| `GET /v1/extractions/{id}/result` | Full result (data, fields, evidence, validation). With stored corrections, `corrected_data` and `corrected_validation` (schema and rule checks of the corrected values); `validation` stays the extractor's own |
 | `PUT /v1/extractions/{id}/corrections` | Save corrected values `{"data": {...}}`; validated, original kept, changes logged in the review history |
 | `GET /v1/extractions/{id}/export?format=json\|csv&corrected=true` | Download JSON or CSV (every field, extracted or corrected) |
 | `GET /v1/extractions/{id}/review?profile=accounting` | Invoice review: reviewed values (problems first), validation re-run, unresolved issues, approval, history, the batch and client, possible duplicates, and readiness for an accounting export profile |

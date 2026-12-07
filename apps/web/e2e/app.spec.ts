@@ -62,6 +62,11 @@ test("playground: upload, extract, inspect evidence, correct, export, delete", a
   // The screen shows the saved result and checks it again: the total no longer adds up.
   await expect(page.getByTestId("field-total_amount")).toContainText("2,100.00");
   await expect(page.getByTestId("rules")).toContainText("failed");
+  // After a reload the checks are still those of the corrected values, not the extractor's.
+  await page.reload();
+  await expect(page.getByTestId("result-viewer")).toBeVisible();
+  await expect(page.getByTestId("field-total_amount")).toContainText("2,100.00");
+  await expect(page.getByTestId("rules")).toContainText("failed");
 
   // Downloads.
   const [jsonDl] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download JSON" }).click()]);

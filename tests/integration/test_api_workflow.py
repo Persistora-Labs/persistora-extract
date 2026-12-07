@@ -68,6 +68,16 @@ def test_invoice_pdf_full_workflow(client):
     again = client.get(f"/v1/extractions/{job['id']}/result").json()
     assert again["data"]["customer_name"] == truth["customer_name"]
     assert again["corrected_data"]["customer_name"] == "Corrected Customer LLC"
+    assert result["corrected_validation"] is None  # no corrections yet
+    assert again["corrected_validation"]["schema_valid"] is True
+    # A corrected total that no longer adds up: the stored result keeps the extractor's checks,
+    # and corrected_validation checks the corrected values, so a reloaded screen can show both.
+    broken = dict(corrected, total_amount=truth["total_amount"] + 100)
+    assert client.put(f"/v1/extractions/{job['id']}/corrections", json={"data": broken}).status_code == 200
+    reloaded = client.get(f"/v1/extractions/{job['id']}/result").json()
+    assert {r["status"] for r in reloaded["validation"]["rules"]} <= {"passed", "skipped"}
+    assert "failed" in {r["status"] for r in reloaded["corrected_validation"]["rules"]}
+    assert client.put(f"/v1/extractions/{job['id']}/corrections", json={"data": corrected}).status_code == 200
     rows = list(
         csv.DictReader(
             io.StringIO(

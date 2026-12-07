@@ -136,6 +136,12 @@ export interface ExtractionResult {
   schema: JsonSchema;
   corrected_data: Record<string, unknown> | null;
   corrected_at: string | null;
+  /** Schema and rule checks of the corrected values; null without corrections (older servers omit it). */
+  corrected_validation?: {
+    schema_valid: boolean;
+    errors?: { path: string; message: string }[];
+    rules: RuleResult[];
+  } | null;
 }
 
 export interface TemplateSummary {

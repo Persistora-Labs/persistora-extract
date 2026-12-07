@@ -101,7 +101,8 @@ export function ResultViewer({
 
   const current = result.corrected_data ?? result.data;
   const currency = getAt(current, "currency");
-  const v = result.validation;
+  // After a correction, show the checks of the corrected values, also after a reload.
+  const v = (result.corrected_data && result.corrected_validation ? withCorrectedValidation(result, result.corrected_validation) : result).validation;
   const byPath = useMemo(() => Object.fromEntries(result.fields.map((f) => [f.path, f])), [result.fields]);
 
   const scalars = result.fields.filter((f) => !f.path.includes("[") && typeOf(leafSchema(result.schema, f.path)) !== "array");

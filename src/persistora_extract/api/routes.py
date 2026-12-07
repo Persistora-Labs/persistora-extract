@@ -454,14 +454,28 @@ def _result_or_409(e: Extraction) -> dict[str, Any]:
     responses={404: {"model": ErrorResponse}, 409: {"model": ErrorResponse}},
 )
 def get_result(request: Request, extraction_id: str, tenant: str = Depends(get_tenant)):
-    """Full result: data, per-field evidence/validation/quality, rules, classification, document text."""
+    """Full result: data, per-field evidence/validation/quality, rules, classification, document text.
+
+    ``validation`` is the extractor's check of what it read. When corrections are stored,
+    ``corrected_validation`` checks the corrected values (schema and rules), as PUT /corrections
+    returned it; otherwise it is null."""
     e = _get_ext(request, tenant, extraction_id)
     result = dict(_result_or_409(e))
     result["id"] = e.id
     result["document_id"] = e.document_id
     result["corrected_data"] = e.corrected_data
     result["corrected_at"] = as_utc(e.corrected_at).isoformat() if e.corrected_at else None
+    result["corrected_validation"] = (
+        _validate_data(e, result, e.corrected_data) if e.corrected_data is not None else None
+    )
     return result
+
+
+def _validate_data(e: Extraction, result: dict[str, Any], data: dict[str, Any]) -> dict[str, Any]:
+    """Schema validation and rules for ``data`` (corrected values), as the extractor ran them."""
+    errors = validate_instance(result.get("schema") or {}, data)
+    rules = run_rules((e.spec or {}).get("rules", []), data)
+    return {"schema_valid": not errors, "errors": errors, "rules": rules}
 
 
 @router.put(
@@ -479,9 +493,7 @@ def put_corrections(
         if e is None or e.tenant_id != tenant:
             raise NotFound("Extraction not found")
         result = _result_or_409(e)
-        schema = result.get("schema") or {}
-        errors = validate_instance(schema, body.data)
-        rules = run_rules((e.spec or {}).get("rules", []), body.data)
+        validation = _validate_data(e, result, body.data)
         # Keep the review history complete: every changed field is logged, and a change to an
         # approved field means the invoice needs approval again.
         before = review.current_data(result, e.corrected_data)
@@ -506,7 +518,7 @@ def put_corrections(
             "id": e.id,
             "corrected_data": body.data,
             "corrected_at": as_utc(e.corrected_at).isoformat(),  # type: ignore[union-attr]
-            "validation": {"schema_valid": not errors, "errors": errors, "rules": rules},
+            "validation": validation,
         }
 
 
