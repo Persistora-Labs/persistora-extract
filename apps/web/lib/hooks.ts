@@ -1,51 +1,82 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 
-import { api, errorText, TERMINAL } from "./api";
+import { ApiError, api, errorText, TERMINAL } from "./api";
 import type { Extraction, ExtractionResult } from "./types";
 
-/** Poll an extraction until it finishes, then load its result. */
+/** Lost connection, a timeout or a server restart: worth trying again. A 404 or 403 is not. */
+export function isTransient(err: unknown): boolean {
+  return err instanceof ApiError && (err.status === 0 || err.status === 408 || err.status === 429 || err.status >= 500);
+}
+
+/** Wait before retry number ``attempt`` (1, 2, …): 1 s, 2 s, 4 s … at most 15 s. */
+export function backoffMs(attempt: number): number {
+  return Math.min(1000 * 2 ** Math.max(0, attempt - 1), 15_000);
+}
+
+/**
+ * Poll an extraction until it finishes, then load its result. A lost connection does not end
+ * the polling: it retries with backoff, keeps the last data on screen and sets ``reconnecting``.
+ */
 export function useExtraction(id: string | null) {
   const [extraction, setExtraction] = useState<Extraction | null>(null);
   const [result, setResult] = useState<ExtractionResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [reconnecting, setReconnecting] = useState(false);
   const [tick, setTick] = useState(0);
-  const stopped = useRef(false);
 
   const reload = useCallback(() => setTick((t) => t + 1), []);
 
   useEffect(() => {
-    stopped.current = false;
+    let stopped = false;
+    let failures = 0;
     setExtraction(null);
     setResult(null);
     setError(null);
+    setReconnecting(false);
     if (!id) return;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const connected = () => {
+      failures = 0;
+      setReconnecting(false);
+      setError(null);
+    };
     const poll = async () => {
       try {
         const e = await api.extraction(id);
-        if (stopped.current) return;
+        if (stopped) return;
         setExtraction(e);
         if (e.status === "succeeded") {
           const r = await api.result(id);
-          if (!stopped.current) setResult(r);
+          if (stopped) return;
+          connected();
+          setResult(r);
           return;
         }
+        connected();
         if (TERMINAL.includes(e.status)) return;
         timer = setTimeout(poll, 600);
       } catch (err) {
-        if (!stopped.current) setError(errorText(err));
+        if (stopped) return;
+        if (isTransient(err)) {
+          failures += 1;
+          setReconnecting(true);
+          timer = setTimeout(poll, backoffMs(failures));
+        } else {
+          setReconnecting(false);
+          setError(errorText(err));
+        }
       }
     };
     poll();
     return () => {
-      stopped.current = true;
+      stopped = true;
       if (timer) clearTimeout(timer);
     };
   }, [id, tick]);
 
-  return { extraction, result, error, reload, setResult };
+  return { extraction, result, error, reconnecting, reload, setResult };
 }
 
 /**

@@ -6,7 +6,7 @@ import { Suspense, useEffect, useMemo, useState } from "react";
 import { FieldEditor } from "@/components/FieldEditor";
 import { JobStatus } from "@/components/JobStatus";
 import { ResultViewer } from "@/components/ResultViewer";
-import { ErrorBox, Notice, PageHeader } from "@/components/ui";
+import { ErrorBox, Notice, PageHeader, Reconnecting } from "@/components/ui";
 import { api, errorText, newIdempotencyKey, type CreateExtraction } from "@/lib/api";
 import { formatBytes, useAsync, useExtraction } from "@/lib/hooks";
 import { newField, problems, toJsonSchema, type FieldDef } from "@/lib/schemaBuilder";
@@ -285,6 +285,7 @@ function Playground() {
       {jobId && (
         <div className="mt-4 space-y-4">
           {job.extraction && <JobStatus extraction={job.extraction} onCancelled={job.reload} />}
+          <Reconnecting show={job.reconnecting} />
           <ErrorBox>{job.error}</ErrorBox>
           {job.result && <ResultViewer result={job.result} onChange={job.setResult} onDeleted={reset} />}
         </div>

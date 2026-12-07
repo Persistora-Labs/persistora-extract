@@ -95,6 +95,20 @@ test("playground: unsupported files are rejected with a clear error", async ({ p
   await expect(page.getByTestId("uploaded-doc")).toHaveCount(0);
 });
 
+test("results: a lost connection is retried with a reconnecting note, and the result still loads", async ({ page, request }) => {
+  const { extractionId } = await extract(request, path.join(FIXTURES, "invoice.pdf"));
+  let drops = 2;
+  await page.route(
+    (url) => url.pathname === `/v1/extractions/${extractionId}`,
+    (route) => (drops-- > 0 ? route.abort("internetdisconnected") : route.continue()),
+  );
+  await page.goto(`/results/?id=${extractionId}`);
+  await expect(page.getByTestId("reconnecting")).toBeVisible();
+  await expect(page.getByTestId("result-viewer")).toBeVisible();
+  await expect(page.getByTestId("reconnecting")).toHaveCount(0);
+  expect(drops).toBeLessThan(0);
+});
+
 test("results: an id from the address stays one path segment and cannot reach another resource", async ({ page, request }) => {
   const { documentId } = await extract(request, path.join(FIXTURES, "invoice.pdf"));
   const paths: string[] = [];
