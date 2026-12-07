@@ -142,3 +142,69 @@ test("review: an amount is sent exactly as typed; the server's refusal shows on 
   stored = await (await request.get(reviewUrl)).json();
   expect(Number(stored.fields.find((f: { path: string }) => f.path === "tax").value)).toBe(91.56);
 });
+
+test("review: approving after someone else changed the invoice is refused; the screen reloads and says so", async ({ page, request }) => {
+  const { extractionId } = await extract(request, DEMO);
+  const reviewUrl = `/v1/extractions/${extractionId}/review`;
+  const reviewPaths = new Set([reviewUrl, `${reviewUrl}/corrections`, `${reviewUrl}/approve`, `${reviewUrl}/duplicates`]);
+  const approvals: { expected_version?: number }[] = [];
+  // A server without review versions (before they were added) answers as the contract says:
+  // version = number of review events; approve with another expected_version → 409 review_changed.
+  // A server that has them is only observed.
+  let native: boolean | null = null;
+  await page.route(
+    (url) => reviewPaths.has(url.pathname),
+    async (route) => {
+      const req = route.request();
+      if (new URL(req.url()).pathname === `${reviewUrl}/approve`) {
+        const body = req.postDataJSON();
+        approvals.push(body);
+        if (native) return route.continue();
+        const version = (await (await request.get(reviewUrl)).json()).history.length;
+        if (typeof body.expected_version === "number" && body.expected_version !== version) {
+          return route.fulfill({
+            status: 409,
+            json: { error: { code: "review_changed", message: "The review changed", details: { current_version: version } } },
+          });
+        }
+        const rest = { ...body };
+        delete rest.expected_version;
+        const res = await route.fetch({ postData: JSON.stringify(rest) });
+        const json = await res.json();
+        return route.fulfill({ response: res, json: res.ok() ? { ...json, version: json.history.length } : json });
+      }
+      const res = await route.fetch();
+      const json = await res.json();
+      if (native === null && res.ok()) native = typeof json.version === "number";
+      return route.fulfill({ response: res, json: res.ok() && !native ? { ...json, version: json.history.length } : json });
+    },
+  );
+
+  await page.goto(`/review/?id=${extractionId}`);
+  await page.getByTestId("reviewer").fill("Dana (bookkeeper)");
+  await page.getByLabel("Tax", { exact: true }).fill("52.00");
+  await page.getByTestId("save-review").click();
+  await expect(page.getByTestId("review-message")).toContainText("Saved 1 correction");
+
+  // Meanwhile a colleague corrects the supplier in another window.
+  const other = await request.post(`${reviewUrl}/corrections`, {
+    data: { changes: { vendor_name: "Larkspur Paper and Print Co." }, reviewer: "Sam (colleague)" },
+  });
+  expect(other.ok()).toBeTruthy();
+
+  // Dana approves what her screen shows: refused, nothing approved, the screen shows the change.
+  await page.getByTestId("approve").click();
+  await expect(page.getByTestId("review-changed")).toContainText("changed after you opened it");
+  await expect(page.getByTestId("review-status")).not.toHaveText("Approved");
+  await expect(page.getByLabel("Vendor", { exact: true })).toHaveValue("Larkspur Paper and Print Co.");
+  await expect(page.getByTestId("review-history")).toContainText("Sam (colleague)");
+  expect((await (await request.get(reviewUrl)).json()).status).not.toBe("approved");
+
+  // Checked against the document: approve again, now for the values on screen.
+  await page.getByTestId("approve").click();
+  await expect(page.getByTestId("review-status")).toHaveText("Approved");
+  await expect(page.getByTestId("review-changed")).toHaveCount(0);
+  expect(approvals.map((a) => a.expected_version)).toEqual([1, 2]);
+  const approved = await (await request.get(`${reviewUrl}/export?format=json`)).json();
+  expect(approved.approved_values.vendor_name).toBe("Larkspur Paper and Print Co.");
+});

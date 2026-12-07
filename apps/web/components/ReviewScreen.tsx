@@ -89,6 +89,8 @@ export function ReviewScreen({ result, onChange }: { result: ExtractionResult; o
   const [error, setError] = useState<string | null>(null);
   const [fieldError, setFieldError] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<string | null>(null);
+  // Set when an approval was refused because the invoice changed after this screen loaded it.
+  const [changedSinceOpened, setChangedSinceOpened] = useState(false);
 
   useEffect(() => setReviewer(window.localStorage.getItem(REVIEWER_KEY) ?? ""), []);
 
@@ -153,6 +155,7 @@ export function ReviewScreen({ result, onChange }: { result: ExtractionResult; o
   const save = () =>
     run("save", async () => {
       setFieldError({});
+      setChangedSinceOpened(false);
       // Exactly what the reviewer typed: the server checks it and says what is wrong.
       const changes = Object.fromEntries(dirty);
       const r = await api.reviewCorrect(id, changes, reviewer.trim());
@@ -167,7 +170,19 @@ export function ReviewScreen({ result, onChange }: { result: ExtractionResult; o
 
   const approve = () =>
     run("approve", async () => {
-      apply(await api.reviewApprove(id, reviewer.trim(), ack));
+      setChangedSinceOpened(false);
+      try {
+        apply(await api.reviewApprove(id, reviewer.trim(), ack, review.version));
+      } catch (e) {
+        if (!(e instanceof ApiError && e.status === 409 && e.code === "review_changed")) throw e;
+        // Someone (or another window) changed the invoice after this screen loaded it: show the
+        // current values and let the reviewer check them before approving again.
+        apply(await api.review(id));
+        onChange?.();
+        setAck(false);
+        setChangedSinceOpened(true);
+        return;
+      }
       onChange?.();
       setAck(false);
       setMessage("Invoice approved. The approved CSV and JSON are ready to download.");
@@ -398,6 +413,14 @@ export function ReviewScreen({ result, onChange }: { result: ExtractionResult; o
 
         <div className="card p-4" data-testid="approve-panel">
           <h2 className="mb-2 text-sm font-semibold text-slate-700">Approval</h2>
+          {changedSinceOpened && (
+            <div className="mb-2" data-testid="review-changed" role="alert">
+              <Notice tone="warn">
+                Not approved: this invoice was changed after you opened it, by another reviewer or in another window. The screen now shows the
+                current values. Check them against the document, then approve again.
+              </Notice>
+            </div>
+          )}
           {review.status === "approved" && approval ? (
             <p className="text-sm text-emerald-700">
               Approved by {approval.reviewer} on {when(approval.created_at)}

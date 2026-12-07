@@ -148,10 +148,19 @@ export const api = {
   review: (id: string) => json<ReviewState>(`/v1/extractions/${seg(id)}/review`),
   reviewCorrect: (id: string, changes: Record<string, unknown>, reviewer: string) =>
     json<ReviewState>(`/v1/extractions/${seg(id)}/review/corrections`, { method: "POST", ...body({ changes, reviewer: reviewer || null }) }),
-  reviewApprove: (id: string, reviewer: string, acknowledgeIssues: boolean) =>
-    json<ReviewState>(`/v1/extractions/${id}/review/approve`, {
+  /**
+   * Approve the values the reviewer saw. ``expectedVersion`` is the review's ``version`` when the
+   * screen loaded it: the server refuses (409 review_changed) if anything was recorded since. A
+   * server without review versions sends none, and then none is sent back.
+   */
+  reviewApprove: (id: string, reviewer: string, acknowledgeIssues: boolean, expectedVersion?: number | null) =>
+    json<ReviewState>(`/v1/extractions/${seg(id)}/review/approve`, {
       method: "POST",
-      ...body({ reviewer, acknowledge_issues: acknowledgeIssues }),
+      ...body({
+        reviewer,
+        acknowledge_issues: acknowledgeIssues,
+        ...(typeof expectedVersion === "number" ? { expected_version: expectedVersion } : {}),
+      }),
     }),
   /** The approved values only (refused until the invoice is approved): CSV row or JSON. */
   downloadApproved: (id: string, format: "csv" | "json" = "csv") =>
