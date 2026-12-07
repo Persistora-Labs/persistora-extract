@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import io
 import json
+import logging
 import threading
 import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -166,6 +167,57 @@ def test_xlsx_text_limit_stops_while_reading():
     assert parse_xlsx(data, ParseOptions()).pages[0].tables
     with pytest.raises(LimitExceeded):
         parse_xlsx(data, ParseOptions(max_text_chars=5_000))
+
+
+# --- 6. Log redaction for every logger and handler --------------------------------------------
+
+
+class _ListHandler(logging.Handler):
+    def __init__(self):
+        super().__init__()
+        self.lines: list[str] = []
+        self.records: list[logging.LogRecord] = []
+
+    def emit(self, record):
+        self.records.append(record)
+        self.lines.append(self.format(record))
+
+
+def test_log_redaction_covers_child_and_uvicorn_loggers():
+    from persistora_extract.security.redact import install_log_redaction
+
+    install_log_redaction()
+    secret, pex = "sk-ABCDEFGHIJKLMNOPQRSTUV", "pex_ABCDEFGHIJKLMNOPQRSTUV"
+    targets = ["persistora_extract.worker", "persistora_extract.api", "uvicorn.error", "uvicorn.access"]
+    handlers = {}
+    for name in targets:
+        handler = _ListHandler()  # added after installation, like uvicorn's handlers
+        handler.setFormatter(logging.Formatter("%(name)s %(message)s"))
+        logger = logging.getLogger(name)
+        logger.addHandler(handler)
+        logger.setLevel(logging.INFO)
+        handlers[name] = (logger, handler)
+    try:
+        logging.getLogger("persistora_extract.worker").error("provider failed with %s", secret)
+        logging.getLogger("persistora_extract.api").warning(f"key {pex}")
+        logging.getLogger("uvicorn.error").info("Authorization: Bearer %s", pex)
+        logging.getLogger("uvicorn.access").info(
+            '%s - "%s %s HTTP/%s" %d', "127.0.0.1:5000", "GET", "/v1/x?api_key=hunter2secret", "1.1", 200
+        )
+        try:
+            raise RuntimeError(f"upstream said {secret}")
+        except RuntimeError:
+            logging.getLogger("persistora_extract.worker").exception("job crashed")
+        output = "\n".join(line for _, h in handlers.values() for line in h.lines)
+        for value in (secret, pex, "hunter2secret"):
+            assert value not in output
+        assert output.count("[REDACTED]") >= 5
+        access = handlers["uvicorn.access"][1].records[0]
+        assert len(access.args) == 5  # uvicorn's access formatter unpacks the arguments
+    finally:
+        for logger, handler in handlers.values():
+            logger.removeHandler(handler)
+            logger.setLevel(logging.NOTSET)
 
 
 # --- 7. Model names that end up in a URL path -------------------------------------------------
