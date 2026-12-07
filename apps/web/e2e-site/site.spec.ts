@@ -281,6 +281,8 @@ test("server-only pages, opened directly, explain how to run the app instead of 
   for (const route of ["/batches/", "/clients/", "/review/"]) {
     await page.goto(`${BASE}${route}`);
     await expect(page.getByTestId("unreleased-note"), route).toContainText(`${RELEASE} does not have it`);
+    // Let link prefetches finish: leaving mid-request would abort them and count as a failure.
+    await page.waitForLoadState("networkidle");
   }
   await page.goto(`${BASE}/playground/`);
   await expect(page.getByTestId("unreleased-note")).toHaveCount(0);
@@ -317,6 +319,7 @@ test("mobile navigation opens, closes with Escape and reaches the quickstart", a
   test.skip(!isMobile, "the menu button only shows on narrow screens");
   const problems = watch(page);
   await page.goto(`${BASE}/`);
+  await page.waitForLoadState("networkidle");
   const button = page.getByRole("button", { name: "Menu" });
   await expect(button).toHaveAttribute("aria-expanded", "false");
   await button.click();
