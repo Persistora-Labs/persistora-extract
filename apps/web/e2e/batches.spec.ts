@@ -9,6 +9,15 @@ import { addToBatch, createBatch, createClient, FIXTURES } from "./support";
 // (read in full), a second supplier's invoice, and a truncated PDF that cannot be read.
 const FILES = ["invoice_missed_tax.pdf", "invoice_review_demo.pdf", "invoice.pdf", "truncated.pdf"].map((f) => path.join(FIXTURES, f));
 
+/** Press Tab until ``target`` has the focus (or give up): reaching it by keyboard alone. */
+async function tabTo(page: Page, testId: string) {
+  const target = page.getByTestId(testId);
+  for (let i = 0; i < 60; i++) {
+    if (await target.evaluate((el) => el === document.activeElement)) return;
+    await page.keyboard.press("Tab");
+  }
+}
+
 test("batch: files in review-queue order, review from the queue, resume, retry one failed file", async ({ page }) => {
   await page.goto("/batches/");
   await page.getByTestId("batch-name").fill("Juniper Street Bakery, November bills");
@@ -82,6 +91,59 @@ test("batch: files in review-queue order, review from the queue, resume, retry o
   expect(lines).toHaveLength(2);
   expect(lines[1]).toContain("Larkspur Paper & Print Co.,LPP-2041,2026-11-03,650.00,52.00,702.00,tax,Dana (bookkeeper),");
   expect(lines[1]).toContain(",invoice_missed_tax.pdf,ext_");
+});
+
+test("batch upload: by keyboard; a too-large file stays listed with the reason", async ({ page, request }) => {
+  const batchId = await createBatch(request, `Keyboard upload ${Date.now()}`);
+  const filesUrl = `**/v1/batches/${batchId}/files`;
+  // A small upload limit for this page, so a "too large" file need not be large.
+  await page.route("**/v1/settings", async (route) => {
+    const res = await route.fetch();
+    const json = await res.json();
+    await route.fulfill({ response: res, json: { ...json, limits: { ...json.limits, max_upload_mb: 1 } } });
+  });
+  let posts = 0;
+  page.on("request", (r) => {
+    if (r.method() === "POST" && new URL(r.url()).pathname === `/v1/batches/${batchId}/files`) posts++;
+  });
+  await page.goto(`/batches/?id=${batchId}`);
+  await expect(page.getByTestId("batch-dropzone")).toContainText("up to 1 MB each");
+
+  // Keyboard only: Tab reaches the upload area (named by its text), Enter opens the file chooser.
+  const input = page.getByTestId("batch-file-input");
+  await tabTo(page, "batch-file-input");
+  await expect(input).toBeFocused();
+  await expect(page.getByLabel(/Add invoices to this batch/)).toBeFocused();
+  const [chooser] = await Promise.all([page.waitForEvent("filechooser"), page.keyboard.press("Enter")]);
+  await chooser.setFiles(path.join(FIXTURES, "invoice.pdf"));
+  await expect(page.getByTestId("count-files")).toHaveText("1 file");
+  expect(posts).toBe(1);
+
+  // Over the limit: not sent, and listed with the reason instead of silently missing.
+  await input.setInputFiles({ name: "big-scan.pdf", mimeType: "application/pdf", buffer: Buffer.alloc(1536 * 1024, 0x20) });
+  const big = page.getByTestId("upload-row").filter({ hasText: "big-scan.pdf" });
+  await expect(big).toHaveAttribute("data-status", "error");
+  await expect(big).toContainText("this server accepts files up to 1 MB. It was not uploaded.");
+  expect(posts).toBe(1);
+  await expect(page.getByTestId("count-files")).toHaveText("1 file");
+
+  // The server's own refusal (413, before any batch item exists) is said in the same words.
+  await page.route(filesUrl, (route) =>
+    route.fulfill({ status: 413, json: { error: { code: "file_too_large", message: "Request body exceeds the upload limit" } } }),
+  );
+  await input.setInputFiles({ name: "server-refused.pdf", mimeType: "application/pdf", buffer: Buffer.from("%PDF-1.4\n") });
+  const refused = page.getByTestId("upload-row").filter({ hasText: "server-refused.pdf" });
+  await expect(refused).toHaveAttribute("data-status", "error");
+  await expect(refused).toContainText("this server accepts files up to 1 MB. It was not uploaded.");
+  await page.unroute(filesUrl);
+
+  // The playground's upload area works by keyboard too.
+  await page.goto("/playground/");
+  await tabTo(page, "file-input");
+  await expect(page.getByTestId("file-input")).toBeFocused();
+  const [single] = await Promise.all([page.waitForEvent("filechooser"), page.keyboard.press("Enter")]);
+  await single.setFiles(path.join(FIXTURES, "invoice.pdf"));
+  await expect(page.getByTestId("uploaded-doc")).toContainText("invoice.pdf");
 });
 
 test("lists: every client and batch is listed, not only the first 100", async ({ page, request }) => {
