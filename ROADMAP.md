@@ -15,6 +15,18 @@ The five foundation milestones are done (details in [CHANGELOG.md](CHANGELOG.md)
 | 4. Production-oriented quality | security controls, automated tests, benchmarks, Docker, documentation, dependency and licence review | done |
 | 5. Public alpha | end-to-end validation, bug fixes, README and screenshots, release notes, v0.1.0-alpha.1 | done |
 
+## Beta readiness: what is tested, and what is not
+
+Status after the beta stabilisation (unreleased). The evidence and the score are in
+[docs/COMMERCIAL_READINESS.md](docs/COMMERCIAL_READINESS.md).
+
+| Status | Scope |
+|---|---|
+| **Implemented and tested** (automated tests on fictional invoices; the customer workflow check passes against a real server, restart included) | Upload (PDF, scans, photos, office files) with content-based type checks and limits; deterministic extraction with local OCR; evidence (page, text, box) per value; validation rules; review, correction, accounting fields and approval with a version check; approved JSON and CSV; batches with progress, failed files, retry and resume after a restart; review queue; clients; duplicate warnings and decisions; accounting CSV with a preview of what is left out; local-only default; tenant isolation by API key; Host allow-list and cross-origin write guard; streaming upload limit; failed-key limit |
+| **Implemented, not fully tested** | PostgreSQL (CI only; the approval row lock was exercised on SQLite only); the Docker image and clean-install acceptance (CI only, not on Windows); `local_ai` and `cloud_ai` modes (no live benchmark); batches larger than about 20 files (no load test); several reviewers on one invoice at once (covered by the version check, not by a multi-user test); the per-job memory limit (none on Windows) |
+| **Planned** | An import format for a specific accounting product (waits for a pilot firm's template and a checked import); staff sign-in and preparer/approver roles; supplier memory; e-mail or folder intake; confidence calibration; a real-invoice benchmark |
+| **Customer-validated** | Nothing yet. No bookkeeping firm has run a batch, no real invoice has been measured and no export has been imported into an accounting product. |
+
 ## Commercial roadmap: the first paying bookkeeping firm
 
 **Hypothesis, not yet validated:** the first buyer is a bookkeeping firm that processes batches
@@ -85,9 +97,11 @@ Accuracy and evidence first, then integrations.
 4. **Confidence calibration.** Fit quality scores on labelled data so they can be read as
    probabilities, and keep labelling them heuristic until then.
 5. **Review queue** in the web UI: fields below a threshold or failing rules go to a review list;
-   corrections become an audit trail.
+   corrections become an audit trail. *Built for invoices* (batch check queue, review history);
+   other templates remain.
 6. **Webhooks** for job completion (signed payloads, retries).
-7. **Batch processing**: upload many documents, one schema, CSV/JSONL output.
+7. **Batch processing**: upload many documents, one schema, CSV/JSONL output. *Built for
+   invoices* (batches with progress, retry and CSV export); JSONL and other templates remain.
 8. **S3-compatible storage** backend (MinIO, AWS S3, Cloudflare R2) next to the local file system.
 9. **Integrations**: MCP server (extraction as a tool for AI assistants), LangChain and
    LlamaIndex document loaders, an n8n node.
