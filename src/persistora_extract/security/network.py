@@ -4,9 +4,11 @@ In local-only mode (the default) every provider request must target a loopback, 
 link-local address. The check runs on each request inside the HTTP client, so redirects or a
 misconfigured base URL cannot leak a document to the internet.
 
-Provider clients ignore proxy settings from the environment (``HTTP_PROXY``, ``HTTPS_PROXY``,
-``ALL_PROXY``, the Windows system proxy) and ``.netrc``: the guard checks the provider's host, so
-a proxy would otherwise carry document text to a machine the check never saw.
+In local-only mode provider clients also ignore proxy settings from the environment
+(``HTTP_PROXY``, ``HTTPS_PROXY``, ``ALL_PROXY``, the Windows system proxy) and ``.netrc``: the
+guard checks the provider's host, so a proxy would otherwise carry document text to a machine the
+check never saw. With ``PERSISTORA_LOCAL_ONLY=false`` cloud traffic is allowed, and the proxy
+settings are honoured so that networks which require a proxy can still reach a cloud provider.
 """
 
 from __future__ import annotations
@@ -66,5 +68,6 @@ def make_http_client(
         event_hooks=hooks,
         transport=transport,
         follow_redirects=False,
-        trust_env=False,  # never route provider traffic through an environment/system proxy
+        # Local-only: never route provider traffic through an environment/system proxy.
+        trust_env=not local_only,
     )

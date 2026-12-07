@@ -272,6 +272,16 @@ def test_provider_requests_ignore_proxy_environment(monkeypatch):
         proxy.shutdown()
 
 
+def test_proxy_settings_are_honoured_only_when_cloud_providers_are_allowed():
+    """Local-only clients ignore proxies (no leak); cloud mode keeps them (corporate networks)."""
+    from persistora_extract.security.network import make_http_client
+
+    with make_http_client(local_only=True, timeout=1) as local:
+        assert local.trust_env is False
+    with make_http_client(local_only=False, timeout=1) as cloud:
+        assert cloud.trust_env is True
+
+
 # --- 4. ZIP expansion and text limits in office parsers --------------------------------------
 
 
