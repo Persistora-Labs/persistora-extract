@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api, ApiError, errorText, tooLargeText } from "@/lib/api";
-import { formatBytes, useAsync } from "@/lib/hooks";
+import { formatBytes, useAsync, useLeaveGuard } from "@/lib/hooks";
 import type { Batch, BatchItem, BatchItemState, BatchQueue } from "@/lib/types";
 
 import { ErrorBox, Notice, Spinner } from "./ui";
@@ -40,6 +40,8 @@ const UPLOAD_STATUS: Record<Upload["status"], string> = {
   duplicate: "already in this batch",
   error: "not added",
 };
+
+const UPLOADING = "Files are still being uploaded to this batch. If you leave now, the files not yet uploaded are not added. Leave anyway?";
 
 export function reviewHref(batchId: string, item: Pick<BatchItem, "id" | "extraction_id">): string {
   return `/review/?${new URLSearchParams({ id: item.extraction_id ?? "", batch: batchId, item: item.id })}`;
@@ -79,6 +81,7 @@ export function BatchScreen({ id, focusItem, children }: { id: string; focusItem
   useEffect(() => void load(), [load]);
 
   const uploading = uploads.some((u) => u.status === "waiting" || u.status === "uploading");
+  useLeaveGuard(uploading, UPLOADING);
   const processing = (batch?.counts.processing ?? 0) > 0;
   useEffect(() => {
     if (!processing && !uploading) return;

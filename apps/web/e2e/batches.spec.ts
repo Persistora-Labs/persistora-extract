@@ -9,6 +9,15 @@ import { addToBatch, createBatch, createClient, FIXTURES } from "./support";
 // (read in full), a second supplier's invoice, and a truncated PDF that cannot be read.
 const FILES = ["invoice_missed_tax.pdf", "invoice_review_demo.pdf", "invoice.pdf", "truncated.pdf"].map((f) => path.join(FIXTURES, f));
 
+/** Whether the page asks before it is closed or reloaded (a cancelled beforeunload). */
+function beforeUnloadBlocked(page: Page): Promise<boolean> {
+  return page.evaluate(() => {
+    const e = new Event("beforeunload", { cancelable: true });
+    window.dispatchEvent(e);
+    return e.defaultPrevented;
+  });
+}
+
 /** Press Tab until ``target`` has the focus (or give up): reaching it by keyboard alone. */
 async function tabTo(page: Page, testId: string) {
   const target = page.getByTestId(testId);
@@ -55,11 +64,24 @@ test("batch: files in review-queue order, review from the queue, resume, retry o
   await expect(page.getByTestId("batch-bar")).toContainText("invoice_missed_tax.pdf");
   await page.getByTestId("reviewer").fill("Dana (bookkeeper)");
   await page.getByLabel("Tax", { exact: true }).fill("52.00");
+  // Leaving with a correction not yet saved asks first; staying keeps it.
+  let asked = "";
+  page.once("dialog", (d) => {
+    asked = d.message();
+    void d.dismiss();
+  });
+  await page.getByTestId("back-to-batch").click();
+  await expect.poll(() => asked).toContain("not saved");
+  await expect(page).toHaveURL(/\/review\/\?id=ext_/);
+  await expect(page.getByLabel("Tax", { exact: true })).toHaveValue("52.00");
+  // Closing or reloading the tab asks too (the browser's own prompt).
+  expect(await beforeUnloadBlocked(page)).toBe(true);
   await page.getByTestId("save-review").click();
   await expect(page.getByTestId("review-message")).toContainText("Saved 1 correction");
   await page.getByTestId("approve").click();
   await expect(page.getByTestId("review-status")).toHaveText("Approved");
   await expect(page.getByTestId("batch-bar")).toContainText("1 approved");
+  expect(await beforeUnloadBlocked(page)).toBe(false);
 
   // Back to the batch, at the same invoice.
   await page.getByTestId("back-to-batch").click();
@@ -93,7 +115,7 @@ test("batch: files in review-queue order, review from the queue, resume, retry o
   expect(lines[1]).toContain(",invoice_missed_tax.pdf,ext_");
 });
 
-test("batch upload: by keyboard; a too-large file stays listed with the reason", async ({ page, request }) => {
+test("batch upload: by keyboard; a too-large file stays listed with the reason; leaving during an upload asks first", async ({ page, request }) => {
   const batchId = await createBatch(request, `Keyboard upload ${Date.now()}`);
   const filesUrl = `**/v1/batches/${batchId}/files`;
   // A small upload limit for this page, so a "too large" file need not be large.
@@ -135,6 +157,30 @@ test("batch upload: by keyboard; a too-large file stays listed with the reason",
   const refused = page.getByTestId("upload-row").filter({ hasText: "server-refused.pdf" });
   await expect(refused).toHaveAttribute("data-status", "error");
   await expect(refused).toContainText("this server accepts files up to 1 MB. It was not uploaded.");
+  await page.unroute(filesUrl);
+
+  // Leaving while a file is still uploading asks first; staying lets it finish.
+  let release = () => {};
+  const held = new Promise<void>((r) => (release = r));
+  await page.route(filesUrl, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await input.setInputFiles(path.join(FIXTURES, "invoice_missed_tax.pdf"));
+  await expect(page.getByTestId("upload-row").last()).toHaveAttribute("data-status", "uploading");
+  let asked = "";
+  page.once("dialog", (d) => {
+    asked = d.message();
+    void d.dismiss();
+  });
+  await page.getByRole("link", { name: "All batches" }).click();
+  await expect.poll(() => asked).toContain("still being uploaded");
+  await expect(page).toHaveURL(new RegExp(`id=${batchId}`));
+  expect(await beforeUnloadBlocked(page)).toBe(true);
+  release();
+  await expect(page.getByTestId("upload-row").last()).toHaveAttribute("data-status", "added");
+  await expect(page.getByTestId("count-files")).toHaveText("2 files");
+  expect(await beforeUnloadBlocked(page)).toBe(false);
   await page.unroute(filesUrl);
 
   // The playground's upload area works by keyboard too.

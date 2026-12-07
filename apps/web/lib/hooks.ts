@@ -48,6 +48,40 @@ export function useExtraction(id: string | null) {
   return { extraction, result, error, reload, setResult };
 }
 
+/**
+ * Ask before the reviewer leaves while ``active`` (unsaved corrections, uploads still running):
+ * closing or reloading the tab (the browser's own prompt) and following a link inside the app.
+ */
+export function useLeaveGuard(active: boolean, message: string) {
+  useEffect(() => {
+    if (!active) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      // Older browsers show the prompt only when returnValue is set.
+      e.returnValue = "";
+    };
+    const onClick = (e: MouseEvent) => {
+      if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+      const link = (e.target as Element | null)?.closest?.("a[href]") as HTMLAnchorElement | null;
+      if (!link || link.hasAttribute("download") || (link.target && link.target !== "_self")) return;
+      const to = new URL(link.href, window.location.href);
+      if (to.origin !== window.location.origin) return; // a full page load: beforeunload asks
+      if (to.pathname === window.location.pathname && to.search === window.location.search) return;
+      if (!window.confirm(message)) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    // Capture phase: runs before the app's own link handling, which skips prevented clicks.
+    document.addEventListener("click", onClick, true);
+    return () => {
+      window.removeEventListener("beforeunload", onBeforeUnload);
+      document.removeEventListener("click", onClick, true);
+    };
+  }, [active, message]);
+}
+
 export function useAsync<T>(fn: () => Promise<T>, deps: unknown[] = []) {
   const [data, setData] = useState<T | null>(null);
   const [error, setError] = useState<string | null>(null);

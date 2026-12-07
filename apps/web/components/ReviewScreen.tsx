@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { api, ApiError, errorText } from "@/lib/api";
-import { formatValue, humanize } from "@/lib/hooks";
+import { formatValue, humanize, useLeaveGuard } from "@/lib/hooks";
 import type { DuplicateDecision, DuplicateMatch, ExtractionResult, ReviewEvent, ReviewField, ReviewState, ReviewStatus } from "@/lib/types";
 
 import { reviewHref } from "./BatchScreen";
@@ -69,6 +69,8 @@ function show(kind: ReviewField["kind"] | undefined, v: unknown): string {
   return formatValue(v);
 }
 
+const UNSAVED = "You have corrections on this invoice that are not saved. Leave without saving them?";
+
 function when(iso: string): string {
   return new Date(iso).toLocaleString();
 }
@@ -114,6 +116,7 @@ export function ReviewScreen({ result, onChange }: { result: ExtractionResult; o
 
   const byPath = useMemo(() => Object.fromEntries((review?.fields ?? []).map((f) => [f.path, f])), [review]);
   const dirty = Object.entries(draft).filter(([p, v]) => byPath[p] && v !== show(byPath[p].kind, byPath[p].value));
+  useLeaveGuard(dirty.length > 0, UNSAVED);
 
   if (!review) {
     return error ? <ErrorBox>{error}</ErrorBox> : <p className="text-sm text-slate-500">Loading review…</p>;
