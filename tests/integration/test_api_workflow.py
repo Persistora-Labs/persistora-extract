@@ -6,7 +6,7 @@ import json
 
 import pytest
 
-from tests.conftest import expected, load_fixture, upload, wait_done
+from tests.conftest import expected, load_fixture, make_client, upload, wait_done
 
 
 def test_invoice_pdf_full_workflow(client):
@@ -165,14 +165,37 @@ def test_scanned_image_workflow(client):
     assert "ocr" in json.dumps(total["quality"]["signals"]).lower()
 
 
-def test_samples_endpoint(client):
-    samples = client.get("/v1/samples").json()["data"]
-    names = {s["name"] for s in samples}
-    assert "invoice-classic" in names
-    doc = client.post("/v1/samples/invoice-classic")
-    assert doc.status_code == 201 and doc.json()["file_type"] == "pdf"
-    assert client.post("/v1/samples/../../etc").status_code == 404
-    assert client.post("/v1/samples/nope").status_code == 404
+@pytest.mark.parametrize("web_ui", [False, True], ids=["default", "web_ui_mounted"])
+def test_samples_endpoint(settings, tmp_path, web_ui):
+    if web_ui:  # a built web UI mounted at "/", as in a release wheel or with --web-dir
+        web = tmp_path / "web"
+        web.mkdir()
+        (web / "index.html").write_text("<!doctype html><title>UI</title>", encoding="utf-8")
+        settings = settings.model_copy(update={"web_dir": web})
+    with make_client(settings) as client:
+        samples = client.get("/v1/samples").json()["data"]
+        names = {s["name"] for s in samples}
+        assert "invoice-classic" in names
+        doc = client.post("/v1/samples/invoice-classic")
+        assert doc.status_code == 201 and doc.json()["file_type"] == "pdf"
+        r = client.post("/v1/samples/nope")
+        assert r.status_code == 404 and r.json()["error"]["code"] == "not_found"
+
+        # A name that tries to leave the samples folder never creates a document or reads a file.
+        # (A literal "../.." is resolved by the HTTP client before it is sent, so it is encoded.)
+        # Names that reach the samples route are refused by it: only a bundled sample is served.
+        for name in ("%2e%2e", "..%5C..%5Cpyproject.toml", "%2e%2e%5C__init__.py"):
+            r = client.post(f"/v1/samples/{name}")
+            assert r.status_code == 404 and r.json()["error"]["code"] == "not_found", (name, r.text)
+        # An encoded "/" does not match the route at all: 404 from the API, or 405 when a web UI
+        # is mounted at "/" (it serves files for GET only). Either way nothing is read or created.
+        for name in ("..%2F..%2Fetc%2Fpasswd", "%2e%2e%2F%2e%2e%2Fpyproject.toml", "invoice-classic%2F.."):
+            r = client.post(f"/v1/samples/{name}")
+            assert r.status_code in (404, 405), (name, r.status_code, r.text)
+            assert r.json()["error"]["code"] in ("not_found", "method_not_allowed"), (name, r.text)
+
+        docs = client.get("/v1/documents").json()["data"]
+        assert [d["id"] for d in docs] == [doc.json()["id"]]
 
 
 def test_templates_and_settings(client):
