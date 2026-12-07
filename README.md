@@ -259,6 +259,7 @@ See [SECURITY.md](SECURITY.md) and the [threat model](docs/security/THREAT_MODEL
 | Dependencies and licences | [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md) |
 | Benchmarks | [benchmarks/](benchmarks/README.md) |
 | Engineering report for this release | [docs/REPORT.md](docs/REPORT.md) |
+| Commercial readiness: what is tested, score and blockers | [docs/COMMERCIAL_READINESS.md](docs/COMMERCIAL_READINESS.md) |
 | Market research, strategy | [market research](docs/MARKET_RESEARCH.md), [growth](docs/GROWTH_STRATEGY.md), [business model](docs/BUSINESS_MODEL.md), [unit economics](docs/UNIT_ECONOMICS.md) |
 
 ## Screenshots
