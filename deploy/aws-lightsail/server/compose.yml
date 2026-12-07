@@ -1,0 +1,49 @@
+# Persistora Extract on one server: the app (API + worker + web UI) behind Caddy (automatic HTTPS).
+# Lives in /opt/persistora on the server; ./src is the checked-out repository, .env holds the settings.
+name: persistora
+
+services:
+  persistora:
+    build:
+      context: ./src
+    image: persistora-extract:deployed
+    env_file:
+      - .env
+    environment:
+      PERSISTORA_DATA_DIR: /data
+      # Only Caddy can reach this container (no published port), so trust its X-Forwarded-For:
+      # rate limits and failed-key limits then count real client addresses.
+      FORWARDED_ALLOW_IPS: "*"
+    expose:
+      - "8000"
+    volumes:
+      - persistora-data:/data
+    restart: unless-stopped
+    read_only: true
+    tmpfs:
+      - /tmp
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+
+  caddy:
+    image: caddy:2
+    depends_on:
+      - persistora
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      SITE_ADDRESS: ${SITE_ADDRESS}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy-data:/data
+      - caddy-config:/config
+    restart: unless-stopped
+
+volumes:
+  persistora-data:
+  caddy-data:
+  caddy-config:

@@ -1,0 +1,9 @@
+# Copy to terraform.tfvars (git-ignored) and adjust. Every value is optional.
+# aws_profile       = "persistora"
+# region            = "us-east-1"
+# bundle_id         = "medium_3_0"            # 4 GB; small_3_0 = 2 GB
+# app_ref           = "v0.1.0-beta.1"
+# domain            = "extract.example.com"   # empty = <ip>.sslip.io
+# ssh_allowed_cidrs = ["203.0.113.7/32"]      # your public IP; browser SSH works without it
+# budget_email      = "you@example.com"
+# budget_usd        = 40

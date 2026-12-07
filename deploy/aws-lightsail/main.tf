@@ -1,0 +1,115 @@
+locals {
+  site_host    = var.domain != "" ? lower(var.domain) : "${replace(aws_lightsail_static_ip.app.ip_address, ".", "-")}.sslip.io"
+  ssh_key_path = pathexpand(var.ssh_public_key_path)
+}
+
+# The bootstrap API key. It turns authentication on; read it with `terraform output -raw api_key`.
+resource "random_password" "api_key" {
+  length  = 40
+  special = false
+}
+
+resource "aws_lightsail_key_pair" "admin" {
+  name       = "${var.name}-admin"
+  public_key = file(local.ssh_key_path)
+}
+
+resource "aws_lightsail_static_ip" "app" {
+  name = "${var.name}-ip"
+}
+
+resource "aws_lightsail_instance" "app" {
+  name              = var.name
+  availability_zone = "${var.region}a"
+  blueprint_id      = var.blueprint_id
+  bundle_id         = var.bundle_id
+  key_pair_name     = aws_lightsail_key_pair.admin.name
+
+  # First-boot bootstrap: Docker, the app built from var.app_ref, Caddy with automatic HTTPS.
+  user_data = templatefile("${path.module}/templates/bootstrap.sh.tftpl", {
+    compose      = file("${path.module}/server/compose.yml")
+    caddyfile    = file("${path.module}/server/Caddyfile")
+    update_sh    = file("${path.module}/server/update.sh")
+    repo_url     = var.repo_url
+    app_ref      = var.app_ref
+    site_address = local.site_host
+    site_host    = local.site_host
+    api_tenant   = var.api_tenant
+    api_key      = random_password.api_key.result
+  })
+
+  add_on {
+    type          = "AutoSnapshot"
+    snapshot_time = var.snapshot_time_utc
+    status        = "Enabled"
+  }
+
+  lifecycle {
+    # user_data only runs at first boot. Changing it would replace the server and lose its data,
+    # so later app versions are deployed with server/update.sh instead (see README.md).
+    ignore_changes = [user_data]
+  }
+}
+
+resource "aws_lightsail_static_ip_attachment" "app" {
+  static_ip_name = aws_lightsail_static_ip.app.name
+  instance_name  = aws_lightsail_instance.app.name
+}
+
+# Firewall: HTTP (certificate challenge and redirect), HTTPS over TCP and QUIC, SSH only from the
+# listed addresses and Lightsail's browser console. Port 8000 stays closed: only Caddy reaches the app.
+resource "aws_lightsail_instance_public_ports" "app" {
+  instance_name = aws_lightsail_instance.app.name
+
+  port_info {
+    protocol  = "tcp"
+    from_port = 80
+    to_port   = 80
+  }
+
+  port_info {
+    protocol  = "tcp"
+    from_port = 443
+    to_port   = 443
+  }
+
+  port_info {
+    protocol  = "udp"
+    from_port = 443
+    to_port   = 443
+  }
+
+  port_info {
+    protocol          = "tcp"
+    from_port         = 22
+    to_port           = 22
+    cidrs             = var.ssh_allowed_cidrs
+    cidr_list_aliases = ["lightsail-connect"]
+  }
+}
+
+resource "aws_budgets_budget" "monthly" {
+  count = var.budget_email != "" ? 1 : 0
+
+  name         = "${var.name}-monthly"
+  budget_type  = "COST"
+  limit_amount = tostring(var.budget_usd)
+  limit_unit   = "USD"
+  time_unit    = "MONTHLY"
+
+  notification {
+    comparison_operator        = "GREATER_THAN"
+    threshold                  = 80
+    threshold_type             = "PERCENTAGE"
+    notification_type          = "FORECASTED"
+    subscriber_email_addresses = [var.budget_email]
+  }
+
+  notification {
+    comparison_operator        = "GREATER_THAN"
+    threshold                  = 100
+    threshold_type             = "PERCENTAGE"
+    notification_type          = "ACTUAL"
+    subscriber_email_addresses = [var.budget_email]
+  }
+}

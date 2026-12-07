@@ -1,0 +1,49 @@
+#!/bin/bash
+# First-boot bootstrap of the Persistora Extract server (Lightsail user data, rendered by Terraform).
+# Log: /var/log/persistora-bootstrap.log
+set -euxo pipefail
+exec > /var/log/persistora-bootstrap.log 2>&1
+export DEBIAN_FRONTEND=noninteractive
+
+# Swap: headroom for the image build and for large documents.
+if [ ! -f /swapfile ]; then
+  fallocate -l 2G /swapfile
+  chmod 600 /swapfile
+  mkswap /swapfile
+  swapon /swapfile
+  echo '/swapfile none swap sw 0 0' >> /etc/fstab
+fi
+
+apt-get update
+apt-get install -y docker.io docker-compose-v2 git unattended-upgrades
+systemctl enable --now docker
+usermod -aG docker ubuntu
+
+install -d -m 0755 /opt/persistora
+cd /opt/persistora
+
+cat > compose.yml <<'PERSISTORA_EOF'
+${compose}
+PERSISTORA_EOF
+
+cat > Caddyfile <<'PERSISTORA_EOF'
+${caddyfile}
+PERSISTORA_EOF
+
+cat > update.sh <<'PERSISTORA_EOF'
+${update_sh}
+PERSISTORA_EOF
+chmod 0755 update.sh
+
+echo '${repo_url}' > repo-url
+
+umask 077
+cat > .env <<'PERSISTORA_EOF'
+SITE_ADDRESS=${site_address}
+PERSISTORA_ALLOWED_HOSTS=${site_host},localhost,127.0.0.1
+PERSISTORA_API_KEYS=${api_tenant}:${api_key}
+PERSISTORA_EOF
+umask 022
+
+./update.sh '${app_ref}'
+touch /opt/persistora/.bootstrapped
