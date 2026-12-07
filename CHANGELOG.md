@@ -9,6 +9,20 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Safe approval** (beta stabilisation). Every review response has `version`, the number of
+  review events; `POST .../review/approve` accepts an optional `expected_version` and answers
+  `409 review_changed` (`details.current_version`) when the invoice changed since the reviewer
+  read it. Approval is atomic on SQLite and PostgreSQL: it records the values current when it
+  commits, never stale ones.
+- **Customer workflow check**: `scripts/customer_workflow.py` (`make workflow`) runs the whole
+  bookkeeping workflow against a real server (upload, extract, review, correct, approve,
+  export, batch, retry, duplicates, accounting CSV) and restarts the server midway to check
+  that everything is kept. The same workflow runs in the fast test suite
+  (`tests/integration/test_customer_workflow.py`). `make acceptance` runs the clean-install
+  acceptance; `make web-e2e` now works on Windows.
+- New settings `PERSISTORA_ALLOWED_HOSTS` and `PERSISTORA_AUTH_FAILURES_PER_MINUTE` (see
+  Security below).
+
 - **Accounting workflow for bookkeeping firms** (local, no accounting API). Guide:
   `docs/pilot/BOOKKEEPING_QUICKSTART.md`.
   - **Clients**: one workspace per client of the firm (`/v1/clients`; **Clients** page), with an
@@ -82,6 +96,31 @@ All notable changes to this project are documented here. The format follows
 
 ### Changed
 
+Default changes in the beta stabilisation, approved by the maintainer:
+
+- **Setting `PERSISTORA_API_KEYS` turns authentication on.** Before, keys were ignored unless
+  `PERSISTORA_AUTH_ENABLED=true` was also set. An explicit `PERSISTORA_AUTH_ENABLED=false`
+  still keeps it off, with a warning at startup.
+- **Host allow-list**: the server answers only to `PERSISTORA_ALLOWED_HOSTS` (default
+  `localhost,127.0.0.1,[::1]`); other `Host` headers get `400 invalid_host`. Reaching the
+  server by a LAN address, a hostname or a reverse-proxy name now needs that name added.
+  `/health` and `/ready` answer any host.
+- **ZIP expansion limit** for DOCX and XLSX lowered from 200 MB to 50 MB
+  (`PERSISTORA_MAX_ZIP_UNCOMPRESSED_MB`).
+- **The approved CSV keeps every decimal** of an amount, at least two (`10.005` stays
+  `10.005`); before, amounts were rounded to two decimals. The accounting CSV already did this.
+- **CSV cells containing `;` or a tab are quoted**, and any part of a cell after `;`, a tab or
+  a line break that starts with `= + - @` gets a leading `'`, in every CSV export. Negative
+  amounts stay numbers.
+
+Other changes:
+
+- Review corrections with more than four decimals answer `422 invalid_value` instead of being
+  rounded silently.
+- Two-digit years are read within 80 years before and 20 years after today ("99" is 1999).
+- `/metrics` needs an API key when authentication is on.
+- CORS preflight allows `PATCH`.
+
 - The invoice review now covers eight document fields (due date and currency added) plus the
   three accounting fields. The single-invoice and batch **approved CSV keep their published
   eleven columns**; the new fields appear only in the accounting CSV. Review responses, batch
@@ -93,11 +132,48 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- **Amounts misread.** `0.1234` was read as 123, `2.5000` as 2500, `10.005 KWD` as 10005, and
+  `1 234.56` as 1. Four decimals, space thousands separators and three-decimal currencies
+  (KWD, BHD, OMR, JOD, TND, IQD, LYD) are now read exactly; a longer run of digits is not
+  taken as an amount.
+- **Currency taken from any three-letter word.** "Please see CAD drawings" made a euro invoice
+  Canadian dollars. A code now counts only next to an amount or after a currency or total
+  label; a code found only in running text is kept with status `check` for a person to confirm.
+- **Doubtful values went unflagged.** Dates readable as day/month or month/day, amounts whose
+  separator could mean thousands or decimals, and AI values not found in the document now get
+  a review reason. Grounding matches short values on whole words ("usd" no longer matches
+  inside "plusdisposal").
+- **Approval race.** A correction saved while an approval was being recorded could leave the
+  older values approved.
+- **Duplicate warnings** treated invoice numbers that match only once separators are removed
+  ("2025-11-5" and "2025-1-15") as likely duplicates.
+- The per-document CSV export wrote large or small amounts in exponent form.
+- `test_samples_endpoint` failed when a built web UI was present locally.
+
 - Receipts in zero-decimal currencies such as Indonesian rupiah: item rows with whole amounts
   ("25.000", "16,500") are now read, "Rp" amounts parse and give currency IDR, and a totals
   line with an amount ends the item block even when no item row was read before it. On the
   CORD test split, overall F1 rose from 19.8% to 56.0%. Totals and payment lines can still be
   returned as items when the totals label is misread (see the report).
+
+### Security
+
+- **DNS rebinding and cross-site requests**: Host allow-list (above), and `POST`, `PUT`,
+  `PATCH` and `DELETE` requests whose `Origin` is another site get `403 cross_origin_blocked`.
+  Requests without `Origin` (curl, SDK, scripts) are unaffected.
+- **Upload size limit enforced while the body streams in**: a chunked upload without
+  `Content-Length` was spooled in full before the limit applied; it is now cut off with
+  `413 file_too_large`, before authentication and parsing.
+- **Wrong API keys are rate-limited** per client address (`PERSISTORA_AUTH_FAILURES_PER_MINUTE`,
+  default 10); after that even a correct key gets `429` until the budget refills.
+- **No proxy in local-only mode**: provider requests ignore `HTTP_PROXY`, `HTTPS_PROXY`,
+  `ALL_PROXY` and the Windows system proxy while `PERSISTORA_LOCAL_ONLY=true`, so document text
+  cannot leave through a proxy the local-only check never sees. Cloud mode keeps proxy support.
+- **Log redaction covers every logger**, including uvicorn's access log and tracebacks, not
+  only the root logger.
+- **Model names** for providers that put them in the URL (Gemini) are validated.
+- DOCX and XLSX text limits stop reading at the limit instead of building the whole document
+  first. Short bootstrap API keys and keys-with-auth-off log a warning.
 
 ## [0.1.0-alpha.1] - 2026-12-05
 
