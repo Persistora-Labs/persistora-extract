@@ -37,13 +37,27 @@ export default function JobsPage() {
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(() => void load(false), [status]);
 
-  // Refresh while anything is still in flight.
+  // Refresh while anything is still in flight. Only the newest page is fetched again and merged
+  // in, so rows added with "Load more" stay on screen (and the cursor still points past them).
   const active = rows.some((r) => r.status === "queued" || r.status === "running");
+  const refresh = useCallback(async () => {
+    try {
+      const page = await api.extractions({ limit: 25, status: status || undefined, cursor: null });
+      const fresh = new Map(page.data.map((r) => [r.id, r]));
+      setRows((current) => {
+        const shown = new Set(current.map((r) => r.id));
+        return [...page.data.filter((r) => !shown.has(r.id)), ...current.map((r) => fresh.get(r.id) ?? r)];
+      });
+      setError(null);
+    } catch (e) {
+      setError(errorText(e));
+    }
+  }, [status]);
   useEffect(() => {
     if (!active) return;
-    const t = setInterval(() => load(false), 2000);
+    const t = setInterval(refresh, 2000);
     return () => clearInterval(t);
-  }, [active, load]);
+  }, [active, refresh]);
 
   async function act(fn: () => Promise<unknown>) {
     try {

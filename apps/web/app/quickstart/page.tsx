@@ -1,27 +1,54 @@
+import type { Metadata } from "next";
+
 import { CodeBlock } from "@/components/CodeBlock";
 import { PageHeader } from "@/components/ui";
-import { LINKS, PUBLIC_SITE } from "@/lib/site";
+import { LINKS, PUBLIC_SITE, RELEASE, SOCIAL_IMAGE, siteUrl } from "@/lib/site";
 
-const SECTIONS: { title: string; intro?: string; code: string }[] = [
+const DESCRIPTION =
+  "Run Persistora Extract on your own machine with Docker or from source, then use the CLI, REST API, Python SDK or your own JSON Schema.";
+
+export const metadata: Metadata = PUBLIC_SITE
+  ? {
+      title: "Quickstart · Persistora Extract",
+      description: DESCRIPTION,
+      alternates: { canonical: siteUrl("/quickstart/") },
+      openGraph: {
+        type: "website",
+        siteName: "Persistora Extract",
+        title: "Persistora Extract quickstart",
+        description: DESCRIPTION,
+        url: siteUrl("/quickstart/"),
+        images: [SOCIAL_IMAGE],
+      },
+    }
+  : { title: "Quickstart · Persistora Extract" };
+
+const SECTIONS: { id: string; title: string; lang: string; intro?: string; code: string }[] = [
   {
+    id: "server",
+    lang: "Terminal",
     title: "Run the server",
-    intro: "Docker (web UI + API on one port), or Python 3.11–3.13.",
-    code: `git clone https://github.com/Persistora-Labs/persistora-extract
+    intro: `Docker builds one image with the web UI and the API on one port. From source you need Python 3.11–3.13 and uv; the second command serves the API only (build the web UI as in the README to add it). Both are pinned to ${RELEASE}.`,
+    code: `git clone --branch ${RELEASE} https://github.com/Persistora-Labs/persistora-extract
 cd persistora-extract
 docker compose up -d                 # http://localhost:8000
 
-# or, from a clone:
+# or, from the same clone:
 uv sync && uv run persistora-extract serve`,
   },
   {
+    id: "cli",
+    lang: "Terminal",
     title: "Command line",
-    intro: "Runs the same pipeline locally, no server needed.",
+    intro: "Runs the same pipeline locally, no server needed. In a source clone, put uv run in front.",
     code: `persistora-extract extract invoice.pdf --template invoice --format data
 persistora-extract extract scan.jpg --schema my-schema.json --output result.json
 persistora-extract extract invoice.pdf -t invoice --format csv -o invoice.csv
 persistora-extract templates list`,
   },
   {
+    id: "api",
+    lang: "Terminal",
     title: "REST API with curl",
     code: `# 1. upload
 DOC=$(curl -s -F file=@invoice.pdf http://localhost:8000/v1/documents | jq -r .id)
@@ -37,6 +64,8 @@ curl -s http://localhost:8000/v1/extractions/$JOB/result | jq .data
 curl -s "http://localhost:8000/v1/extractions/$JOB/export?format=csv" -o invoice.csv`,
   },
   {
+    id: "sdk",
+    lang: "Python",
     title: "Python SDK",
     code: `from persistora_extract_sdk import PersistoraClient
 
@@ -47,6 +76,8 @@ with PersistoraClient("http://localhost:8000", api_key=None) as client:
         print(field["path"], field["value"], field["evidence"])`,
   },
   {
+    id: "js",
+    lang: "JavaScript",
     title: "JavaScript (fetch)",
     code: `const base = "http://localhost:8000";
 const form = new FormData();
@@ -66,6 +97,8 @@ while (!["succeeded", "failed", "cancelled"].includes(job.status)) {
 const result = await (await fetch(\`\${base}/v1/extractions/\${job.id}/result\`)).json();`,
   },
   {
+    id: "schema",
+    lang: "JSON Schema",
     title: "Use your own JSON Schema",
     code: `{
   "type": "object",
@@ -78,6 +111,8 @@ const result = await (await fetch(\`\${base}/v1/extractions/\${job.id}/result\`)
 }`,
   },
   {
+    id: "ai",
+    lang: ".env and terminal",
     title: "AI engines (optional)",
     intro:
       "Deterministic extraction needs no model. For harder layouts, point the server at a local model, or allow a cloud provider with your own key. Cloud calls are blocked until PERSISTORA_LOCAL_ONLY=false.",
@@ -95,36 +130,77 @@ curl -H 'Content-Type: application/json' -d '{"document_id": "...", "template": 
 ];
 
 export default function QuickstartPage() {
-  return (
-    <div>
-      <PageHeader title="Quickstart" />
-      {PUBLIC_SITE ? (
-        <p className="-mt-3 mb-6 max-w-3xl text-sm text-slate-600">
-          Everything below runs on your own machine. Once the server is running, the interactive API reference is at{" "}
-          <code>http://localhost:8000/docs</code>; it is also in{" "}
-          <a className="text-indigo-700 underline" href={LINKS.api}>
-            docs/API.md
-          </a>
-          . Settings:{" "}
-          <a className="text-indigo-700 underline" href={LINKS.configuration}>
-            docs/CONFIGURATION.md
-          </a>
-          .
-        </p>
-      ) : (
+  if (!PUBLIC_SITE) {
+    return (
+      <div>
+        <PageHeader title="Quickstart" />
         <p className="-mt-3 mb-6 max-w-3xl text-sm text-slate-600">
           Full API reference: <a className="text-brand-700 underline" href="/docs">/docs</a> (OpenAPI, interactive) and{" "}
           <a className="text-brand-700 underline" href="/redoc">/redoc</a>.
         </p>
-      )}
-      <div className="space-y-6">
-        {SECTIONS.map((s) => (
-          <section key={s.title}>
-            <h2 className="mb-1 text-lg font-semibold text-slate-900">{s.title}</h2>
-            {s.intro && <p className="mb-2 text-sm text-slate-600">{s.intro}</p>}
-            <CodeBlock code={s.code} label={s.title} />
-          </section>
-        ))}
+        <div className="space-y-6">
+          {SECTIONS.map((s) => (
+            <section key={s.id}>
+              <h2 className="mb-1 text-lg font-semibold text-slate-900">{s.title}</h2>
+              {s.intro && <p className="mb-2 text-sm text-slate-600">{s.intro}</p>}
+              <CodeBlock code={s.code} label={s.title} caption={s.lang} />
+            </section>
+          ))}
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="site-container py-12 sm:py-16">
+      <header className="max-w-3xl">
+        <p className="site-eyebrow">Quickstart · {RELEASE}</p>
+        <h1 className="mt-1 text-4xl font-semibold tracking-tight text-slate-950">Quickstart</h1>
+        <p className="mt-4 text-lg leading-relaxed text-slate-600">
+          Everything below runs on your own machine; nothing is sent to this website. Once the server is running, the interactive
+          API reference is at <code className="rounded bg-slate-100 px-1 text-base text-slate-800">http://localhost:8000/docs</code>.
+        </p>
+      </header>
+      <div className="mt-10 grid grid-cols-1 gap-10 lg:grid-cols-[12rem_minmax(0,1fr)]">
+        <nav aria-label="On this page" className="hidden lg:block">
+          <ul className="sticky top-32 space-y-1 border-l border-slate-200 text-sm">
+            {SECTIONS.map((s) => (
+              <li key={s.id}>
+                <a href={`#${s.id}`} className="site-focus -ml-px block border-l border-transparent py-1 pl-4 text-slate-600 hover:border-slate-400 hover:text-slate-950">
+                  {s.title}
+                </a>
+              </li>
+            ))}
+          </ul>
+        </nav>
+        <div className="min-w-0 space-y-12">
+          {SECTIONS.map((s, i) => (
+            <section key={s.id} id={s.id} className="scroll-mt-32" aria-labelledby={`${s.id}-title`}>
+              <h2 id={`${s.id}-title`} className="flex items-baseline gap-3 text-xl font-semibold tracking-tight text-slate-950">
+                <span className="text-sm font-semibold text-indigo-700 tabular-nums" aria-hidden>
+                  {String(i + 1).padStart(2, "0")}
+                </span>
+                {s.title}
+              </h2>
+              {s.intro && <p className="mt-2 max-w-3xl leading-relaxed text-slate-600">{s.intro}</p>}
+              <CodeBlock code={s.code} label={s.title} caption={s.lang} className="mt-3" />
+            </section>
+          ))}
+          <p className="border-t border-slate-200 pt-6 text-sm text-slate-600">
+            More: the{" "}
+            <a className="site-focus rounded-sm text-indigo-700 underline underline-offset-2" href={LINKS.api}>
+              REST API reference
+            </a>
+            ,{" "}
+            <a className="site-focus rounded-sm text-indigo-700 underline underline-offset-2" href={LINKS.configuration}>
+              configuration
+            </a>{" "}
+            and the{" "}
+            <a className="site-focus rounded-sm text-indigo-700 underline underline-offset-2" href={LINKS.releaseNotes}>
+              {RELEASE} release notes
+            </a>
+            .
+          </p>
+        </div>
       </div>
     </div>
   );

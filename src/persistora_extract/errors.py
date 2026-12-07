@@ -83,11 +83,6 @@ class Unauthorized(PersistoraError):
     status_code = 401
 
 
-class Forbidden(PersistoraError):
-    code = "forbidden"
-    status_code = 403
-
-
 class RateLimited(PersistoraError):
     code = "rate_limited"
     status_code = 429

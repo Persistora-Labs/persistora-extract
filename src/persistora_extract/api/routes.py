@@ -9,6 +9,7 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, File, Query, Request, Response, UploadFile
 from sqlalchemy import and_, func, or_, select, update
+from sqlalchemy.exc import IntegrityError
 
 from .. import __version__, accounting, duplicates, review
 from ..db import Document, Extraction, ReviewEvent, SavedSchema, as_utc, utcnow
@@ -372,7 +373,19 @@ def create_extraction(
         s.flush()
         if idem:
             save_idempotent(s, tenant, "extractions", idem, req_hash, job.id)
-        s.commit()
+        try:
+            s.commit()
+        except IntegrityError:
+            # The same Idempotency-Key was committed by a concurrent request: drop this job
+            # and replay that request's extraction, as for a later retry.
+            s.rollback()
+            existing = find_idempotent(s, tenant, "extractions", idem, req_hash) if idem else None
+            e = s.get(Extraction, existing) if existing else None
+            if e is None:
+                raise
+            response.status_code = 200
+            response.headers["Idempotent-Replayed"] = "true"
+            return ext_out(e)
         response.headers["Location"] = f"/v1/extractions/{job.id}"
         return ext_out(job)
 
@@ -419,7 +432,13 @@ def list_extractions(
     responses={404: {"model": ErrorResponse}},
 )
 def get_extraction(request: Request, extraction_id: str, tenant: str = Depends(get_tenant)):
-    return ext_out(_get_ext(request, tenant, extraction_id))
+    e = _get_ext(request, tenant, extraction_id)
+    out = ext_out(e)
+    with state(request).Session() as s:
+        d = s.get(Document, e.document_id)
+        # As in the list: the web UI titles a result with the file's name.
+        out.document = {"filename": d.filename, "file_type": d.file_type} if d else None
+    return out
 
 
 @router.post(
@@ -1171,18 +1190,7 @@ def create_sample_document(request: Request, name: str, tenant: str = Depends(ge
     det = detect_file_type(data, samples[name].name)
     st = state(request)
     with st.Session() as s:
-        doc = Document(
-            tenant_id=tenant,
-            filename=samples[name].name,
-            media_type=det.media_type,
-            file_type=det.file_type.value,
-            size_bytes=len(data),
-            sha256=hashlib.sha256(data).hexdigest(),
-            storage_key="",
-        )
-        s.add(doc)
-        s.flush()
-        doc.storage_key = document_key(tenant, doc.id)
-        st.storage.put(doc.storage_key, data)
+        # Stored like an upload, so the retention period (expires_at) applies to it too.
+        doc = new_document(st, s, tenant, data, samples[name].name, det, hashlib.sha256(data).hexdigest())
         s.commit()
         return doc_out(doc)

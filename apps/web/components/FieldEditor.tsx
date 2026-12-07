@@ -25,7 +25,7 @@ export function FieldEditor({
               placeholder="field_name"
               aria-label="Field name"
               value={f.name}
-              onChange={(e) => update(f.id, { name: e.target.value.trim().toLowerCase().replace(/[^a-z0-9_]/g, "_") })}
+              onChange={(e) => update(f.id, { name: e.target.value.toLowerCase().replace(/[^a-z0-9_]/g, "_") })}
             />
             <select
               className="input"

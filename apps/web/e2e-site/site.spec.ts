@@ -10,6 +10,8 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 const BASE = process.env.PERSISTORA_BASE_PATH ?? "/persistora-extract";
 const ORIGIN = `http://127.0.0.1:${Number(process.env.SITE_PORT ?? 8798)}`;
 const SAMPLES = path.resolve(__dirname, "../site-assets/samples");
+// The release the install commands are pinned to (RELEASE in lib/site.ts); the web package has the same version.
+const RELEASE = `v${JSON.parse(fs.readFileSync(path.resolve(__dirname, "../package.json"), "utf8")).version}`;
 
 type Bbox = [number, number, number, number];
 interface Field {
@@ -86,21 +88,23 @@ async function expectTotalHighlighted(page: Page, result: Result) {
   await expectAligned(loupe.getByTestId("loupe-box"), loupe.locator("img"), evidence.bbox, info);
 }
 
-test("first visit: try the sample, trace the total, download the JSON, open the quickstart", async ({ page }) => {
+test("first visit: try the demo, trace the total, download the JSON, open the quickstart", async ({ page }) => {
   const invoice = sample("invoice-classic");
   const { evidence } = evidenceOf(invoice, "total_amount");
   const problems = watch(page);
 
   await page.goto(`${BASE}/`);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Turn invoices and receipts into structured data you can verify.");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Invoice data you can trace back to the page.");
   // Both calls to action are above the fold.
-  await expect(page.getByTestId("cta-try-sample")).toBeInViewport();
+  await expect(page.getByTestId("cta-try-demo")).toBeInViewport();
   await expect(page.getByTestId("cta-run-locally")).toBeInViewport();
+  await expect(page.getByTestId("cta-try-demo")).toHaveText(/Try the demo/);
+  await expect(page.getByTestId("cta-run-locally")).toHaveText("Run locally");
 
-  await page.getByTestId("cta-try-sample").click();
-  await expect(page).toHaveURL(`${ORIGIN}${BASE}/#sample`);
-  await expect(page.getByRole("heading", { level: 2, name: "Try a sample" })).toBeInViewport();
-  await expect(page.getByTestId("precomputed-note")).toContainText("Precomputed example");
+  await page.getByTestId("cta-try-demo").click();
+  await expect(page).toHaveURL(`${ORIGIN}${BASE}/#demo`);
+  await expect(page.getByRole("heading", { level: 2, name: "Trace a value back to its source" })).toBeInViewport();
+  await expect(page.getByTestId("precomputed-note")).toContainText("Sample data");
   await expect(page.getByTestId("try-this")).toBeVisible();
 
   const total = page.getByTestId("sample-field-total_amount");
@@ -124,10 +128,12 @@ test("first visit: try the sample, trace the total, download the JSON, open the 
   const runLocally = page.locator("#run-locally");
   await expect(runLocally.getByRole("heading", { level: 2 })).toBeInViewport();
   await expect(runLocally).toContainText("docker compose up -d");
+  await expect(runLocally).toContainText(`git clone --branch ${RELEASE} `);
   await page.getByTestId("open-quickstart").click();
   await expect(page).toHaveURL(`${ORIGIN}${BASE}/quickstart/`);
   await expect(page.getByRole("heading", { level: 1, name: "Quickstart" })).toBeVisible();
   await expect(page.locator("pre").first()).toContainText("docker compose up -d");
+  await expect(page.locator("pre").first()).toContainText(`git clone --branch ${RELEASE} `);
 
   expect(problems).toEqual([]);
 });
@@ -136,7 +142,7 @@ test("the highlight stays on the evidence when the preview resizes", async ({ pa
   test.skip(isMobile, "resizes a desktop window");
   const invoice = sample("invoice-classic");
   const problems = watch(page);
-  await page.goto(`${BASE}/#sample`);
+  await page.goto(`${BASE}/#demo`);
   await page.getByTestId("sample-field-total_amount").click();
   for (const width of [1440, 1100, 900, 600]) {
     await page.setViewportSize({ width, height: 900 });
@@ -172,9 +178,9 @@ test("keyboard: open the sample, select the total, copy the Docker quickstart", 
   await page.keyboard.press("Tab");
   await expect(page.getByRole("link", { name: "Skip to content" })).toBeFocused();
 
-  await page.getByTestId("cta-try-sample").focus();
+  await page.getByTestId("cta-try-demo").focus();
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL(/#sample$/);
+  await expect(page).toHaveURL(/#demo$/);
 
   const total = page.getByTestId("sample-field-total_amount");
   await total.focus();
@@ -195,7 +201,7 @@ test("keyboard: open the sample, select the total, copy the Docker quickstart", 
   const clipboard = await page.evaluate(() => navigator.clipboard.readText());
   // Windows clipboards turn line feeds into CRLF.
   expect(clipboard.replace(/\r\n/g, "\n")).toBe(
-    "git clone https://github.com/Persistora-Labs/persistora-extract\ncd persistora-extract\ndocker compose up -d",
+    `git clone --branch ${RELEASE} https://github.com/Persistora-Labs/persistora-extract\ncd persistora-extract\ndocker compose up -d`,
   );
   expect(problems).toEqual([]);
 });
@@ -262,11 +268,71 @@ test("server-only pages, opened directly, explain how to run the app instead of 
 
     await page.goto(`${BASE}${route}`);
     await expect(page.getByRole("heading", { level: 1, name: NOTICE }), route).toBeVisible();
+    // A notice is not content: its own title, and kept out of search results.
+    await expect(page, route).toHaveTitle(/Self-hosted app only · Persistora Extract$/);
+    await expect(page.locator('head meta[name="robots"]'), route).toHaveAttribute("content", "noindex");
+    await expect(page.locator('link[rel="canonical"]'), route).toHaveCount(0);
     const content = page.locator("#content");
     await expect(content.getByRole("link", { name: "Run locally" })).toHaveAttribute("href", `${BASE}/#run-locally`);
     // Let link prefetches finish: leaving mid-request would abort them and count as a failure.
     await page.waitForLoadState("networkidle");
   }
+  // Pages added after the release say so, since the pinned install commands do not have them.
+  for (const route of ["/batches/", "/clients/", "/review/"]) {
+    await page.goto(`${BASE}${route}`);
+    await expect(page.getByTestId("unreleased-note"), route).toContainText(`${RELEASE} does not have it`);
+    // Let link prefetches finish: leaving mid-request would abort them and count as a failure.
+    await page.waitForLoadState("networkidle");
+  }
+  await page.goto(`${BASE}/playground/`);
+  await expect(page.getByTestId("unreleased-note")).toHaveCount(0);
+  await page.waitForLoadState("networkidle");
+  expect(problems).toEqual([]);
+});
+
+test("each public page has its own title, description, canonical URL and social preview", async ({ page, request }) => {
+  const SITE = "https://persistora-labs.github.io/persistora-extract/";
+  const pages = [
+    { route: "/", title: /trace back to the page/, canonical: SITE },
+    { route: "/quickstart/", title: /^Quickstart · Persistora Extract$/, canonical: `${SITE}quickstart/` },
+  ];
+  const titles = new Set<string>();
+  for (const p of pages) {
+    await page.goto(`${BASE}${p.route}`);
+    await expect(page).toHaveTitle(p.title);
+    titles.add(await page.title());
+    await expect(page.locator('head link[rel="canonical"]')).toHaveAttribute("href", p.canonical);
+    await expect(page.locator('head meta[name="description"]')).toHaveAttribute("content", /.{60,}/);
+    await expect(page.locator('head meta[name="robots"]')).toHaveCount(0);
+    const image = await page.locator('head meta[property="og:image"]').getAttribute("content");
+    expect(image).toBe(`${SITE}social-preview.png`);
+    await expect(page.locator('head meta[name="twitter:card"]')).toHaveAttribute("content", "summary_large_image");
+  }
+  expect(titles.size).toBe(pages.length);
+  // The social preview is served by the site itself.
+  const png = await request.get(`${BASE}/social-preview.png`);
+  expect(png.status()).toBe(200);
+  expect(png.headers()["content-type"]).toBe("image/png");
+});
+
+test("mobile navigation opens, closes with Escape and reaches the quickstart", async ({ page, isMobile }) => {
+  test.skip(!isMobile, "the menu button only shows on narrow screens");
+  const problems = watch(page);
+  await page.goto(`${BASE}/`);
+  await page.waitForLoadState("networkidle");
+  const button = page.getByRole("button", { name: "Menu" });
+  await expect(button).toHaveAttribute("aria-expanded", "false");
+  await button.click();
+  const menu = page.getByRole("navigation", { name: "Mobile" });
+  await expect(menu).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(menu).toBeHidden();
+  await expect(button).toBeFocused();
+  await button.click();
+  await menu.getByRole("link", { name: "Quickstart" }).click();
+  await expect(page).toHaveURL(`${ORIGIN}${BASE}/quickstart/`);
+  await expect(page.getByRole("heading", { level: 1, name: "Quickstart" })).toBeVisible();
+  await page.waitForLoadState("networkidle");
   expect(problems).toEqual([]);
 });
 
@@ -275,5 +341,7 @@ test("unknown pages return 404 with the site's own styling", async ({ page }) =>
   const res = await page.goto(`${BASE}/no-such-page/`);
   expect(res?.status()).toBe(404);
   await expect(page.getByRole("link", { name: "Persistora Extract on GitHub" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Page not found" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Go to the home page" })).toHaveAttribute("href", `${BASE}/`);
   expect(problems).toEqual([]);
 });

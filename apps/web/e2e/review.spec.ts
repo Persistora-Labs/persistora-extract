@@ -208,3 +208,42 @@ test("review: approving after someone else changed the invoice is refused; the s
   const approved = await (await request.get(`${reviewUrl}/export?format=json`)).json();
   expect(approved.approved_values.vendor_name).toBe("Larkspur Paper and Print Co.");
 });
+
+test("review: a box edited while a save runs keeps its text; a date that is not YYYY-MM-DD stays visible", async ({ page, request }) => {
+  const { extractionId } = await extract(request, DEMO);
+  const reviewUrl = `/v1/extractions/${extractionId}/review`;
+  // A date stored through the corrections API (or by a model) in another format.
+  const result = await (await request.get(`/v1/extractions/${extractionId}/result`)).json();
+  const put = await request.put(`/v1/extractions/${extractionId}/corrections`, {
+    data: { data: { ...result.data, due_date: "03/12/2026" } },
+  });
+  expect(put.ok()).toBeTruthy();
+
+  await page.goto(`/review/?id=${extractionId}`);
+  // A date box would show nothing for it; the value stays readable (and fixable) as text.
+  const due = page.locator("#review-due_date");
+  await expect(due).toHaveAttribute("type", "text");
+  await expect(due).toHaveValue("03/12/2026");
+  await expect(page.locator("#review-invoice_date")).toHaveAttribute("type", "date");
+
+  // Hold the save on the network while the reviewer goes on typing in another box.
+  let release!: () => void;
+  const held = new Promise<void>((resolve) => (release = resolve));
+  await page.route(`**${reviewUrl}/corrections`, async (route) => {
+    await held;
+    await route.continue();
+  });
+  await page.getByTestId("reviewer").fill("Dana (bookkeeper)");
+  await page.getByLabel("Tax", { exact: true }).fill("52.00");
+  await page.getByTestId("save-review").click();
+  const number = page.locator("#review-invoice_number");
+  await number.fill("LPP-2041-B");
+  release();
+  await expect(page.getByTestId("review-message")).toContainText("Saved 1 correction");
+  await expect(page.getByLabel("Tax", { exact: true })).toHaveValue("52.00");
+  // Not saved, and not wiped: the text typed during the save is still there to save next.
+  await expect(number).toHaveValue("LPP-2041-B");
+  await expect(page.getByTestId("save-review")).toBeEnabled();
+  const stored = await (await request.get(reviewUrl)).json();
+  expect(stored.fields.find((f: { path: string }) => f.path === "invoice_number").value).toBe("LPP-2041");
+});

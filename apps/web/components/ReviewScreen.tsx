@@ -169,7 +169,8 @@ export function ReviewScreen({ result, onChange }: { result: ExtractionResult; o
       const r = await api.reviewCorrect(id, changes, reviewer.trim());
       apply(r);
       onChange?.();
-      setDraft({});
+      // Clear only what was saved: a box edited while the request ran keeps its new text.
+      setDraft((d) => Object.fromEntries(Object.entries(d).filter(([p, v]) => !(p in changes) || changes[p] !== v)));
       setAck(false);
       setMessage(
         `Saved ${dirty.length} correction${dirty.length === 1 ? "" : "s"}. Validation ran again on the reviewed values; the extractor's original result is kept.`,
@@ -528,7 +529,9 @@ function ReviewRow({
       <input
         id={inputId}
         className={`input mt-1.5 ${error ? "border-red-400" : ""}`}
-        type={field.kind === "date" ? "date" : "text"}
+        // A date box shows nothing for a value that is not YYYY-MM-DD (from a model or the
+        // corrections API), so such a value stays visible as text until it is fixed.
+        type={field.kind === "date" && (!value || /^\d{4}-\d{2}-\d{2}$/.test(value)) ? "date" : "text"}
         maxLength={field.kind === "text" ? (field.path === "description" ? 500 : entered ? 100 : 500) : undefined}
         inputMode={field.kind === "number" ? "decimal" : undefined}
         autoComplete="off"

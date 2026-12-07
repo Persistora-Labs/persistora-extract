@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from datetime import datetime
 from typing import Any, Literal
 
@@ -69,15 +70,44 @@ class ExtractionOut(BaseModel):
     error: ErrorBody | None = None
     corrected: bool = False
     summary: dict[str, Any] | None = None
+    document: dict[str, str] | None = Field(
+        default=None, description="The document's filename and file_type (GET and list responses)"
+    )
     created_at: datetime
     started_at: datetime | None = None
     finished_at: datetime | None = None
     duration_ms: int | None = None
 
 
+def _finite_json(value: Any, path: str = "data") -> Any:
+    """Reject NaN and ±Infinity anywhere in a JSON value.
+
+    Python's JSON parser accepts them (``1e400``, ``NaN``), but they cannot be written back as
+    JSON: once stored, every later response that includes them fails.
+    """
+    if isinstance(value, float) and not math.isfinite(value):
+        raise ValueError(f"{path} must be a finite number")
+    if isinstance(value, dict):
+        for k, v in value.items():
+            _finite_json(v, f"{path}.{k}")
+    elif isinstance(value, list):
+        for i, v in enumerate(value):
+            _finite_json(v, f"{path}[{i}]")
+    return value
+
+
+def _required_text(v: str) -> str:
+    """A name or reason that must say something: surrounding spaces are dropped, blank is refused."""
+    if not v.strip():
+        raise ValueError("must not be empty")
+    return v.strip()
+
+
 class CorrectionIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
     data: dict[str, Any]
+
+    _finite = field_validator("data")(_finite_json)
 
 
 class ReviewCorrectionsIn(BaseModel):
@@ -102,6 +132,8 @@ class ReviewApproveIn(BaseModel):
         description="The review version the reviewer saw (GET .../review 'version'). If the review "
         "changed since, nothing is approved: 409 review_changed with details.current_version.",
     )
+
+    _reviewer = field_validator("reviewer")(_required_text)
 
 
 class SchemaCreate(BaseModel):
@@ -139,6 +171,8 @@ class BatchCreate(BaseModel):
     client_id: str | None = Field(
         default=None, max_length=40, description="The client this batch belongs to (optional)"
     )
+
+    _name = field_validator("name")(_required_text)
 
 
 class BatchUpdate(BaseModel):
@@ -212,3 +246,5 @@ class DuplicateDecisionIn(BaseModel):
     )
     reason: str = Field(min_length=1, max_length=500, description="Why, in the reviewer's words")
     reviewer: str = Field(min_length=1, max_length=100)
+
+    _required = field_validator("reason", "reviewer")(_required_text)

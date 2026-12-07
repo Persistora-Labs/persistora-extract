@@ -49,7 +49,6 @@ APPROVED_CSV_FIELDS: dict[str, list[str]] = {
 APPROVED_CSV_META = ["corrected_fields", "approved_by", "approved_at", "document", "extraction_id"]
 
 MAX_TEXT = 500
-MAX_REVIEWER = 100
 MAX_DECIMALS = 4  # an amount a reviewer enters keeps every decimal; more than this is refused
 _PLAIN_NUMBER = re.compile(r"^-?\d+(?:\.\d+)?$")
 
@@ -139,7 +138,12 @@ def normalize_value(schema: dict, field: str, value: Any) -> Any:
             raise ReviewValueError(
                 field, f"'{field}' has more than {MAX_DECIMALS} decimals; enter at most {MAX_DECIMALS}"
             )
-        return float(exact) + 0.0  # + 0.0: "-0" is 0
+        stored = float(exact) + 0.0  # + 0.0: "-0" is 0
+        if Decimal(repr(stored)) != exact:
+            # Too many significant digits for the stored number (about 15): 99999999999999.99
+            # would come back as ...98. Refuse rather than change the amount.
+            raise ReviewValueError(field, f"'{field}' has too many digits to store exactly")
+        return stored
     if not isinstance(value, str):
         raise ReviewValueError(field, f"'{field}' must be text")
     text = value.strip()

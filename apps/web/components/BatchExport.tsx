@@ -65,7 +65,7 @@ export function BatchExport({ batch }: { batch: Batch }) {
           <div className="flex flex-wrap items-center gap-2">
             <h2 className="font-semibold text-slate-800">Export</h2>
             {profiles.length > 1 && (
-              <select className="input w-auto py-1" value={profile} onChange={(e) => setProfile(e.target.value)} data-testid="export-profile">
+              <select className="input w-auto py-1" value={profile} onChange={(e) => setProfile(e.target.value)} aria-label="Export format" data-testid="export-profile">
                 {profiles.map((p) => (
                   <option key={p.name} value={p.name}>
                     {p.label}

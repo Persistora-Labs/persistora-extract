@@ -2,9 +2,9 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
-import { DB_SITE_URL, LINKS, withBase } from "@/lib/site";
+import { DB_SITE_URL, LINKS, RELEASE, withBase } from "@/lib/site";
 
 /** The Persistora Labs mark, shared with the Persistora DB website. */
 export function Logo({ className = "h-8 w-8" }: { className?: string }) {
@@ -33,14 +33,28 @@ export function GitHubIcon({ className = "h-5 w-5" }: { className?: string }) {
 }
 
 const NAV = [
-  { href: withBase("/#sample"), label: "Sample" },
-  { href: withBase("/#run-locally"), label: "Run locally" },
+  { href: withBase("/#demo"), label: "Demo" },
+  { href: withBase("/quickstart/"), label: "Quickstart" },
   { href: LINKS.docs, label: "Docs" },
   { href: LINKS.benchmarks, label: "Benchmarks" },
 ];
 
 export function SiteHeader() {
   const [open, setOpen] = useState(false);
+  const menuButton = useRef<HTMLButtonElement>(null);
+
+  // Escape closes the mobile menu and returns focus to its button.
+  useEffect(() => {
+    if (!open) return;
+    function onKey(e: KeyboardEvent) {
+      if (e.key !== "Escape") return;
+      setOpen(false);
+      menuButton.current?.focus();
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [open]);
+
   return (
     <>
       <a
@@ -49,99 +63,115 @@ export function SiteHeader() {
       >
         Skip to content
       </a>
-      <header className="sticky top-0 z-30 border-b border-zinc-100 bg-white/95 backdrop-blur">
-        <div className="mx-auto flex h-16 max-w-7xl items-center gap-3 px-4 sm:gap-6 sm:px-6">
-          <Link href="/" className="flex items-center gap-2.5 text-lg font-semibold whitespace-nowrap text-zinc-950">
+      <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
+        <div className="site-container flex h-16 items-center gap-3 sm:gap-6">
+          <Link href="/" className="site-focus flex items-center gap-2.5 rounded-md font-semibold whitespace-nowrap text-slate-950">
             <Logo />
             Persistora Extract
-            <span className="pill hidden bg-amber-100 text-amber-800 sm:inline-flex">alpha</span>
           </Link>
           <nav className="ml-auto hidden items-center gap-1 md:flex" aria-label="Main">
             {NAV.map((l) => (
-              <a key={l.label} href={l.href} className="rounded-md px-3 py-1.5 text-sm text-zinc-600 hover:bg-zinc-50 hover:text-zinc-950">
+              <a key={l.label} href={l.href} className="site-focus rounded-md px-3 py-1.5 text-sm text-slate-600 hover:bg-slate-100 hover:text-slate-950">
                 {l.label}
               </a>
             ))}
           </nav>
           <a
             href={LINKS.repo}
-            className="ml-auto rounded-md p-2 text-zinc-700 hover:bg-zinc-50 hover:text-zinc-950 md:ml-0"
+            className="site-focus ml-auto rounded-md p-2 text-slate-700 hover:bg-slate-100 hover:text-slate-950 md:ml-0"
             aria-label="Persistora Extract on GitHub"
           >
             <GitHubIcon />
           </a>
           <button
+            ref={menuButton}
             type="button"
-            className="rounded-md border border-zinc-200 px-2.5 py-1.5 text-sm text-zinc-700 md:hidden"
+            className="site-focus inline-flex items-center gap-1.5 rounded-md border border-slate-300 px-2.5 py-1.5 text-sm text-slate-800 md:hidden"
             onClick={() => setOpen(!open)}
             aria-expanded={open}
             aria-controls="site-menu"
           >
+            <MenuIcon open={open} />
             Menu
           </button>
         </div>
         {open && (
-          <nav id="site-menu" className="border-t border-zinc-100 px-4 py-2 md:hidden" aria-label="Mobile">
+          <nav id="site-menu" className="border-t border-slate-200 px-4 py-2 md:hidden" aria-label="Mobile">
             {NAV.map((l) => (
-              <a key={l.label} href={l.href} onClick={() => setOpen(false)} className="block rounded px-2 py-2 text-sm text-zinc-700">
+              <a key={l.label} href={l.href} onClick={() => setOpen(false)} className="site-focus block rounded px-2 py-2.5 text-base text-slate-800">
                 {l.label}
               </a>
             ))}
           </nav>
         )}
-        <div className="border-t border-indigo-100 bg-indigo-50 px-4 py-1.5 text-center text-xs text-indigo-950 sm:text-sm" role="note" aria-label="Release status">
-          <strong>Alpha software (v0.1.0-alpha.1).</strong>{" "}
-          <span className="hidden sm:inline">
-            Works end to end and is covered by automated tests; accuracy is measured only on synthetic documents and one public set of
-            real receipts.{" "}
-          </span>
-          <a href={LINKS.limitations} className="font-medium underline underline-offset-2">
+        <p className="border-t border-amber-200 bg-amber-50 px-4 py-1.5 text-center text-xs text-amber-950 sm:text-sm" data-testid="release-status">
+          <strong className="font-semibold">Alpha software.</strong> Latest release{" "}
+          <a href={LINKS.release} className="site-focus rounded-sm font-medium underline underline-offset-2">
+            {RELEASE}
+          </a>
+          <span className="hidden sm:inline">. Accuracy on real supplier invoices is not yet measured</span>
+          {" · "}
+          <a href={LINKS.limitations} className="site-focus rounded-sm font-medium underline underline-offset-2">
             Limitations
           </a>
-        </div>
+        </p>
       </header>
     </>
   );
 }
 
+function MenuIcon({ open }: { open: boolean }) {
+  return (
+    <svg aria-hidden viewBox="0 0 20 20" className="h-4 w-4" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round">
+      {open ? <path d="m5 5 10 10M15 5 5 15" /> : <path d="M3 6h14M3 10h14M3 14h14" />}
+    </svg>
+  );
+}
+
 export function SiteFooter() {
   return (
-    <footer className="border-t border-zinc-200 bg-white">
-      <div className="mx-auto grid max-w-7xl gap-6 px-4 py-8 text-sm text-zinc-600 sm:grid-cols-[1fr_auto] sm:px-6">
+    <footer className="border-t border-slate-200 bg-slate-50">
+      <div className="site-container grid gap-8 py-10 text-sm text-slate-600 sm:grid-cols-[1fr_auto]">
         <div>
-          <div className="flex items-center gap-2 font-semibold text-zinc-900">
+          <div className="flex items-center gap-2 font-semibold text-slate-900">
             <Logo className="h-6 w-6" />
             Persistora Extract
           </div>
-          <p className="mt-2 max-w-md text-xs">
-            Apache-2.0 · alpha software · Copyright 2026 Persistora Labs. This website is static: no account, no cookies, no
-            analytics and no uploads. No compliance certification is claimed.
+          <p className="mt-3 max-w-md">
+            Open source under Apache-2.0. Alpha software from Persistora Labs. This website is static: no account, cookies,
+            analytics or uploads.
           </p>
-          <p className="mt-2 text-xs">
+          <p className="mt-2">
             Also from Persistora Labs:{" "}
-            <a href={DB_SITE_URL} className="text-indigo-700 underline underline-offset-2">
+            <a href={DB_SITE_URL} className="site-focus rounded-sm text-indigo-700 underline underline-offset-2">
               Persistora DB
             </a>
           </p>
         </div>
-        <nav aria-label="Footer" className="grid grid-cols-2 gap-x-8 gap-y-1.5 text-sm">
-          <a className="hover:text-zinc-950" href={LINKS.repo}>
+        <nav aria-label="Footer" className="grid grid-cols-2 gap-x-10 gap-y-2">
+          <a className="site-focus rounded-sm hover:text-slate-950" href={LINKS.repo}>
             Repository
           </a>
-          <a className="hover:text-zinc-950" href={LINKS.docs}>
-            Documentation
+          <a className="site-focus rounded-sm hover:text-slate-950" href={LINKS.release}>
+            Releases
           </a>
-          <a className="hover:text-zinc-950" href={LINKS.benchmarks}>
-            Benchmark results
-          </a>
-          <Link className="hover:text-zinc-950" href="/quickstart/">
+          <Link className="site-focus rounded-sm hover:text-slate-950" href="/quickstart/">
             Quickstart
           </Link>
-          <a className="hover:text-zinc-950" href={LINKS.security}>
+          <a className="site-focus rounded-sm hover:text-slate-950" href={LINKS.docs}>
+            Documentation
+          </a>
+          <a className="site-focus rounded-sm hover:text-slate-950" href={LINKS.benchmarks}>
+            Benchmarks
+          </a>
+          <a className="site-focus rounded-sm hover:text-slate-950" href={LINKS.roadmap}>
+            Roadmap
+          </a>
+          <a className="site-focus rounded-sm hover:text-slate-950" href={LINKS.security}>
             Security
           </a>
-          <a className="hover:text-zinc-950" href={LINKS.roadmap}>
-            Roadmap
+          <a className="site-focus rounded-sm hover:text-slate-950" href={LINKS.license}>
+            License
           </a>
         </nav>
       </div>
@@ -153,24 +183,56 @@ export function SiteFooter() {
 // home page and /quickstart. e2e-site/site.spec.ts reads app/ and fails if a page is missing here.
 const SERVER_ROUTES = ["/batches", "/clients", "/jobs", "/playground", "/results", "/review", "/schemas", "/settings", "/templates"];
 
+// Each of these routes has a layout.tsx that sets its title with appPageMetadata (lib/site.ts),
+// which also keeps the notice out of search results.
+const PAGE_NAMES: Record<string, string> = {
+  "/batches": "Batches",
+  "/clients": "Clients",
+  "/jobs": "Job history",
+  "/playground": "The playground",
+  "/results": "Results",
+  "/review": "Invoice review",
+  "/schemas": "The schema builder",
+  "/settings": "Settings",
+  "/templates": "Templates",
+};
+
+/** App pages added after the release the install commands are pinned to. */
+const UNRELEASED = new Set(["/batches", "/clients", "/review"]);
+
 /** On the public website, pages that need the API explain how to run it instead of calling a backend. */
 export function PublicRouteGuard({ children }: { children: React.ReactNode }) {
   const path = (usePathname() ?? "/").replace(/\/+$/, "") || "/";
-  if (!SERVER_ROUTES.some((r) => path === r || path.startsWith(`${r}/`))) return <>{children}</>;
+  const route = SERVER_ROUTES.find((r) => path === r || path.startsWith(`${r}/`));
+  if (!route) return <>{children}</>;
+  const name = PAGE_NAMES[route] ?? "This page";
   return (
-    <div className="mx-auto max-w-2xl py-16 text-center">
-      <h1 className="text-2xl font-semibold text-zinc-950">This page is part of the self-hosted app</h1>
-      <p className="mt-3 text-zinc-600">
-        Batches, clients, review, the playground, templates, schema builder, job history and settings need a running Persistora
-        Extract server. This website has no backend, so nothing you upload could be processed here.
-      </p>
-      <div className="mt-6 flex flex-wrap justify-center gap-3">
-        <a href={withBase("/#run-locally")} className="site-btn-primary">
-          Run locally
-        </a>
-        <a href={withBase("/#sample")} className="site-btn-secondary">
-          Try the sample
-        </a>
+    <div className="site-container py-16 sm:py-24">
+      <div className="mx-auto max-w-xl text-center" data-testid="self-hosted-notice">
+        <p className="text-sm font-semibold text-indigo-700">Self-hosted app only</p>
+        <h1 className="mt-2 text-3xl font-semibold tracking-tight text-balance text-slate-950">This page is part of the self-hosted app</h1>
+        <p className="mt-4 text-slate-600">
+          {name} needs a running Persistora Extract server, which you run on your own machine. This website is static and has no
+          backend, so it cannot open your files or saved work.
+        </p>
+        {UNRELEASED.has(route) && (
+          <p className="mt-3 text-sm text-slate-600" data-testid="unreleased-note">
+            {name} is on the <code className="rounded bg-slate-100 px-1 text-slate-700">main</code> branch and not yet in a release
+            ({RELEASE} does not have it). To try it, clone the repository without <code className="rounded bg-slate-100 px-1 text-slate-700">--branch</code>.
+          </p>
+        )}
+        <div className="mt-8 flex flex-wrap justify-center gap-3">
+          <a href={withBase("/#run-locally")} className="site-btn-primary">
+            Run locally
+          </a>
+          <a href={withBase("/#demo")} className="site-btn-secondary">
+            Try the demo
+          </a>
+        </div>
+        <p className="mt-6 text-sm text-slate-500">
+          Already running it? Open this page on your server, for example{" "}
+          <code className="rounded bg-slate-100 px-1 text-slate-700">http://localhost:8000{route}/</code>.
+        </p>
       </div>
     </div>
   );

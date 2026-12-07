@@ -182,3 +182,20 @@ test("settings shows privacy mode and provider status without secrets", async ({
   await expect(providers).toContainText("ollama");
   await expect(providers).toContainText("not configured");
 });
+
+test("results: the page is titled with the document's file name and a cell's evidence opens from the keyboard", async ({ page, request }) => {
+  const { extractionId } = await extract(request, path.join(FIXTURES, "invoice.pdf"));
+  await page.goto(`/results/?id=${extractionId}`);
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("invoice.pdf");
+  await expect(page).toHaveTitle("Result · Persistora Extract");
+  // Field names and line-item cells are buttons, so the evidence panel needs no mouse.
+  const total = page.getByTestId("field-total_amount").getByRole("button", { name: "Total Amount" });
+  await total.focus();
+  await page.keyboard.press("Enter");
+  await expect(total).toHaveAttribute("aria-pressed", "true");
+  const cell = page.getByRole("button", { name: "Amount, row 1: show evidence" });
+  await cell.focus();
+  await page.keyboard.press("Enter");
+  await expect(cell).toHaveAttribute("aria-pressed", "true");
+  await expect(total).toHaveAttribute("aria-pressed", "false");
+});
