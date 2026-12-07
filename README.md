@@ -18,10 +18,9 @@ are optional add-ons you configure yourself.
 
 ![A scanned invoice with evidence boxes next to the extracted, validated fields](docs/screenshots/result-scanned-invoice.png)
 
-> **Alpha software (v0.1.0-alpha.1).** It works end to end and is covered by automated tests,
-> but accuracy has only been measured on synthetic documents, and the deterministic engine
-> misses many fields on layouts with unfamiliar label wording. Read
-> [what it is and is not](#limitations) before relying on it.
+> **Alpha software.** Real supplier invoice accuracy is still unmeasured. Review extracted
+> values before use, especially on unfamiliar layouts. See the [limitations](#limitations) and
+> [production roadmap](#v010-alpha1).
 
 ## Why
 
@@ -270,11 +269,56 @@ See [SECURITY.md](SECURITY.md) and the [threat model](docs/security/THREAT_MODEL
 | **Templates** | **Job history** |
 | ![Templates](docs/screenshots/templates.png) | ![Jobs](docs/screenshots/jobs.png) |
 
-## Roadmap and contributing
+## [v0.1.0-alpha.1](https://github.com/Persistora-Labs/persistora-extract/releases/tag/v0.1.0-alpha.1)
 
-Next: measuring accuracy on permissioned pilot batches from bookkeeping firms, an import
-mapping checked against a pilot firm's accounting system, webhooks, S3-compatible storage and
-integrations (MCP, LangChain, LlamaIndex, n8n). See [ROADMAP.md](ROADMAP.md).
+The latest release is `v0.1.0-alpha.1` (2026-12-05). The milestones below are **proposed**: they
+state intent, not dates or commitments. A version ships only when every gate in its row passes,
+and its release notes link the evidence for each gate.
+
+| Status | What | Evidence |
+|---|---|---|
+| **Released** in `v0.1.0-alpha.1` | Local OCR, deterministic extraction, schema and rule validation, evidence (page, text, box) for every value, nine templates, web UI, REST API, Python SDK, CLI, Docker image | [Release notes](docs/releases/v0.1.0-alpha.1.md); accuracy measured on our synthetic documents only |
+| **On `main`, unreleased** | Public website; real-receipt benchmark (CORD v2); invoice review, correction and approval; batches and review queue; clients, accounting fields, duplicate warnings and accounting CSV; private pilot benchmark runner; approval version check and security defaults | [CHANGELOG.md](CHANGELOG.md) (Unreleased); tests on fictional invoices; the end-to-end workflow check (`scripts/customer_workflow.py`); [commercial readiness](docs/COMMERCIAL_READINESS.md) |
+| **Pending: pilot data** | No permissioned supplier invoice from a firm has been scored | Needs `benchmarks.pilot` results from pilot firms |
+| **Pending: accounting import** | No export has been imported into an accounting product; no firm's import template has been received | Needs a reconciled import |
+| **Pending: production validation** | No firm has run a batch; no deployment has been operated, load-tested or security-reviewed | Needs the gates below |
+
+Automated tests use only synthetic and fictional fixtures (`tests/fixtures`); the public
+benchmark sets are run separately. Claims about accuracy on a firm's invoices, import
+compatibility or time saved wait for pilot evidence.
+
+### Self-hosted app roadmap
+
+The first production workflow is a bookkeeping firm's monthly supplier invoices: upload, review
+with evidence, approval and an import into the firm's accounting product.
+
+| Target | Deliverables | Release gate |
+|---|---|---|
+| **`v0.1.0-alpha.2` · Supervised pilot** | Run monthly supplier invoice batches with pilot bookkeeping firms, on each firm's own machine. Score permissioned invoices locally with `python -m benchmarks.pilot`, keeping documents and results outside git. Measure field accuracy, the share of corrected fields and minutes per invoice against the firm's current process. Map the accounting CSV to one firm's actual import template with a versioned profile file. Record each export (who, when, which invoices) so a batch cannot be posted twice. Agree written pilot terms for data handling, retention and deletion. | At least 30 permissioned invoices from each of three firms are scored, and accuracy and corrected-field rate are reported per firm with the method and counts. One reviewed batch imports through the firm's actual template with no re-keyed value. After the import, the ledger and the approved batch match exactly in invoice count, total, tax and currency (per currency). Every invoice left out is listed with a reason. CI passes on the release commit, including Docker, PostgreSQL and the clean-install acceptance. |
+| **`v0.2.0-beta.1` · Team self-hosting** | Staff sign-in. Client-scoped permissions. Preparer and approver roles. Audit history recording the signed-in user and time of every correction, approval, duplicate decision and export. A supported Linux deployment (Docker Compose with PostgreSQL behind TLS) with documented host requirements. Backup and restore commands that cover the database and the document files together. | Tests show that staff without access to a client get 404 for its batches, documents, reviews and exports, and that a preparer cannot approve. Every action above appears in the audit history with its actor. A concurrent-approval test on PostgreSQL shows that two approvers acting on one invoice at once never leave stale values approved. The deployment installs from release artifacts on a clean Linux host. After a restore on a second clean host, approvals, batch counts and both CSV exports match the source byte for byte. |
+| **`v1.0.0` · Supported self-hosted release** | Supported batch sizes, a hardware profile and recovery targets (maximum data loss and time to restore), set from beta measurements. Load tests. Restart and recovery tests (server or worker stopped mid-batch, database restart, full disk). Upgrade and rollback from the previous release. Operational alerts for queue backlog, failed jobs, disk space and backup age. An independent security review. | The load test at the supported batch size passes three runs with no file lost or processed twice, and per-invoice time is within the published target. Every file in flight when a process stops ends as processed or failed with a reason. A restore meets the published recovery targets. An upgrade with production-sized data and a rollback both pass the workflow check. Each alert fires in a drill. The security review has no open critical or high finding. On held-out pilot invoices, every wrong total is flagged before export. |
+
+Start with one self-hosted deployment per firm. Keep the existing FastAPI app, database-backed
+queue and local OCR. Add separate worker deployments and S3-compatible storage when measured
+capacity calls for multiple hosts. Prioritize the verified import and release gates before
+webhooks, more accounting integrations or managed hosting.
+
+### Public website roadmap
+
+The [public website](https://persistora-labs.github.io/persistora-extract/) is a static Next.js
+export on GitHub Pages with precomputed invoice and receipt samples, downloadable JSON and a
+quickstart. It has no backend. Customer documents are processed only in the self-hosted app.
+
+| Target | Deliverables | Release gate |
+|---|---|---|
+| **`v0.1.0-alpha.2` · Static sample demo** | Keep GitHub Pages static and sample-only: no API calls, uploads or cookies. Every app-only page opened directly shows the self-hosting notice. *Done, unreleased:* `/batches/` and `/clients/` used to call `/v1/…` and show "404 Not Found"; the browser test now reads the app's pages from `apps/web/app/`. Pin the install commands on the home page and quickstart to the release (they clone the default branch today). | The website's browser tests pass on desktop and mobile for the invoice and receipt samples, evidence highlights, JSON download, keyboard use and direct visits to every app-only page, with no request outside `/persistora-extract/`. The install commands shown on the site pass the clean-install acceptance on the tagged release. |
+| **`v0.2.0-beta.1` · Discoverable and accessible** | Release-specific install, upgrade and workflow docs linked from the site. Per-page titles, descriptions and canonical URLs, and a social preview image. A sitemap of the public pages, `robots.txt`, and `noindex` on the app-only notice pages. Keyboard and screen-reader checks of the sample and navigation. A mobile performance budget. | Every page has its own title and a canonical URL. The sitemap lists exactly the public pages. Automated accessibility checks find no serious or critical issue. Keyboard-only and screen-reader (NVDA or VoiceOver) walkthroughs pass and are recorded in the release notes. In CI, home and quickstart score at least 90 for mobile Lighthouse performance, with Largest Contentful Paint under 2.5 s. A link and asset check finds nothing broken under `/persistora-extract/`. |
+| **`v1.0.0` · Operated website** | Post-deploy smoke checks. Uptime monitoring with alerts. A tested rollback to the last good build. Clear links to releases, the security policy and support. Each public capability or accuracy claim links to the release and benchmark result it comes from. | The deploy job fails when smoke checks on the live site fail (home, quickstart, sample assets, JSON download, release links). An uptime alert reaches the maintainer in a drill. A rollback drill restores the previous build. A CI check fails when a figure on the site differs from the released benchmark results. |
+
+See the [release notes](docs/releases/v0.1.0-alpha.1.md) for the tagged features and
+[ROADMAP.md](ROADMAP.md) for the commercial pilot phases and the community roadmap.
+
+## Contributing
 
 Contributions are welcome: read [CONTRIBUTING.md](CONTRIBUTING.md) and the
 [Code of Conduct](CODE_OF_CONDUCT.md). Please never attach real customer documents to issues.

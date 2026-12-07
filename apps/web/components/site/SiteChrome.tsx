@@ -149,8 +149,9 @@ export function SiteFooter() {
   );
 }
 
-// Routes of the self-hosted app that need a running API server.
-const SERVER_ROUTES = ["/playground", "/templates", "/schemas", "/jobs", "/settings", "/results", "/review"];
+// Routes of the self-hosted app that need a running API server: every page under app/ except the
+// home page and /quickstart. e2e-site/site.spec.ts reads app/ and fails if a page is missing here.
+const SERVER_ROUTES = ["/batches", "/clients", "/jobs", "/playground", "/results", "/review", "/schemas", "/settings", "/templates"];
 
 /** On the public website, pages that need the API explain how to run it instead of calling a backend. */
 export function PublicRouteGuard({ children }: { children: React.ReactNode }) {
@@ -160,8 +161,8 @@ export function PublicRouteGuard({ children }: { children: React.ReactNode }) {
     <div className="mx-auto max-w-2xl py-16 text-center">
       <h1 className="text-2xl font-semibold text-zinc-950">This page is part of the self-hosted app</h1>
       <p className="mt-3 text-zinc-600">
-        The playground, templates, schema builder, job history and settings need a running Persistora Extract server. This website
-        has no backend, so nothing you upload could be processed here.
+        Batches, clients, review, the playground, templates, schema builder, job history and settings need a running Persistora
+        Extract server. This website has no backend, so nothing you upload could be processed here.
       </p>
       <div className="mt-6 flex flex-wrap justify-center gap-3">
         <a href={withBase("/#run-locally")} className="site-btn-primary">

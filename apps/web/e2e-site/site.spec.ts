@@ -232,11 +232,38 @@ test("pages, images and internal links resolve under the base path", async ({ pa
   expect(problems).toEqual([]);
 });
 
-test("server-only pages explain how to run the app instead of calling an API", async ({ page }) => {
+// Every page of the app except the website's own needs the API server. The list comes from app/
+// on disk, so a page added to the self-hosted app later is covered without editing this test.
+const APP_DIR = path.resolve(__dirname, "../app");
+const WEBSITE_PAGES = new Set(["quickstart"]);
+const SERVER_PAGES = fs
+  .readdirSync(APP_DIR, { withFileTypes: true })
+  .filter((d) => d.isDirectory() && fs.existsSync(path.join(APP_DIR, d.name, "page.tsx")) && !WEBSITE_PAGES.has(d.name))
+  .map((d) => `/${d.name}/`)
+  .sort();
+const NOTICE = "This page is part of the self-hosted app";
+
+test("server-only pages, opened directly, explain how to run the app instead of calling an API", async ({ page, request }) => {
+  // The bookkeeping pages a visitor may reach from a shared link are among them.
+  expect(SERVER_PAGES).toEqual(expect.arrayContaining(["/batches/", "/clients/", "/playground/", "/review/", "/settings/"]));
   const problems = watch(page);
-  for (const path of ["/playground/", "/settings/", "/review/?id=ext_example"]) {
-    await page.goto(`${BASE}${path}`);
-    await expect(page.getByRole("heading", { name: "This page is part of the self-hosted app" })).toBeVisible();
+  const direct = [
+    ...SERVER_PAGES,
+    "/review/?id=ext_example",
+    "/batches/?id=bat_example&item=itm_example",
+    "/batches/?client=cli_example",
+    "/clients/?id=cli_example",
+  ];
+  for (const route of direct) {
+    // The exported HTML already holds the notice, so it shows before scripts run (and to crawlers).
+    const html = await request.get(`${BASE}${route}`);
+    expect(html.status(), route).toBe(200);
+    expect((await html.text()).includes(NOTICE), `${route} is exported with the notice`).toBe(true);
+
+    await page.goto(`${BASE}${route}`);
+    await expect(page.getByRole("heading", { level: 1, name: NOTICE }), route).toBeVisible();
+    const content = page.locator("#content");
+    await expect(content.getByRole("link", { name: "Run locally" })).toHaveAttribute("href", `${BASE}/#run-locally`);
     // Let link prefetches finish: leaving mid-request would abort them and count as a failure.
     await page.waitForLoadState("networkidle");
   }

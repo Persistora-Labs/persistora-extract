@@ -166,6 +166,11 @@ Other changes:
   separators, 2–4 decimals and the currency code; the batch view reloads after a batch is
   put under a client; polling no longer stops after one failed request; after a correction the
   results page shows the checks of the corrected values, also after a reload.
+- **Public website: `/batches/` and `/clients/` opened directly ran the app.** They called
+  `/v1/…` at the site's origin and showed "404 Not Found" instead of the notice that these
+  pages need a self-hosted server. Both now show the notice, also in the exported HTML. The
+  website's browser test reads the app's pages from `apps/web/app/`, so a page added later
+  without the notice fails it.
 
 - Receipts in zero-decimal currencies such as Indonesian rupiah: item rows with whole amounts
   ("25.000", "16,500") are now read, "Rp" amounts parse and give currency IDR, and a totals
