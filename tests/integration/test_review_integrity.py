@@ -1,0 +1,139 @@
+"""Review integrity over the API: versions and atomic approval.
+
+Regression tests for:
+- an approval that recorded stale values when a correction committed while it ran;
+- the review ``version`` / approve ``expected_version`` contract (409 review_changed).
+"""
+
+import threading
+
+from persistora_extract import review
+from persistora_extract.api import routes
+from tests.conftest import upload, wait_done
+
+# Fictional: 650.00 + "State levy (8%)" 52.00 = 702.00, a tax wording the engine does not read.
+DEMO = "invoice_missed_tax.pdf"
+
+
+def extract(client) -> str:
+    doc = upload(client, DEMO).json()
+    job = client.post("/v1/extractions", json={"document_id": doc["id"], "template": "invoice"}).json()
+    assert wait_done(client, job["id"])["status"] == "succeeded"
+    return job["id"]
+
+
+def correct(client, ext: str, changes: dict, reviewer: str = "Dana"):
+    return client.post(
+        f"/v1/extractions/{ext}/review/corrections", json={"changes": changes, "reviewer": reviewer}
+    )
+
+
+def approve(client, ext: str, **body):
+    return client.post(
+        f"/v1/extractions/{ext}/review/approve",
+        json={"reviewer": "Dana", "acknowledge_issues": True, **body},
+    )
+
+
+def values_before_each_approval(rev: dict) -> list[tuple[dict, dict]]:
+    """Replay the history: (values current just before the approval, values it recorded)."""
+    current = {f["path"]: f["original_value"] for f in rev["fields"]}
+    out = []
+    for h in rev["history"]:
+        if h["kind"] == "correction":
+            current[h["field"]] = h["new_value"]
+        elif h["kind"] == "approval":
+            out.append(({k: current.get(k) for k in h["values"]}, h["values"]))
+    return out
+
+
+# --- version and expected_version ------------------------------------------------------------
+
+
+def test_review_version_counts_review_events_and_guards_approval(client):
+    ext = extract(client)
+    rev = client.get(f"/v1/extractions/{ext}/review").json()
+    assert rev["version"] == 0
+
+    r = correct(client, ext, {"tax": "52.00"})
+    assert r.status_code == 200 and r.json()["version"] == 1
+    assert correct(client, ext, {"account_code": "6100"}).json()["version"] == 2
+
+    # Someone approves what they saw at version 1: the review changed since, nothing is recorded.
+    r = approve(client, ext, expected_version=1)
+    assert r.status_code == 409, r.text
+    err = r.json()["error"]
+    assert err["code"] == "review_changed" and err["details"] == {"current_version": 2}
+    rev = client.get(f"/v1/extractions/{ext}/review").json()
+    assert rev["status"] == "in_review" and rev["version"] == 2
+    assert [h["kind"] for h in rev["history"]] == ["correction", "correction"]
+
+    r = approve(client, ext, expected_version=2)
+    assert r.status_code == 200, r.text
+    assert r.json()["status"] == "approved" and r.json()["version"] == 3
+    # Without expected_version, approval behaves as before (approving again records nothing).
+    assert approve(client, ext).json()["version"] == 3
+
+
+# --- atomic approval -------------------------------------------------------------------------
+
+
+def _race(client, monkeypatch, ext: str) -> dict:
+    """While approve() runs (after it read the values), another reviewer saves a correction."""
+    original = review.snapshot
+    seen: dict = {}
+
+    def racing_snapshot(data, fields):
+        snap = original(data, fields)
+        monkeypatch.setattr(review, "snapshot", original)
+
+        def other_reviewer():
+            seen["correction"] = correct(client, ext, {"total_amount": "2830.00"}, reviewer="Sam")
+
+        t = threading.Thread(target=other_reviewer)
+        t.start()
+        t.join(timeout=1.5)  # without a lock the correction commits now, before the approval
+        seen["thread"] = t
+        return snap
+
+    monkeypatch.setattr(review, "snapshot", racing_snapshot)
+    return seen
+
+
+def test_a_correction_during_approval_never_leaves_stale_values_approved(client, monkeypatch):
+    ext = extract(client)
+    assert correct(client, ext, {"tax": "52.00"}).status_code == 200
+    seen = _race(client, monkeypatch, ext)
+
+    r = approve(client, ext)
+    seen["thread"].join(timeout=60)
+    assert r.status_code in (200, 409), r.text
+    assert seen["correction"].status_code == 200, seen["correction"].text
+
+    rev = client.get(f"/v1/extractions/{ext}/review").json()
+    total = next(f for f in rev["fields"] if f["path"] == "total_amount")
+    assert total["value"] == 2830.0  # the other reviewer's correction is kept
+    # Every recorded approval holds the values that were current when it was recorded.
+    for before, approved in values_before_each_approval(rev):
+        assert before == approved
+    # The correction came after the approval, so the invoice is not approved with stale values.
+    assert rev["status"] != "approved" or rev["approval"]["values"]["total_amount"] == 2830.0
+
+
+def test_without_the_row_lock_the_racing_approval_fails_with_review_changed(client, monkeypatch):
+    # The approval re-checks the review after recording itself: a correction that committed in
+    # between makes it fail and nothing is approved (defence if the lock were not taken).
+    monkeypatch.setattr(routes, "_lock_review", lambda *a, **k: None)
+    ext = extract(client)
+    assert correct(client, ext, {"tax": "52.00"}).status_code == 200
+    seen = _race(client, monkeypatch, ext)
+
+    r = approve(client, ext)
+    seen["thread"].join(timeout=60)
+    assert seen["correction"].status_code == 200
+    assert r.status_code == 409, r.text
+    assert r.json()["error"]["code"] == "review_changed"
+    assert r.json()["error"]["details"] == {"current_version": 2}
+    rev = client.get(f"/v1/extractions/{ext}/review").json()
+    assert rev["status"] == "in_review" and rev["approval"] is None
+    assert [h["kind"] for h in rev["history"]] == ["correction", "correction"]
