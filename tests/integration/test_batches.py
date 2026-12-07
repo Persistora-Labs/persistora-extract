@@ -2,6 +2,9 @@
 
 import time
 
+from sqlalchemy import update
+
+from persistora_extract.api import workspace
 from persistora_extract.config import Settings
 from persistora_extract.db import Extraction
 from tests.conftest import load_fixture, make_client
@@ -172,3 +175,35 @@ def test_batches_stay_inside_their_tenant(tmp_path):
 def test_batch_template_must_have_a_review_screen(client):
     r = client.post("/v1/batches", json={"name": "receipts", "template": "receipt"})
     assert r.status_code == 422
+
+
+def test_an_invoice_finishing_while_the_batch_is_read_is_never_shown_without_its_duplicate_check(
+    settings, monkeypatch
+):
+    """The worker can finish an extraction while GET /v1/batches/{id} is being answered. The
+    invoice then shows as still processing, never as processed with no duplicate summary."""
+    with make_client(settings) as client:
+        bid = client.post("/v1/batches", json={"name": "November"}).json()["id"]
+        ext = add(client, bid, CLEAN).json()["extraction_id"]
+        assert wait_batch(client, bid)["items"][0]["duplicates"] is not None
+        sessions = client.app.state.persistora.Session
+        with sessions() as s:
+            s.execute(update(Extraction).where(Extraction.id == ext).values(status="running"))
+            s.commit()
+
+        real = workspace.duplicate_matches
+
+        def finishes_during_the_read(s, tenant, batch):
+            matches = real(s, tenant, batch)
+            # The worker commits the finished extraction right after the duplicate check read.
+            with sessions() as other:
+                other.execute(update(Extraction).where(Extraction.id == ext).values(status="succeeded"))
+                other.commit()
+            return matches
+
+        monkeypatch.setattr(workspace, "duplicate_matches", finishes_during_the_read)
+        item = client.get(f"/v1/batches/{bid}").json()["items"][0]
+        assert item["state"] == "processing" or item["duplicates"] is not None, item
+        monkeypatch.undo()
+        item = client.get(f"/v1/batches/{bid}").json()["items"][0]
+        assert item["state"] != "processing" and item["duplicates"] is not None, item

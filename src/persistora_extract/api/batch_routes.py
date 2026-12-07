@@ -95,19 +95,22 @@ def _entries(s, tenant: str, batch: Batch) -> list[tuple[BatchItem, Extraction |
     ]
 
 
-def item_views(
-    s, tenant: str, batch: Batch, dups: dict[str, dict[str, Any]] | None = None
-) -> list[batches.ItemView]:
-    dups = dups or {}
-    return [
-        batches.item_view(it, e, evs, dups.get(it.extraction_id or ""))
-        for it, e, evs in _entries(s, tenant, batch)
-    ]
+def _entries_and_duplicates(
+    s, tenant: str, b: Batch
+) -> tuple[list[tuple[BatchItem, Extraction | None, list[ReviewEvent]]], dict[str, dict[str, Any]]]:
+    """The batch's items, then the duplicate summaries, in that order.
+
+    The worker can finish an extraction between the two reads. Read the other way round, an
+    invoice could show as processed with no duplicate summary, so as ready though it has an
+    unresolved likely duplicate. Read in this order, it shows as still processing instead.
+    """
+    entries = _entries(s, tenant, b)
+    return entries, workspace.duplicate_summaries(workspace.duplicate_matches(s, tenant, b))
 
 
 def batch_out(s, tenant: str, b: Batch) -> dict[str, Any]:
-    dups = workspace.duplicate_summaries(workspace.duplicate_matches(s, tenant, b))
-    views = item_views(s, tenant, b, dups)
+    entries, dups = _entries_and_duplicates(s, tenant, b)
+    views = [batches.item_view(it, e, evs, dups.get(it.extraction_id or "")) for it, e, evs in entries]
     out = _batch_summary(b, len(views), workspace.client_of(s, tenant, b))
     out.update(
         counts=batches.counts(views),
@@ -412,10 +415,10 @@ def _profile(request: Request, name: str | None) -> accounting.Profile | None:
 
 
 def _accounting_plan(s, tenant: str, b: Batch, profile: accounting.Profile) -> accounting.AccountingPlan:
-    dups = workspace.duplicate_summaries(workspace.duplicate_matches(s, tenant, b))
+    entries, dups = _entries_and_duplicates(s, tenant, b)
     client = workspace.client_of(s, tenant, b)
     meta = {"batch_name": b.name, "client_name": client.name if client else None}
-    return accounting.plan(_entries(s, tenant, b), b.template, profile, dups, meta)
+    return accounting.plan(entries, b.template, profile, dups, meta)
 
 
 PROFILE_QUERY = Query(

@@ -140,6 +140,10 @@ Other changes:
 
 ### Fixed
 
+- **Batch view during processing.** An invoice whose extraction finished while
+  `GET /v1/batches/{id}` was being answered could show as processed with no duplicate check
+  (`duplicates: null`), so as ready though it had a likely duplicate. It now shows as still
+  processing until the next read.
 - **Audit fixes (API).** `PUT /v1/extractions/{id}/corrections` refuses `NaN` and infinite
   numbers with `422`; before, they were stored and every later result, review and batch view of
   the invoice answered `500`. Concurrent requests with one `Idempotency-Key` on
