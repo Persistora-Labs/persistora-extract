@@ -3,6 +3,10 @@
 In local-only mode (the default) every provider request must target a loopback, private or
 link-local address. The check runs on each request inside the HTTP client, so redirects or a
 misconfigured base URL cannot leak a document to the internet.
+
+Provider clients ignore proxy settings from the environment (``HTTP_PROXY``, ``HTTPS_PROXY``,
+``ALL_PROXY``, the Windows system proxy) and ``.netrc``: the guard checks the provider's host, so
+a proxy would otherwise carry document text to a machine the check never saw.
 """
 
 from __future__ import annotations
@@ -57,4 +61,10 @@ def make_http_client(
     *, local_only: bool, timeout: float, transport: httpx.BaseTransport | None = None
 ) -> httpx.Client:
     hooks = {"request": [local_only_guard]} if local_only else {}
-    return httpx.Client(timeout=timeout, event_hooks=hooks, transport=transport, follow_redirects=False)
+    return httpx.Client(
+        timeout=timeout,
+        event_hooks=hooks,
+        transport=transport,
+        follow_redirects=False,
+        trust_env=False,  # never route provider traffic through an environment/system proxy
+    )

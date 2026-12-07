@@ -52,14 +52,33 @@ points:
   against the schema and against the document text (grounding); values not found in the
   document are flagged.
 - **Local-only by default.** Unless `PERSISTORA_LOCAL_ONLY=false`, every provider request must
-  go to a loopback or private address; the check runs on each request, and redirects are not
-  followed.
+  go to a loopback or private address; the check runs on each request, redirects are not
+  followed, and proxy settings (`HTTP_PROXY`, `HTTPS_PROXY`, `ALL_PROXY`, the Windows system
+  proxy) are ignored so a proxy cannot carry document text off the machine.
 - **Secrets stay on the server.** Provider keys are read from the environment, never returned by
   the API, never sent to the browser and redacted from errors and logs.
-- **Authentication is off by default** for local use. Turn it on (`PERSISTORA_AUTH_ENABLED=true`
-  with API keys) before exposing the server on a network, and put a TLS reverse proxy in front.
+- **Authentication is off by default** for local use, and turns on as soon as
+  `PERSISTORA_API_KEYS` is set (unless `PERSISTORA_AUTH_ENABLED=false` is set explicitly, which
+  logs a warning). Turn it on before exposing the server on a network, and put a TLS reverse
+  proxy in front. With authentication on, `/metrics` needs a key too; `/health` and `/ready` stay
+  public. Wrong keys are rate-limited per client IP (`PERSISTORA_AUTH_FAILURES_PER_MINUTE`).
+- **Other websites cannot use your local server.** The API answers only to the host names in
+  `PERSISTORA_ALLOWED_HOSTS` (default `localhost`, `127.0.0.1`, `[::1]`), which stops DNS
+  rebinding, and refuses `POST`/`PUT`/`PATCH`/`DELETE` requests whose `Origin` is a foreign site
+  (or `null`), which stops cross-site uploads and deletions. Upload bodies are counted as they
+  arrive and cut off at the size limit, chunked or not.
 
 ## Known limitations
+
+- **No per-job memory cap on Windows.** `PERSISTORA_JOB_MEMORY_LIMIT_MB` uses `RLIMIT_AS`, which
+  exists only on Linux and macOS. On a native Windows install a hostile document within the size,
+  page, pixel, ZIP (50 MB) and text limits can still make a job use a lot of memory until the job
+  timeout kills it. Use the Docker image for shared deployments, or keep the limits low.
+- Custom JSON Schema `pattern` values are evaluated in the API process without a time limit; a
+  pathological pattern sent by an authenticated client can slow the server down.
+- The failed-key limit is per client IP. Behind a reverse proxy on another host, configure
+  uvicorn's forwarded-IP trust (`FORWARDED_ALLOW_IPS`) so clients are told apart; otherwise one
+  client sending wrong keys can briefly block keyed requests from everyone behind that proxy.
 
 - Prompt injection can still change the values a model returns. Grounding and validation
   reduce the impact but cannot prove a value is correct. Review flagged fields.

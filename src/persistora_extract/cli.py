@@ -226,14 +226,32 @@ def serve(
         updates["worker_threads"] = workers
     if updates:
         settings = settings.model_copy(update=updates)
-    if host not in ("127.0.0.1", "localhost", "::1") and not settings.auth_enabled:
-        typer.secho(
-            "warning: binding to a non-loopback address with authentication disabled. "
-            "Set PERSISTORA_AUTH_ENABLED=true for shared deployments.",
-            fg=typer.colors.YELLOW,
-            err=True,
-        )
+    for message in serve_warnings(settings, host):
+        typer.secho(f"warning: {message}", fg=typer.colors.YELLOW, err=True)
     uvicorn.run(create_app(settings), host=host, port=port, log_level="info")
+
+
+def serve_warnings(settings: Settings, host: str) -> list[str]:
+    """Warnings about how the server is reachable. They never stop it from starting: the Docker
+    image binds 0.0.0.0 inside the container while Compose publishes the port on loopback only."""
+    from .security.http_guard import is_loopback_name
+
+    out: list[str] = []
+    if settings.auth_enabled:
+        return out
+    if host not in ("127.0.0.1", "localhost", "::1"):
+        out.append(
+            f"binding to {host}, a non-loopback address, with authentication disabled. "
+            "Set PERSISTORA_API_KEYS (or create keys and set PERSISTORA_AUTH_ENABLED=true) for shared deployments."
+        )
+    exposed = [h for h in settings.allowed_host_list if h == "*" or not is_loopback_name(h)]
+    if exposed:
+        out.append(
+            f"PERSISTORA_ALLOWED_HOSTS accepts {', '.join(exposed)} while authentication is disabled: "
+            "anyone who reaches the server under that name can read and change every document. "
+            "Set PERSISTORA_API_KEYS to require API keys."
+        )
+    return out
 
 
 @contextmanager

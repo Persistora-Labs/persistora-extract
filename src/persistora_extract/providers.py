@@ -18,6 +18,7 @@ messages are redacted before they leave this module.
 from __future__ import annotations
 
 import json
+import re
 import time
 from dataclasses import dataclass, field
 from typing import Any
@@ -25,7 +26,7 @@ from typing import Any
 import httpx
 
 from .config import Settings
-from .errors import LocalOnlyViolation, ProviderError, ProviderNotConfigured
+from .errors import InvalidRequest, LocalOnlyViolation, ProviderError, ProviderNotConfigured
 from .security.network import is_local_url, make_http_client
 from .security.redact import redact
 
@@ -44,6 +45,20 @@ PRICE_PER_MTOK: dict[str, tuple[float, float]] = {
 PROVIDERS = ("ollama", "openai_compatible", "openai", "anthropic", "gemini")
 LOCAL_PROVIDERS = ("ollama", "openai_compatible")
 CLOUD_PROVIDERS = ("openai", "anthropic", "gemini")
+# Providers whose request URL contains the model name (Gemini: /v1beta/models/{model}:generateContent).
+MODEL_IN_URL_PROVIDERS = ("gemini",)
+_URL_SAFE_MODEL = re.compile(r"^[A-Za-z0-9._:/-]{1,128}$")
+
+
+def check_model_name(provider: str, model: str) -> None:
+    """Refuse model names that could change the request URL of providers that put them in the path."""
+    if provider not in MODEL_IN_URL_PROVIDERS:
+        return
+    if not _URL_SAFE_MODEL.match(model) or ".." in model:
+        raise InvalidRequest(
+            f"Invalid model name for provider '{provider}': use letters, digits and . _ : / - only",
+            details={"field": "model"},
+        )
 
 
 @dataclass
@@ -94,6 +109,7 @@ class BaseProvider:
         settings: Settings,
         transport: httpx.BaseTransport | None = None,
     ):
+        check_model_name(self.name, model)
         self.model = model
         self.base_url = base_url.rstrip("/")
         self._api_key = api_key

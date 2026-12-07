@@ -10,7 +10,7 @@ from ..config import Settings
 from ..errors import EmptyDocument, LimitExceeded
 from ..models import ParsedDocument
 from ..ocr import OCREngine, get_ocr_engine
-from ..security.filetype import Detection, FileType, detect_file_type
+from ..security.filetype import DEFAULT_MAX_ZIP_UNCOMPRESSED, Detection, FileType, detect_file_type
 from ..security.limits import check_upload_size
 
 OCRMode = Literal["auto", "force", "off"]
@@ -23,6 +23,7 @@ class ParseOptions:
     max_pages: int = 100
     max_image_pixels: int = 50_000_000
     max_text_chars: int = 5_000_000
+    max_zip_uncompressed: int = DEFAULT_MAX_ZIP_UNCOMPRESSED
     ocr_dpi: int = 200
     ocr_engine_name: str = "rapidocr"
     tesseract_cmd: str = "tesseract"
@@ -39,6 +40,7 @@ class ParseOptions:
             max_pages=min(max_pages or settings.max_pages, settings.max_pages),
             max_image_pixels=settings.max_image_pixels,
             max_text_chars=settings.max_text_chars,
+            max_zip_uncompressed=int(settings.max_zip_uncompressed_mb * 1024 * 1024),
             ocr_dpi=settings.ocr_dpi,
             ocr_engine_name=settings.ocr_engine,
             tesseract_cmd=settings.tesseract_cmd,
@@ -65,7 +67,7 @@ def parse_bytes(
 ) -> ParsedDocument:
     if max_bytes is not None:
         check_upload_size(len(data), max_bytes)
-    det = detection or detect_file_type(data, filename)
+    det = detection or detect_file_type(data, filename, max_zip_uncompressed=options.max_zip_uncompressed)
     progress = progress or (lambda _stage: None)
     if det.file_type == FileType.PDF:
         from .pdf import parse_pdf

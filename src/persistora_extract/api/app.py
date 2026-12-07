@@ -10,7 +10,7 @@ import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
@@ -25,15 +25,18 @@ from ..config import Settings, get_settings
 from ..db import make_engine, make_session_factory, migrate
 from ..errors import PersistoraError
 from ..metrics import HTTP_LATENCY, HTTP_REQUESTS
+from ..security.http_guard import RequestGuardMiddleware
 from ..security.redact import install_log_redaction
 from ..storage import LocalStorage
 from .batch_routes import router as batch_router
 from .client_routes import router as client_router
-from .deps import AppState, RateLimiter, hash_key
+from .deps import AppState, FailedAuthLimiter, RateLimiter, hash_key, require_auth_if_enabled
 from .routes import router
 
 log = logging.getLogger("persistora_extract.api")
 _REQUEST_ID_RX = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
+# Room for multipart boundaries and part headers on top of the upload limit.
+MULTIPART_OVERHEAD_BYTES = 1024 * 1024
 
 DESCRIPTION = """
 Privacy-first document intelligence: upload a document, choose a template or JSON Schema,
@@ -101,7 +104,10 @@ def create_app(settings: Settings | None = None, *, start_worker: bool | None = 
         rate_limiter=RateLimiter(settings.rate_limit_per_minute),
         bootstrap_hashes={hash_key(k): t for t, k in settings.bootstrap_keys()},
         export_profiles=export_profiles,
+        auth_failures=FailedAuthLimiter(settings.auth_failures_per_minute),
     )
+    for warning in settings.security_warnings():
+        log.warning(warning)
     run_worker = settings.worker_enabled if start_worker is None else start_worker
 
     @asynccontextmanager
@@ -133,7 +139,7 @@ def create_app(settings: Settings | None = None, *, start_worker: bool | None = 
         app.add_middleware(
             CORSMiddleware,
             allow_origins=settings.cors_origin_list,
-            allow_methods=["GET", "POST", "PUT", "DELETE", "OPTIONS"],
+            allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
             allow_headers=["Authorization", "X-API-Key", "Content-Type", "Idempotency-Key", "X-Request-ID"],
             expose_headers=[
                 "X-Request-ID",
@@ -144,13 +150,19 @@ def create_app(settings: Settings | None = None, *, start_worker: bool | None = 
             ],
         )
 
+    # Host allow-list, cross-origin write check and streaming body limit. Added after CORS and
+    # before request_context, so it runs inside request_context (request ID, security headers).
+    app.add_middleware(
+        RequestGuardMiddleware,
+        allowed_hosts=settings.allowed_host_list,
+        cors_origins=settings.cors_origin_list,
+        max_body_bytes=settings.max_upload_bytes + MULTIPART_OVERHEAD_BYTES,
+    )
+
     @app.middleware("http")
     async def request_context(request: Request, call_next):
         rid = request.headers.get("x-request-id", "")
         request.state.request_id = rid if _REQUEST_ID_RX.match(rid) else uuid.uuid4().hex
-        length = request.headers.get("content-length")
-        if length and length.isdigit() and int(length) > settings.max_upload_bytes + 1024 * 1024:
-            return _error(413, "file_too_large", "Request body exceeds the upload limit", request)
         started = time.perf_counter()
         response = await call_next(request)
         route = request.scope.get("route")
@@ -186,7 +198,9 @@ def create_app(settings: Settings | None = None, *, start_worker: bool | None = 
 
     @app.exception_handler(StarletteHTTPException)
     async def http_error(request: Request, exc: StarletteHTTPException):
-        code = {404: "not_found", 405: "method_not_allowed"}.get(exc.status_code, "http_error")
+        code = {404: "not_found", 405: "method_not_allowed", 413: "file_too_large"}.get(
+            exc.status_code, "http_error"
+        )
         return _error(exc.status_code, code, str(exc.detail), request)
 
     @app.exception_handler(Exception)
@@ -220,7 +234,8 @@ def create_app(settings: Settings | None = None, *, start_worker: bool | None = 
         )
 
     @app.get("/metrics", tags=["system"], include_in_schema=True)
-    def metrics():
+    def metrics(_: None = Depends(require_auth_if_enabled)):
+        """Prometheus metrics. Needs an API key when authentication is on."""
         return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
     app.include_router(router)
