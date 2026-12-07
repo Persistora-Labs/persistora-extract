@@ -254,9 +254,35 @@ export function newIdempotencyKey(): string {
   return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("") + Date.now().toString(36);
 }
 
+/** "name: String should have at most 200 characters", one per rejected value of a 422 invalid_request. */
+export function fieldMessages(err: ApiError): string[] {
+  const errors = (err.details as { errors?: unknown } | null)?.errors;
+  if (!Array.isArray(errors)) return [];
+  return errors
+    .map((e: { loc?: unknown; message?: unknown; msg?: unknown }) => {
+      const loc = Array.isArray(e?.loc) ? e.loc.map(String).filter((p, i) => !(i === 0 && ["body", "query", "path", "header"].includes(p))) : [];
+      const message = String(e?.message ?? e?.msg ?? "")
+        .replace(/^Value error, /, "")
+        .trim();
+      if (!message) return "";
+      return loc.length ? `${loc.join(".")}: ${message}` : message;
+    })
+    .filter(Boolean);
+}
+
+/** The upload limit in words, from the 413's details when the server gives them. */
+export function tooLargeText(err: ApiError, limitMb?: number | null): string {
+  const limitBytes = (err.details as { limit_bytes?: unknown } | null)?.limit_bytes;
+  const mb = typeof limitBytes === "number" ? Math.round((limitBytes / 1024 / 1024) * 10) / 10 : limitMb;
+  return `The file is larger than this server accepts${mb ? ` (up to ${mb} MB per file)` : ""}. It was not uploaded.`;
+}
+
 export function errorText(err: unknown): string {
   if (err instanceof ApiError) {
-    return `${err.message}${err.code && err.code !== "http_error" ? ` (${err.code})` : ""}`;
+    const code = err.code && err.code !== "http_error" ? ` (${err.code})` : "";
+    if (err.status === 413 || err.code === "file_too_large") return `${tooLargeText(err)}${code}`;
+    const fields = fieldMessages(err);
+    return `${err.message}${fields.length ? `: ${fields.join("; ")}` : ""}${code}`;
   }
   return err instanceof Error ? err.message : String(err);
 }

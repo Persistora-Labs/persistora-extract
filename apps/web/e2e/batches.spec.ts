@@ -106,3 +106,13 @@ test("lists: every client and batch is listed, not only the first 100", async ({
   await expect(page.getByTestId("batch-list")).toContainText(firstBatch);
   await expect(page.getByTestId("batch-client").locator(`option[value="${firstClientId}"]`)).toHaveCount(1);
 });
+
+test("clients: a value the server refuses is named in the message", async ({ page }) => {
+  await page.goto("/clients/");
+  await page.getByTestId("client-name").fill(`Currency check ${Date.now()}`);
+  await page.getByTestId("client-currency").fill("US");
+  await page.getByTestId("create-client").click();
+  await expect(page.getByRole("alert").filter({ hasText: "Request validation failed" })).toContainText(
+    "default_currency: must be a three-letter ISO 4217 code such as USD",
+  );
+});
