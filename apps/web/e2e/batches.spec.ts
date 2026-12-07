@@ -1,11 +1,12 @@
 import fs from "node:fs";
 import path from "node:path";
 
-import { expect, test } from "@playwright/test";
+import { expect, test, type Page } from "@playwright/test";
+
+import { addToBatch, createBatch, createClient, FIXTURES } from "./support";
 
 // Fictional fixtures: a missed tax ("State levy (8%)"), the same invoice with "8% Sales Tax"
 // (read in full), a second supplier's invoice, and a truncated PDF that cannot be read.
-const FIXTURES = path.resolve(__dirname, "../../../tests/fixtures");
 const FILES = ["invoice_missed_tax.pdf", "invoice_review_demo.pdf", "invoice.pdf", "truncated.pdf"].map((f) => path.join(FIXTURES, f));
 
 test("batch: files in review-queue order, review from the queue, resume, retry one failed file", async ({ page }) => {
@@ -81,4 +82,27 @@ test("batch: files in review-queue order, review from the queue, resume, retry o
   expect(lines).toHaveLength(2);
   expect(lines[1]).toContain("Larkspur Paper & Print Co.,LPP-2041,2026-11-03,650.00,52.00,702.00,tax,Dana (bookkeeper),");
   expect(lines[1]).toContain(",invoice_missed_tax.pdf,ext_");
+});
+
+test("lists: every client and batch is listed, not only the first 100", async ({ page, request }) => {
+  test.setTimeout(300_000);
+  const stamp = Date.now();
+  const firstClient = `Aardvark first client ${stamp}`;
+  const firstClientId = await createClient(request, firstClient);
+  const firstBatch = `First of many batches ${stamp}`;
+  await createBatch(request, firstBatch);
+  // Created after the first ones, so the first ones are past the first page of 100.
+  for (let i = 0; i < 100; i += 10) {
+    await Promise.all(
+      Array.from({ length: 10 }, (_, k) =>
+        Promise.all([createClient(request, `Bulk client ${stamp} ${i + k}`), createBatch(request, `Bulk batch ${stamp} ${i + k}`)]),
+      ),
+    );
+  }
+
+  await page.goto("/clients/");
+  await expect(page.getByTestId("client-row").filter({ hasText: firstClient })).toBeVisible();
+  await page.goto("/batches/");
+  await expect(page.getByTestId("batch-list")).toContainText(firstBatch);
+  await expect(page.getByTestId("batch-client").locator(`option[value="${firstClientId}"]`)).toHaveCount(1);
 });

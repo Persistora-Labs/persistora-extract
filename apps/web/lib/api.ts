@@ -155,9 +155,8 @@ export const api = {
     }),
   downloadApproved: (id: string) => saveFile(`/v1/extractions/${id}/review/export?format=csv`, `${id}-approved.csv`),
 
-  /** Batches, newest first; with a client id only that client's, with "none" those without a client. */
-  batches: (clientId?: string) =>
-    json<Page<BatchSummary>>(`/v1/batches?limit=100${clientId ? `&client_id=${encodeURIComponent(clientId)}` : ""}`).then((r) => r.data),
+  /** Batches, newest first; with a client id only that client's, with "none" those without a client. Every page. */
+  batches: (clientId?: string) => listAll<BatchSummary>("/v1/batches", clientId ? { client_id: clientId } : {}),
   createBatch: (name: string, clientId?: string | null) =>
     json<BatchSummary>("/v1/batches", { method: "POST", ...body({ name, template: "invoice", client_id: clientId || null }) }),
   updateBatch: (id: string, patch: { name?: string; client_id?: string | null }) =>
@@ -180,7 +179,8 @@ export const api = {
     saveFile(`/v1/batches/${seg(id)}/export${profileQuery(profile)}`, `${id}-${profile && profile !== "approved" ? profile : "approved"}.csv`),
   exportProfiles: () => json<{ data: ExportProfile[] }>("/v1/export-profiles").then((r) => r.data),
 
-  clients: () => json<Page<Client>>("/v1/clients?limit=100").then((r) => r.data),
+  /** Every client of the firm (all pages, not only the first 100). */
+  clients: () => listAll<Client>("/v1/clients"),
   client: (id: string) => json<Client>(`/v1/clients/${seg(id)}`),
   createClient: (c: { name: string; accounting_system?: string | null; default_currency?: string | null }) =>
     json<Client>("/v1/clients", { method: "POST", ...body(c) }),
@@ -193,7 +193,7 @@ export const api = {
       ...body({ other_extraction_id: otherExtractionId, decision, reason, reviewer }),
     }),
 
-  schemas: () => json<Page<SavedSchema>>("/v1/schemas?limit=100").then((r) => r.data),
+  schemas: () => listAll<SavedSchema>("/v1/schemas"),
   createSchema: (name: string, schema: JsonSchema, rules: Record<string, unknown>[], description = "") =>
     json<SavedSchema>("/v1/schemas", { method: "POST", ...body({ name, description, schema, rules }) }),
   deleteSchema: (id: string) => json<void>(`/v1/schemas/${seg(id)}`, { method: "DELETE" }),
@@ -208,6 +208,21 @@ export const api = {
 export function seg(value: string): string {
   const encoded = encodeURIComponent(value);
   return encoded === "." || encoded === ".." ? encoded.replace(/\./g, "%252E") : encoded;
+}
+
+/** Follow ``next_cursor`` until the last page: lists are never cut off at the first 100. */
+async function listAll<T>(path: string, params: Record<string, string> = {}): Promise<T[]> {
+  const out: T[] = [];
+  let cursor: string | null = null;
+  for (let pages = 0; pages < 10_000; pages++) {
+    const q = new URLSearchParams({ ...params, limit: "100" });
+    if (cursor) q.set("cursor", cursor);
+    const page: Page<T> = await json<Page<T>>(`${path}?${q}`);
+    out.push(...page.data);
+    if (!page.has_more || !page.next_cursor) break;
+    cursor = page.next_cursor;
+  }
+  return out;
 }
 
 function profileQuery(profile?: string): string {
