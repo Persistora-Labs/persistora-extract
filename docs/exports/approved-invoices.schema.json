@@ -37,22 +37,22 @@
         "name": "subtotal",
         "type": "number",
         "decimalChar": ".",
-        "constraints": { "pattern": "^-?[0-9]+\\.[0-9]{2}$" },
-        "description": "Amount before tax, two decimals, no thousands separator, no currency symbol."
+        "constraints": { "pattern": "^-?[0-9]+\\.[0-9]{2,}$" },
+        "description": "Amount before tax, every decimal it has and at least two (never rounded), no thousands separator, no currency symbol."
       },
       {
         "name": "tax",
         "type": "number",
         "decimalChar": ".",
-        "constraints": { "pattern": "^-?[0-9]+\\.[0-9]{2}$" },
-        "description": "Total tax amount (not the rate), two decimals. Empty if the reviewer left it empty."
+        "constraints": { "pattern": "^-?[0-9]+\\.[0-9]{2,}$" },
+        "description": "Total tax amount (not the rate), at least two decimals, never rounded. Empty if the reviewer left it empty."
       },
       {
         "name": "total_amount",
         "type": "number",
         "decimalChar": ".",
-        "constraints": { "pattern": "^-?[0-9]+\\.[0-9]{2}$" },
-        "description": "Amount due, two decimals."
+        "constraints": { "pattern": "^-?[0-9]+\\.[0-9]{2,}$" },
+        "description": "Amount due, at least two decimals, never rounded."
       },
       {
         "name": "corrected_fields",

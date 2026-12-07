@@ -20,6 +20,7 @@ from .fields import FieldSpec, SchemaPlan, TableSpec, build_plan, empty_instance
 from .normalize import (
     detect_date_order,
     detect_decimal_separator,
+    find_currency,
     find_currency_code,
     match_enum,
     parse_bool,
@@ -187,6 +188,8 @@ class DocIndex:
         self.date_order = date_order
         text = doc.text
         self.decimal_hint = detect_decimal_separator(text)
+        # The document's currency, for amounts printed without it ("10.005" in a dinar invoice).
+        self.currency_hint = find_currency_code(text)
         self.date_hint = detect_date_order(text)
         self.label_norms = sorted(plan.all_label_norms(), key=len, reverse=True)
         # Column labels of the schema's tables: a line made of them is a table header.
@@ -286,7 +289,7 @@ class DocIndex:
             val = match_enum(self.cut_at_next_label(text), spec.enum)
             return (val, text, False, None, notes) if val is not None else None
         if spec.type in ("number", "integer"):
-            pn = parse_number(text, self.decimal_hint)
+            pn = parse_number(text, self.decimal_hint, self.currency_hint)
             if pn is None:
                 return None
             if spec.type == "integer":
@@ -722,32 +725,49 @@ def _supplier_candidates(spec: FieldSpec, index: DocIndex) -> list[Candidate]:
 
 
 def _currency_candidates(spec: FieldSpec, index: DocIndex) -> list[Candidate]:
-    code = find_currency_code(index.doc.text)
-    if not code:
+    """The currency printed with the amounts or after a currency or total label, else an
+    unambiguous symbol. A code found only somewhere else in the text ("CAD drawings") is
+    returned with a review reason, never trusted silently."""
+    found = find_currency(index.doc.text)
+    if found is None:
         return []
-    symbol_for = {v: k for k, v in {"€": "EUR", "£": "GBP", "₹": "INR"}.items()}
-    for ref in index.all:
-        text = ref.line.text
-        if (
-            re.search(rf"\b{code}\b", text)
-            or (code in symbol_for and symbol_for[code] in text)
-            or (code == "IDR" and re.search(r"\b[Rr][Pp]\.?\s?\d", text))  # "Rp 39.600"
-        ):
-            return [
-                Candidate(
-                    value=code,
-                    raw=code,
-                    method="document_scan",
-                    rank=0,
-                    order=ref.order,
-                    page=ref.page.number,
-                    text=ref.line.text,
-                    bbox=ref.line.bbox,
-                    confidence=ref.line.confidence,
-                    notes=["currency code or unambiguous symbol found in the document text"],
-                )
-            ]
-    return []
+    ref = next((r for r in index.all if r.line.text == found.line), None) or next(
+        (r for r in index.all if found.line.strip() and found.line.strip() in r.line.text), None
+    )
+    if ref is None:
+        return []
+    review: list[str] = []
+    if found.how == "text":
+        review.append(
+            f'"{found.code}" appears in the document ("{found.line.strip()[:80]}") but not next to an '
+            "amount or after a currency label. Check the invoice currency."
+        )
+    if found.others:
+        review.append(
+            f"Amounts are printed in more than one currency ({', '.join([found.code, *found.others])}); "
+            f"{found.code} was taken because it is printed most often. Check the invoice currency."
+        )
+    notes = {
+        "amount": "currency code printed next to an amount",
+        "label": "currency code after a currency or total label",
+        "symbol": "unambiguous currency symbol found in the document text",
+        "text": "currency code found in the document text, not next to an amount",
+    }
+    return [
+        Candidate(
+            value=found.code,
+            raw=found.code,
+            method="document_scan",
+            rank=0,
+            order=ref.order,
+            page=ref.page.number,
+            text=ref.line.text,
+            bbox=ref.line.bbox,
+            confidence=ref.line.confidence,
+            notes=[notes[found.how]],
+            review=review,
+        )
+    ]
 
 
 def _pattern_candidates(spec: FieldSpec, index: DocIndex) -> list[Candidate]:
@@ -858,7 +878,11 @@ def _to_field_result(path: str, cand: Candidate | None, method_prefix: str = "de
     if cand.ambiguous:
         signals.append("ambiguous_parse")
     score = cand.score
-    if cand.review:
+    review = list(cand.review)
+    doubt = _ambiguity_review(cand)
+    if doubt and doubt not in review:
+        review.append(doubt)
+    if review:
         signals.append("needs_review")
     return FieldResult(
         path=path,
@@ -868,8 +892,27 @@ def _to_field_result(path: str, cand: Candidate | None, method_prefix: str = "de
         evidence=Evidence(page=cand.page, text=cand.text[:500], bbox=cand.bbox),
         quality=Quality(score=score, level=level_for(score), signals=signals),
         notes=cand.notes,
-        review=list(cand.review),
+        review=review,
     )
+
+
+def _ambiguity_review(cand: Candidate) -> str | None:
+    """A review reason for a value the document does not settle: a date that reads either way
+    round, an amount whose separator can be thousands or decimals."""
+    if not cand.ambiguous:
+        return None
+    if isinstance(cand.value, str):
+        return (
+            f'The date "{cand.raw}" can be read as day/month or month/day and nothing in the document '
+            f"settles the order; it was read as {cand.value}. Check it against the document."
+        )
+    if isinstance(cand.value, int | float):
+        shown = str(int(cand.value)) if float(cand.value).is_integer() else repr(float(cand.value))
+        return (
+            f'In "{cand.raw}" the separator can mean thousands or decimals and nothing in the document '
+            f"settles it; it was read as {shown}. Check it against the document."
+        )
+    return None
 
 
 def _conflict_review(cands: list[Candidate], chosen: Candidate) -> str | None:
@@ -981,6 +1024,9 @@ def _char_range_bbox(seg: Segment, start: int, end: int) -> BBoxT | None:
     return union_bbox(boxes)
 
 
+_SPACE_GROUPED_RX = re.compile(r"\d \d{3}[.,]\d")
+
+
 @dataclass
 class _Token:
     text: str
@@ -993,6 +1039,14 @@ def _row_tokens(ref: LineRef, decimal_hint: str | None) -> list[_Token]:
     tokens: list[_Token] = []
     for seg in ref.segments:
         parts = seg.text.split()
+        whole = seg.text.strip()
+        if len(parts) > 1 and _SPACE_GROUPED_RX.search(whole):
+            pn = parse_number(whole, decimal_hint)
+            if pn is not None and pn.raw == whole:
+                # "1 234,56": one amount with spaces between the thousands, not two numbers.
+                c = (seg.bbox[0] + seg.bbox[2]) / 2 if seg.bbox else None
+                tokens.append(_Token(whole, c, True, seg.bbox))
+                continue
         if parts and all(
             parse_number(p, decimal_hint) is not None or p in {"$", "€", "£", "x", "@"} for p in parts
         ):

@@ -8,7 +8,9 @@ Two invoices are compared on their reviewed values (corrections included):
 
 - **likely duplicate**: the same supplier and the same invoice number after normalisation
   (case, spaces, punctuation, legal-form words such as "Ltd", leading zeros). It must be
-  resolved by a reviewer before the invoice can go into an accounting export.
+  resolved by a reviewer before the invoice can go into an accounting export. Numbers that are
+  only equal once their separators are removed ("2025-11-5" and "2025-1-15") count as the
+  same number only when the total or the date is also the same.
 - **possible duplicate**: the same invoice number with a different or missing supplier name, and
   the same total or date; or the same supplier, date and total with a different number. Shown
   as a warning only.
@@ -93,6 +95,15 @@ def normalize_number(number: Any) -> str:
     return "".join(re.sub(r"(?<![0-9])0+(?=[0-9])", "", seg) for seg in segments)
 
 
+def number_parts(number: Any) -> tuple[str, ...]:
+    """Invoice number split into its runs of letters and of digits, leading zeros dropped:
+    "INV-00042", "inv 42" and "INV00042" -> ("INV", "42"); "2025-11-5" -> ("2025", "11", "5")."""
+    if number is None:
+        return ()
+    text = unicodedata.normalize("NFKC", str(number)).upper()
+    return tuple(re.sub(r"^0+(?=[0-9])", "", run) for run in re.findall(r"[0-9]+|[^\W\d_]+", text))
+
+
 @dataclass
 class Invoice:
     """One invoice in the comparison scope, with its reviewed values."""
@@ -105,10 +116,12 @@ class Invoice:
     values: dict[str, Any]
     vendor_key: str = field(init=False)
     number_key: str = field(init=False)
+    number_parts: tuple[str, ...] = field(init=False)
 
     def __post_init__(self) -> None:
         self.vendor_key = normalize_vendor(self.values.get("vendor_name"))
         self.number_key = normalize_number(self.values.get("invoice_number"))
+        self.number_parts = number_parts(self.values.get("invoice_number"))
 
     def ref(self) -> dict[str, Any]:
         return {
@@ -128,17 +141,29 @@ def _same_total(a: Any, b: Any) -> bool:
     return abs(float(a) - float(b)) < _TOTAL_TOLERANCE
 
 
+def _same_date(a: Invoice, b: Invoice) -> bool:
+    return a.values.get("invoice_date") is not None and a.values.get("invoice_date") == b.values.get(
+        "invoice_date"
+    )
+
+
+def _same_number(a: Invoice, b: Invoice) -> bool:
+    """The same invoice number. Equal only once separators are removed ("2025-11-5" and
+    "2025-1-15" are both 2025115) is not enough on its own: the total or the date must match."""
+    if not a.number_key or a.number_key != b.number_key:
+        return False
+    if a.number_parts == b.number_parts:
+        return True
+    return _same_total(a.values.get("total_amount"), b.values.get("total_amount")) or _same_date(a, b)
+
+
 def signals(a: Invoice, b: Invoice) -> list[dict[str, Any]]:
     """What the two invoices share, field by field, for the reviewer to judge."""
     out = []
     for name, same in (
         ("vendor_name", bool(a.vendor_key) and a.vendor_key == b.vendor_key),
-        ("invoice_number", bool(a.number_key) and a.number_key == b.number_key),
-        (
-            "invoice_date",
-            a.values.get("invoice_date") is not None
-            and a.values.get("invoice_date") == b.values.get("invoice_date"),
-        ),
+        ("invoice_number", _same_number(a, b)),
+        ("invoice_date", _same_date(a, b)),
         (
             "currency",
             a.values.get("currency") is not None and a.values.get("currency") == b.values.get("currency"),
@@ -152,11 +177,9 @@ def signals(a: Invoice, b: Invoice) -> list[dict[str, Any]]:
 def classify(a: Invoice, b: Invoice) -> str | None:
     """LIKELY, POSSIBLE or None for a pair of invoices."""
     same_vendor = bool(a.vendor_key) and a.vendor_key == b.vendor_key
-    same_number = bool(a.number_key) and a.number_key == b.number_key
+    same_number = _same_number(a, b)
     same_total = _same_total(a.values.get("total_amount"), b.values.get("total_amount"))
-    same_date = a.values.get("invoice_date") is not None and a.values.get("invoice_date") == b.values.get(
-        "invoice_date"
-    )
+    same_date = _same_date(a, b)
     if same_vendor and same_number:
         return LIKELY
     if same_number and (same_total or same_date):

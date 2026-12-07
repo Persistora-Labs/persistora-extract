@@ -306,7 +306,7 @@ def test_escaping_precision_and_leading_zeros(tmp_path):
         [ex] = summary["excluded"]
         assert any(r.startswith("Subtotal 1.234 has 3 decimals; this export allows 0") for r in ex["reasons"])
         assert client.get(f"/v1/batches/{b['id']}/export?profile=accounting").status_code == 409
-        # The default export still prints its two decimals, as published.
+        # The default export keeps every decimal (at least two), as the accounting CSV does.
         assert (
             check_against_schema(client.get(f"/v1/batches/{b['id']}/export").content)[0]["invoice_number"]
             == "000123"

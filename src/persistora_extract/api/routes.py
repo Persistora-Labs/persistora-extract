@@ -8,7 +8,7 @@ from importlib import resources
 from typing import Any
 
 from fastapi import APIRouter, Depends, File, Query, Request, Response, UploadFile
-from sqlalchemy import and_, or_, select
+from sqlalchemy import and_, func, or_, select, update
 
 from .. import __version__, accounting, duplicates, review
 from ..db import Document, Extraction, ReviewEvent, SavedSchema, as_utc, utcnow
@@ -474,6 +474,7 @@ def put_corrections(
 ):
     """Store human-corrected data next to the original result (the original is kept)."""
     with state(request).Session() as s:
+        _lock_review(s, tenant, extraction_id)
         e = s.get(Extraction, extraction_id)
         if e is None or e.tenant_id != tenant:
             raise NotFound("Extraction not found")
@@ -549,6 +550,31 @@ def _review_context(s, tenant: str, extraction_id: str) -> tuple[Extraction, dic
             "Review is available for extractions with the invoice template", code="review_not_available"
         )
     return e, result, fields
+
+
+def _lock_review(s, tenant: str, extraction_id: str) -> None:
+    """Take the write lock on the extraction before a review write reads anything.
+
+    Every write to an invoice's review (a correction, an entered value, a duplicate decision, an
+    approval) starts with this no-op UPDATE of the extraction row, so writes to one invoice run
+    one after the other and each reads the values the previous one committed: an approval
+    records exactly the values current when it commits. On PostgreSQL it locks the row until
+    commit; on SQLite (pysqlite starts the transaction at the first write) it takes the
+    database write lock, which other writers wait for (busy_timeout)."""
+    s.execute(
+        update(Extraction)
+        .where(Extraction.id == extraction_id, Extraction.tenant_id == tenant)
+        .values(tenant_id=Extraction.tenant_id)
+        .execution_options(synchronize_session=False)
+    )
+
+
+def _review_version(s, extraction_id: str) -> int:
+    """How many review events (corrections, entered values, duplicate decisions, approvals) the
+    extraction has: the review's ``version``. It only grows."""
+    return s.scalar(
+        select(func.count()).select_from(ReviewEvent).where(ReviewEvent.extraction_id == extraction_id)
+    )
 
 
 def _events(s, extraction_id: str) -> list[ReviewEvent]:
@@ -635,6 +661,7 @@ def _review_out(
         "document_id": e.document_id,
         "document": {"filename": doc.filename, "file_type": doc.file_type} if doc else None,
         "template": template,
+        "version": len(events),
         "status": status,
         "can_export": status == "approved",
         "approval": _event_out(approval) if approval is not None else None,
@@ -703,6 +730,7 @@ def post_review_corrections(
     description). Each changed field is logged with its previous value; the extractor's original
     result is kept. Changing any reviewed field of an approved invoice withdraws the approval."""
     with state(request).Session() as s:
+        _lock_review(s, tenant, extraction_id)
         e, result, fields = _review_context(s, tenant, extraction_id)
         schema = result.get("schema") or {}
         entered_names = review.entered_fields(e.template)
@@ -766,10 +794,18 @@ def approve_review(
 ):
     """Approve the reviewed values. Blocking issues (an empty required field, an invalid value)
     prevent approval; warnings (failed rules, empty optional fields) must be acknowledged. The
-    approval records every reviewed and entered value."""
+    approval records every reviewed and entered value.
+
+    With ``expected_version`` (the review ``version`` the reviewer saw), a review that changed since
+    is not approved: 409 review_changed. The approval is atomic: it records the values current
+    when it commits, and a change that slipped in between makes it fail with review_changed."""
     with state(request).Session() as s:
+        _lock_review(s, tenant, extraction_id)
         e, result, fields = _review_context(s, tenant, extraction_id)
         current = _review_out(s, e, result, fields, tenant=tenant)
+        version = current["version"]
+        if body.expected_version is not None and body.expected_version != version:
+            raise _review_changed(version)
         if current["status"] == "approved":
             return current
         blocking = [i for i in current["issues"] if i["severity"] == "blocking"]
@@ -801,8 +837,23 @@ def approve_review(
                 created_at=utcnow(),
             )
         )
+        s.flush()
+        # The lock above makes this hold; checked anyway so that a review write that did not
+        # take the lock can never leave an approval of values that were not current.
+        now = _review_version(s, e.id)
+        if now != version + 1:
+            s.rollback()
+            raise _review_changed(now - 1)
         s.commit()
         return _review_out(s, e, result, fields, tenant=tenant)
+
+
+def _review_changed(current_version: int) -> Conflict:
+    return Conflict(
+        "The review changed since it was read: reload it and approve again",
+        code="review_changed",
+        details={"current_version": current_version},
+    )
 
 
 @router.post(
@@ -818,6 +869,7 @@ def decide_duplicate(
     nothing is deleted). The decision, the reason and the reviewer are kept in the history; a
     later decision on the same pair replaces it. The other invoice must be a current match."""
     with state(request).Session() as s:
+        _lock_review(s, tenant, extraction_id)
         e, result, fields = _review_context(s, tenant, extraction_id)
         where = _placement(s, tenant, e)
         match = next(
