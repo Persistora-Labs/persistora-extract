@@ -76,3 +76,50 @@ a problem. Never attach real customer documents to an issue.
 | Playwright cannot find a browser | `npx playwright install chromium`, or use an installed browser with `PW_CHANNEL=msedge` / `chrome`. |
 | e2e tests cannot start the server | Set `PERSISTORA_PYTHON` to the interpreter with the package installed (`.venv/bin/python`, or `.venv\Scripts\python.exe` on Windows) and build the UI first (`npm run build`). |
 | Tests are slow on Windows | Process isolation uses `spawn`, which costs about a second per job. `pytest -m "not slow"` skips the slowest tests. |
+
+## Windows
+
+**No `make`.** Every Makefile target is one or two commands; run them from the repository root
+in PowerShell. Without uv, activate the virtual environment (`.venv\Scripts\Activate.ps1`) and
+leave out `uv run`.
+
+| Target | PowerShell |
+|---|---|
+| `make install` | `uv sync; cd apps/web; npm ci; cd ../..` |
+| `make test-fast` | `uv run pytest -q -m "not ocr and not slow"` |
+| `make lint` | `uv run ruff check src tests benchmarks scripts sdk examples; uv run ruff format --check src tests benchmarks scripts sdk examples; cd apps/web; npm run typecheck; cd ../..` |
+| `make web` | `cd apps/web; npm run build; cd ../..` |
+| `make web-e2e` | `$env:PERSISTORA_PYTHON = "$PWD\.venv\Scripts\python.exe"; cd apps/web; npm run build; npx playwright test` |
+| `make serve` | `uv run persistora-extract serve --web-dir apps/web/out` |
+| `make workflow` | `uv run python scripts/customer_workflow.py` |
+| `make acceptance` | `uv run python scripts/clean_install_acceptance.py` |
+
+GNU Make for Windows (for example from WinLibs, MSYS2 or Chocolatey) runs the Makefile as is:
+`make web-e2e` picks `.venv\Scripts\python.exe` on Windows and `.venv/bin/python` elsewhere.
+
+**Playwright without downloading a browser.** Use the Edge that ships with Windows:
+`$env:PW_CHANNEL = "msedge"` before `npx playwright test` (or `chrome` for an installed Chrome).
+
+**Job limits.** With process isolation (the default) every job runs in a child process that is
+killed after `PERSISTORA_JOB_TIMEOUT_SECONDS`, on every platform. The memory limit
+(`PERSISTORA_JOB_MEMORY_LIMIT_MB`) uses a POSIX resource limit and does **not** apply on Windows:
+there, a job can use as much memory as it gets until the timeout. A parser crash still stays in
+the child process. For documents from sources you do not trust, run the Docker image (Linux),
+where both limits apply.
+
+**Where data lives.** In `PERSISTORA_DATA_DIR`, by default `data` in the folder the server was
+started from (`data\persistora.db` is the SQLite database; `data\files\` holds the uploaded
+files and page previews). Set `PERSISTORA_DATA_DIR` to an absolute path such as
+`D:\persistora-data` so the data does not depend on the current folder, and back up that folder
+(or the PostgreSQL database with `PERSISTORA_DATABASE_URL`) with the server stopped. In Docker
+it is the `/data` volume.
+
+**Check the whole workflow on this machine.**
+`uv run python scripts/customer_workflow.py` (or `.venv\Scripts\python.exe scripts\customer_workflow.py`)
+starts a server with default settings on a new temporary data folder, uploads fictional
+invoices, reviews, approves and exports them, restarts the server and checks that nothing
+changed. It prints PASS or FAIL per step and exits with 1 if any step failed. `--files 20` uses
+all twenty invoices (a few minutes with process isolation); `--url http://127.0.0.1:8000`
+(with `--api-key` when authentication is on) checks a server that is already running: it
+leaves a client, two batches and their invoices there, and skips the restart. `--python` picks
+the interpreter that runs the server.
