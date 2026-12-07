@@ -344,21 +344,102 @@ def detect_date_order(text: str) -> str | None:
     return None
 
 
-def find_currency_code(text: str) -> str | None:
-    """Return an explicit currency found in text (ISO code or unambiguous symbol)."""
-    codes = re.findall(r"\b([A-Z]{3})\b", text)
-    counts: dict[str, int] = {}
-    for c in codes:
-        if c in ISO_CURRENCIES:
-            counts[c] = counts.get(c, 0) + 1
-    if counts:
-        return max(counts.items(), key=lambda kv: kv[1])[0]
+@dataclass
+class CurrencyFound:
+    """The document's currency and how it was found.
+
+    ``how``: "amount" (an ISO code printed next to an amount: "EUR 1.234,56", "475.14 USD"),
+    "label" (after a currency or total label: "Currency: GBP", "Total Due (USD)"), "symbol" (an
+    unambiguous sign such as € or "Rp" before an amount) or "text" (a code found only somewhere in
+    the text, which a person should confirm). ``others``: further codes printed with amounts.
+    """
+
+    code: str
+    how: str
+    line: str
+    others: list[str]
+
+
+_CODE_RX = re.compile(r"(?<![A-Za-z])([A-Z]{3})(?![A-Za-z])")
+_AFTER_CODE = re.compile(r"^\)?\s*[:=]?\s*")
+_DECIMAL_AMOUNT_BEFORE = re.compile(r"\d[.,]\d{1,4}\s?\(?$")
+_INTEGER_BEFORE = re.compile(r"\d\s?\(?$")
+_CURRENCY_LABEL_BEFORE = re.compile(
+    r"\b(?:currency|curr|devise|w[äa]hrung|moneda|valuta|total|sub-?total|amounts?|balance|due|sum|"
+    r"prices?|payable|paid|net|gross)\b(?:[^A-Za-z\d\n]+[A-Za-z]+){0,2}[^A-Za-z\d\n]*$",
+    re.I,
+)
+_WORD_AFTER = re.compile(r"\s+[a-z]")
+
+
+def currency_mentions(line: str) -> list[tuple[str, str]]:
+    """(code, how) for every ISO 4217 code in one line of text, ``how`` as in CurrencyFound.
+
+    "EUR 1.234,56", "475.14 USD", "(USD) 509.64" and "100 EUR" are codes next to an amount;
+    "Currency: GBP" and "Total Due (USD)" follow a label. A code used as a word is not a
+    currency: "CAD drawings", "PLEASE TRY OUR NEW SERVICE"; followed by a word but next to a
+    whole number or a label ("100 EUR per month", "Paid by CAD transfer") it only counts as
+    text, for a person to confirm."""
+    out: list[tuple[str, str]] = []
+    for m in _CODE_RX.finditer(line):
+        code = m.group(1)
+        if code not in ISO_CURRENCIES:
+            continue
+        before, after = line[: m.start()].rstrip(" "), line[m.end() :]
+        worded = bool(_WORD_AFTER.match(after))  # a lower-case word follows: "CAD drawings"
+        amount_after = parse_number(_AFTER_CODE.sub("", after, count=1)) is not None
+        if amount_after or _DECIMAL_AMOUNT_BEFORE.search(before):
+            how = "amount"
+        elif _INTEGER_BEFORE.search(before):
+            how = "text" if worded else "amount"
+        elif _CURRENCY_LABEL_BEFORE.search(before):
+            how = "text" if worded else "label"
+        elif worded or _in_capitals(before, after):
+            continue
+        else:
+            how = "text"
+        out.append((code, how))
+    return out
+
+
+def _in_capitals(before: str, after: str) -> bool:
+    """A word of a capitalised phrase: "PLEASE TRY OUR NEW SERVICE"."""
+    prev = re.search(r"([A-Za-z]{2,})\W*$", before)
+    nxt = re.match(r"\W*([A-Za-z]{2,})", after)
+    return any(w and w.group(1).isupper() and w.group(1) not in ISO_CURRENCIES for w in (prev, nxt))
+
+
+def find_currency(text: str) -> CurrencyFound | None:
+    """The currency the document states, or None. A code counts when it is printed next to an
+    amount or after a currency or total label; otherwise an unambiguous symbol; a code that is only
+    somewhere in the text comes last, with ``how="text"`` so that a person confirms it."""
+    lines = text.splitlines()
+    confident: dict[str, list[tuple[str, str]]] = {}  # code -> (line, how), in document order
+    loose: dict[str, list[tuple[str, str]]] = {}
+    for line in lines:
+        for code, how in currency_mentions(line):
+            (loose if how == "text" else confident).setdefault(code, []).append((line, how))
+    if confident:
+        code = max(confident, key=lambda c: len(confident[c]))  # most often; the first on a tie
+        line, how = confident[code][0]
+        return CurrencyFound(code, how, line, [c for c in confident if c != code])
     for sym, code in CURRENCY_SYMBOLS.items():
         if sym in text:
-            return code
-    if re.search(r"\b[Rr][Pp]\.?\s?\d", text):  # Indonesian rupiah before an amount
-        return "IDR"
+            return CurrencyFound(code, "symbol", next(ln for ln in lines if sym in ln), [])
+    for line in lines:
+        if re.search(r"\b[Rr][Pp]\.?\s?\d", line):  # Indonesian rupiah before an amount
+            return CurrencyFound("IDR", "symbol", line, [])
+    if loose:
+        code = max(loose, key=lambda c: len(loose[c]))
+        return CurrencyFound(code, "text", loose[code][0][0], [])
     return None
+
+
+def find_currency_code(text: str) -> str | None:
+    """The currency the document states (ISO code next to an amount or a label, or an unambiguous
+    symbol), or None. A code found only somewhere in the text is not returned."""
+    found = find_currency(text)
+    return found.code if found is not None and found.how != "text" else None
 
 
 def match_enum(text: str, options: list) -> object | None:

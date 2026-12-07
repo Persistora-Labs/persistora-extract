@@ -20,6 +20,7 @@ from .fields import FieldSpec, SchemaPlan, TableSpec, build_plan, empty_instance
 from .normalize import (
     detect_date_order,
     detect_decimal_separator,
+    find_currency,
     find_currency_code,
     match_enum,
     parse_bool,
@@ -724,32 +725,49 @@ def _supplier_candidates(spec: FieldSpec, index: DocIndex) -> list[Candidate]:
 
 
 def _currency_candidates(spec: FieldSpec, index: DocIndex) -> list[Candidate]:
-    code = find_currency_code(index.doc.text)
-    if not code:
+    """The currency printed with the amounts or after a currency or total label, else an
+    unambiguous symbol. A code found only somewhere else in the text ("CAD drawings") is
+    returned with a review reason, never trusted silently."""
+    found = find_currency(index.doc.text)
+    if found is None:
         return []
-    symbol_for = {v: k for k, v in {"€": "EUR", "£": "GBP", "₹": "INR"}.items()}
-    for ref in index.all:
-        text = ref.line.text
-        if (
-            re.search(rf"\b{code}\b", text)
-            or (code in symbol_for and symbol_for[code] in text)
-            or (code == "IDR" and re.search(r"\b[Rr][Pp]\.?\s?\d", text))  # "Rp 39.600"
-        ):
-            return [
-                Candidate(
-                    value=code,
-                    raw=code,
-                    method="document_scan",
-                    rank=0,
-                    order=ref.order,
-                    page=ref.page.number,
-                    text=ref.line.text,
-                    bbox=ref.line.bbox,
-                    confidence=ref.line.confidence,
-                    notes=["currency code or unambiguous symbol found in the document text"],
-                )
-            ]
-    return []
+    ref = next((r for r in index.all if r.line.text == found.line), None) or next(
+        (r for r in index.all if found.line.strip() and found.line.strip() in r.line.text), None
+    )
+    if ref is None:
+        return []
+    review: list[str] = []
+    if found.how == "text":
+        review.append(
+            f'"{found.code}" appears in the document ("{found.line.strip()[:80]}") but not next to an '
+            "amount or after a currency label. Check the invoice currency."
+        )
+    if found.others:
+        review.append(
+            f"Amounts are printed in more than one currency ({', '.join([found.code, *found.others])}); "
+            f"{found.code} was taken because it is printed most often. Check the invoice currency."
+        )
+    notes = {
+        "amount": "currency code printed next to an amount",
+        "label": "currency code after a currency or total label",
+        "symbol": "unambiguous currency symbol found in the document text",
+        "text": "currency code found in the document text, not next to an amount",
+    }
+    return [
+        Candidate(
+            value=found.code,
+            raw=found.code,
+            method="document_scan",
+            rank=0,
+            order=ref.order,
+            page=ref.page.number,
+            text=ref.line.text,
+            bbox=ref.line.bbox,
+            confidence=ref.line.confidence,
+            notes=[notes[found.how]],
+            review=review,
+        )
+    ]
 
 
 def _pattern_candidates(spec: FieldSpec, index: DocIndex) -> list[Candidate]:
