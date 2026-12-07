@@ -41,6 +41,62 @@ def base_settings(tmp_path, **kw) -> Settings:
     return Settings(**values)
 
 
+# --- 1a. API keys turn authentication on -----------------------------------------------------
+
+
+def test_api_keys_turn_authentication_on_unless_explicitly_off(tmp_path, monkeypatch, caplog):
+    for name in ("PERSISTORA_AUTH_ENABLED", "PERSISTORA_API_KEYS"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("PERSISTORA_API_KEYS", f"acme:{KEY}")
+    s = Settings(data_dir=tmp_path / "a", isolation="thread", cors_origins="", _env_file=None)
+    assert s.auth_enabled is True
+    assert Settings(api_keys=f"acme:{KEY}", _env_file=None).auth_enabled is True
+    assert Settings(_env_file=None).auth_enabled is True  # from the environment
+    with make_client(s, start_worker=False) as c:
+        assert err(c.get("/v1/documents"))["code"] == "unauthorized"
+        r = c.get("/v1/settings", headers={"X-API-Key": KEY})
+        assert r.status_code == 200 and r.json()["auth_enabled"] is True
+
+    # An explicit PERSISTORA_AUTH_ENABLED=false keeps authentication off, with a startup warning.
+    monkeypatch.setenv("PERSISTORA_AUTH_ENABLED", "false")
+    off = Settings(data_dir=tmp_path / "b", isolation="thread", cors_origins="", _env_file=None)
+    assert off.auth_enabled is False
+    with (
+        caplog.at_level(logging.WARNING, logger="persistora_extract.api"),
+        make_client(off, start_worker=False) as c,
+    ):
+        assert c.get("/v1/documents").status_code == 200
+    assert any("PERSISTORA_AUTH_ENABLED=false" in r.getMessage() for r in caplog.records)
+    assert Settings(api_keys=f"acme:{KEY}", auth_enabled=False, _env_file=None).auth_enabled is False
+    monkeypatch.delenv("PERSISTORA_API_KEYS")
+    monkeypatch.delenv("PERSISTORA_AUTH_ENABLED")
+    assert Settings(_env_file=None).auth_enabled is False  # no keys: local default unchanged
+
+
+# --- 2. Streaming body limit and failed-auth rate limit ---------------------------------------
+
+
+def test_failed_api_keys_are_rate_limited_per_client(tmp_path):
+    s = base_settings(tmp_path, api_keys=f"acme:{KEY}", auth_failures_per_minute=3)
+    with make_client(s, start_worker=False) as c:
+        codes = [c.get("/v1/documents", headers={"X-API-Key": f"guess-{i}"}).status_code for i in range(3)]
+        assert codes == [401, 401, 401]
+        r = c.get("/v1/documents", headers={"X-API-Key": "guess-4"})
+        assert r.status_code == 429 and err(r)["code"] == "rate_limited"
+        assert int(r.headers["retry-after"]) >= 1
+        # The budget is checked before the key: a correct guess is not distinguishable now.
+        assert c.get("/v1/documents", headers={"X-API-Key": KEY}).status_code == 429
+        # Requests without a key are not guesses and are not counted or blocked.
+        assert c.get("/v1/documents").status_code == 401
+
+
+def test_valid_keys_do_not_use_the_failure_budget(tmp_path):
+    s = base_settings(tmp_path, api_keys=f"acme:{KEY}", auth_failures_per_minute=2)
+    with make_client(s, start_worker=False) as c:
+        assert all(c.get("/v1/documents", headers={"X-API-Key": KEY}).status_code == 200 for _ in range(10))
+        assert c.get("/v1/documents", headers={"X-API-Key": "wrong"}).status_code == 401
+
+
 # --- 3. Provider requests never use an environment proxy --------------------------------------
 
 
@@ -169,6 +225,19 @@ def test_xlsx_text_limit_stops_while_reading():
         parse_xlsx(data, ParseOptions(max_text_chars=5_000))
 
 
+# --- 5. /metrics needs a key when authentication is on ---------------------------------------
+
+
+def test_metrics_require_auth_when_enabled(tmp_path):
+    s = base_settings(tmp_path, api_keys=f"acme:{KEY}")
+    with make_client(s, start_worker=False) as c:
+        assert err(c.get("/metrics"))["code"] == "unauthorized"
+        r = c.get("/metrics", headers={"Authorization": f"Bearer {KEY}"})
+        assert r.status_code == 200 and "persistora_http_requests_total" in r.text
+        assert c.get("/health").status_code == 200
+        assert c.get("/ready").status_code == 200
+
+
 # --- 6. Log redaction for every logger and handler --------------------------------------------
 
 
@@ -247,3 +316,19 @@ def test_model_names_cannot_change_provider_urls(tmp_path):
         r = c.post("/v1/extractions", json={**body, "model": "../../v1beta/files"})
         assert r.status_code == 422 and err(r)["code"] == "invalid_request"
         assert c.post("/v1/extractions", json={**body, "model": "gemini-3.5-flash-lite"}).status_code == 202
+
+
+# --- 9. Short bootstrap keys -----------------------------------------------------------------
+
+
+def test_short_bootstrap_keys_warn_but_work(tmp_path, caplog):
+    s = base_settings(tmp_path, api_keys=f"acme:short-key,globex:{KEY}")
+    with (
+        caplog.at_level(logging.WARNING, logger="persistora_extract.api"),
+        make_client(s, start_worker=False) as c,
+    ):
+        assert c.get("/v1/documents", headers={"X-API-Key": "short-key"}).status_code == 200
+    messages = [r.getMessage() for r in caplog.records]
+    assert any("'acme'" in m and "16 characters" in m for m in messages), messages
+    assert not any("globex" in m for m in messages)
+    assert all("short-key" not in m for m in messages)  # the key itself is never logged

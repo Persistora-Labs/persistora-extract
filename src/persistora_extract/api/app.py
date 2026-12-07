@@ -10,7 +10,7 @@ import uuid
 from contextlib import asynccontextmanager
 from pathlib import Path
 
-from fastapi import FastAPI, Request
+from fastapi import Depends, FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse, Response
@@ -29,7 +29,7 @@ from ..security.redact import install_log_redaction
 from ..storage import LocalStorage
 from .batch_routes import router as batch_router
 from .client_routes import router as client_router
-from .deps import AppState, RateLimiter, hash_key
+from .deps import AppState, FailedAuthLimiter, RateLimiter, hash_key, require_auth_if_enabled
 from .routes import router
 
 log = logging.getLogger("persistora_extract.api")
@@ -101,7 +101,10 @@ def create_app(settings: Settings | None = None, *, start_worker: bool | None = 
         rate_limiter=RateLimiter(settings.rate_limit_per_minute),
         bootstrap_hashes={hash_key(k): t for t, k in settings.bootstrap_keys()},
         export_profiles=export_profiles,
+        auth_failures=FailedAuthLimiter(settings.auth_failures_per_minute),
     )
+    for warning in settings.security_warnings():
+        log.warning(warning)
     run_worker = settings.worker_enabled if start_worker is None else start_worker
 
     @asynccontextmanager
@@ -220,7 +223,8 @@ def create_app(settings: Settings | None = None, *, start_worker: bool | None = 
         )
 
     @app.get("/metrics", tags=["system"], include_in_schema=True)
-    def metrics():
+    def metrics(_: None = Depends(require_auth_if_enabled)):
+        """Prometheus metrics. Needs an API key when authentication is on."""
         return Response(generate_latest(), media_type=CONTENT_TYPE_LATEST)
 
     app.include_router(router)

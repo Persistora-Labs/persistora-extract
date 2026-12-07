@@ -3,7 +3,8 @@
 All settings are read from environment variables prefixed with ``PERSISTORA_`` (or a ``.env``
 file). Secrets use :class:`pydantic.SecretStr` so they never appear in ``repr()`` or logs.
 Cloud providers are only usable when ``PERSISTORA_LOCAL_ONLY=false`` *and* their API key is set:
-documents are never sent to a cloud provider without explicit configuration.
+documents are never sent to a cloud provider without explicit configuration. Setting
+``PERSISTORA_API_KEYS`` turns authentication on unless ``PERSISTORA_AUTH_ENABLED`` is set explicitly.
 """
 
 from __future__ import annotations
@@ -12,8 +13,10 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+MIN_RECOMMENDED_KEY_LENGTH = 16
 
 
 class Settings(BaseSettings):
@@ -31,7 +34,10 @@ class Settings(BaseSettings):
     )
 
     # --- security ------------------------------------------------------------------------
-    auth_enabled: bool = False
+    auth_enabled: bool = Field(
+        default=False,
+        description="Require an API key. Turned on automatically when api_keys is set, unless set explicitly.",
+    )
     api_keys: SecretStr | None = Field(
         default=None, description="Bootstrap keys as 'tenant:key,tenant2:key2' (hashed in memory)."
     )
@@ -40,6 +46,10 @@ class Settings(BaseSettings):
     )
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
     rate_limit_per_minute: int = 240
+    auth_failures_per_minute: int = Field(
+        default=10,
+        description="Requests with a wrong API key allowed per client IP and minute (0 = no limit).",
+    )
     retention_hours: float = Field(
         default=0, description="Delete documents and results after N hours (0 = never)."
     )
@@ -97,7 +107,25 @@ class Settings(BaseSettings):
     gemini_base_url: str = "https://generativelanguage.googleapis.com"
     gemini_model: str = "gemini-3.5-flash-lite"
 
+    # --- validation ------------------------------------------------------------------------
+    @model_validator(mode="after")
+    def _auth_follows_keys(self) -> Settings:
+        """Bootstrap keys turn authentication on unless PERSISTORA_AUTH_ENABLED was set explicitly."""
+        keys = self.api_keys.get_secret_value().strip() if self.api_keys is not None else ""
+        if keys and "auth_enabled" not in self.model_fields_set:
+            self.auth_enabled = True
+        return self
+
     # --- derived helpers -------------------------------------------------------------------
+    @property
+    def auth_disabled_despite_keys(self) -> bool:
+        """Keys are configured but PERSISTORA_AUTH_ENABLED=false was set explicitly."""
+        return (
+            not self.auth_enabled
+            and self.api_keys is not None
+            and bool(self.api_keys.get_secret_value().strip())
+        )
+
     @property
     def resolved_database_url(self) -> str:
         if self.database_url:
@@ -126,6 +154,23 @@ class Settings(BaseSettings):
             tenant, key = item.split(":", 1)
             pairs.append((tenant.strip(), key.strip()))
         return pairs
+
+    def security_warnings(self) -> list[str]:
+        """Configuration choices worth a warning at startup (never refuses to start)."""
+        warnings: list[str] = []
+        if self.auth_disabled_despite_keys:
+            warnings.append(
+                "PERSISTORA_API_KEYS is set but PERSISTORA_AUTH_ENABLED=false: authentication is OFF and "
+                "the keys are ignored. Anyone who can reach the server can read and change every document."
+            )
+        short = sorted({t for t, k in self.bootstrap_keys() if len(k) < MIN_RECOMMENDED_KEY_LENGTH})
+        if short:
+            warnings.append(
+                f"PERSISTORA_API_KEYS: the key for tenant(s) {', '.join(repr(t) for t in short)} is shorter "
+                f"than {MIN_RECOMMENDED_KEY_LENGTH} characters and easy to guess. Use long random keys "
+                "(for example from `persistora-extract keys create`)."
+            )
+        return warnings
 
 
 @lru_cache(maxsize=1)
