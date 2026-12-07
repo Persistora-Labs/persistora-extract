@@ -66,10 +66,45 @@ ISO_CURRENCIES = {
     "ARS",
     "RON",
     "BGN",
+    "QAR",
+    # Currencies whose minor unit is not two decimals (as accounting.CURRENCY_DECIMALS lists them).
+    "BHD",
+    "IQD",
+    "JOD",
+    "KWD",
+    "LYD",
+    "OMR",
+    "TND",
+    "BIF",
+    "DJF",
+    "GNF",
+    "ISK",
+    "KMF",
+    "PYG",
+    "RWF",
+    "UGX",
+    "UYI",
+    "VUV",
+    "XAF",
+    "XOF",
+    "XPF",
+    "CLF",
+    "UYW",
 }
 
+# ISO 4217 currencies whose minor unit is three decimals: "10.005 KWD" is ten dinars and five fils.
+THREE_DECIMAL_CURRENCIES = {"BHD", "IQD", "JOD", "KWD", "LYD", "OMR", "TND"}
+
 _CUR_PREFIX = r"(?:[A-Z]{3}\s?|[Rr][Pp]\.?\s?|[$€£¥₹₩₦₱₺₪]\s?|R\$\s?)"
-_NUM = r"\d{1,3}(?:[,.\u00a0\u202f'\u2019]\d{3})+(?:[.,]\d{1,4})?|\d+(?:[.,]\d{1,4})?"
+# An amount: digits grouped by thousands (1,234 / 1.234 / 1'234 / no-break space) with up to four
+# decimals; digits grouped by ordinary spaces, only with decimals ("1 234,56", so that "2 150" stays
+# two numbers); or plain digits with up to four decimals. (?!\d) makes a longer run of digits fail
+# instead of being cut short: "0.1234" is not "0.123" and "1,000.0001" is not "1,000.000".
+_NUM = (
+    r"\d{1,3}(?:[,.\u00a0\u202f'\u2019]\d{3})+(?:[.,]\d{1,4})?(?!\d)"
+    r"|\d{1,3}(?: \d{3})+[.,]\d{1,2}(?!\d)"
+    r"|\d+(?:[.,]\d{1,4})?(?!\d)"
+)
 _NUMBER_RX = re.compile(
     rf"^\s*(?P<pre>{_CUR_PREFIX})?(?P<neg>[-−(]|\-\s)?\s*(?P<pre2>{_CUR_PREFIX})?(?P<num>{_NUM})"
     r"(?P<close>\))?(?P<trailneg>-)?\s*(?P<post>[A-Z]{3}\b|[$€£¥₹])?"
@@ -84,7 +119,9 @@ class ParsedNumber:
     ambiguous: bool = False
 
 
-def _to_float(num: str, decimal_hint: str | None) -> tuple[float, bool]:
+def _to_float(num: str, decimal_hint: str | None, three_decimals: str | None = None) -> tuple[float, bool]:
+    """``three_decimals``: "amount" when a three-decimal currency is printed with the amount,
+    "document" when it is only the document's currency."""
     s = num.replace("\u00a0", " ").replace("\u202f", " ").replace("\u2019", "'")
     ambiguous = False
     has_comma, has_dot = "," in s, "." in s
@@ -96,9 +133,14 @@ def _to_float(num: str, decimal_hint: str | None) -> tuple[float, bool]:
         if len(parts) > 2:
             dec = "." if sep == "," else ","  # repeated separator = thousands grouping
         elif len(parts[1]) == 3:
-            # "1,234" or "1.234": thousands unless the document uses that separator as decimal.
-            if decimal_hint == sep:
+            # "1,234" or "1.234": thousands unless the document uses that separator as decimal,
+            # the amount is in a three-decimal currency ("10.005 KWD"), or the whole part is 0
+            # ("0.125": a thousands group never follows a lone zero).
+            if decimal_hint == sep or parts[0].startswith("0"):
                 dec = sep
+            elif three_decimals and decimal_hint is None:
+                dec = sep
+                ambiguous = three_decimals == "document"
             else:
                 dec = "." if sep == "," else ","
                 ambiguous = decimal_hint is None
@@ -124,8 +166,15 @@ def _currency_of(token: str | None) -> str | None:
     return CURRENCY_SYMBOLS.get(token)
 
 
-def parse_number(text: str, decimal_hint: str | None = None) -> ParsedNumber | None:
-    """Parse a number/money value at the *start* of ``text``."""
+def parse_number(
+    text: str, decimal_hint: str | None = None, currency_hint: str | None = None
+) -> ParsedNumber | None:
+    """Parse a number/money value at the *start* of ``text``.
+
+    ``decimal_hint`` is the document's decimal separator, ``currency_hint`` its currency: in a
+    three-decimal currency (KWD, BHD, ...) "10.005" is read as 10.005, flagged as ambiguous unless
+    the code is printed with the amount. A longer run of decimals than four is not an amount
+    ("1,234.56789" is not read as 1234 or 1234.5678)."""
     if text is None:
         return None
     m = _NUMBER_RX.match(text)
@@ -144,10 +193,19 @@ def parse_number(text: str, decimal_hint: str | None = None) -> ParsedNumber | N
         return None  # dates and times are not numbers
     if tail == "-" and text[end_idx + 1 : end_idx + 2].isdigit():
         return None  # ISO dates, identifiers
-    value, ambiguous = _to_float(m.group("num"), decimal_hint)
+    if tail and tail in ".," and text[end_idx + 1 : end_idx + 2].isdigit():
+        return None  # more digits than an amount has ("1,234.56789"), or "15.03.2024"
+    currency = _currency_of(pre) or _currency_of(m.group("post"))
+    three = (
+        "amount"
+        if currency in THREE_DECIMAL_CURRENCIES
+        else "document"
+        if currency is None and currency_hint in THREE_DECIMAL_CURRENCIES
+        else None
+    )
+    value, ambiguous = _to_float(m.group("num"), decimal_hint, three)
     if m.group("neg") or m.group("trailneg"):
         value = -value
-    currency = _currency_of(pre) or _currency_of(m.group("post"))
     return ParsedNumber(value=value, raw=m.group(0).strip(), currency=currency, ambiguous=ambiguous)
 
 

@@ -187,6 +187,8 @@ class DocIndex:
         self.date_order = date_order
         text = doc.text
         self.decimal_hint = detect_decimal_separator(text)
+        # The document's currency, for amounts printed without it ("10.005" in a dinar invoice).
+        self.currency_hint = find_currency_code(text)
         self.date_hint = detect_date_order(text)
         self.label_norms = sorted(plan.all_label_norms(), key=len, reverse=True)
         # Column labels of the schema's tables: a line made of them is a table header.
@@ -286,7 +288,7 @@ class DocIndex:
             val = match_enum(self.cut_at_next_label(text), spec.enum)
             return (val, text, False, None, notes) if val is not None else None
         if spec.type in ("number", "integer"):
-            pn = parse_number(text, self.decimal_hint)
+            pn = parse_number(text, self.decimal_hint, self.currency_hint)
             if pn is None:
                 return None
             if spec.type == "integer":
@@ -981,6 +983,9 @@ def _char_range_bbox(seg: Segment, start: int, end: int) -> BBoxT | None:
     return union_bbox(boxes)
 
 
+_SPACE_GROUPED_RX = re.compile(r"\d \d{3}[.,]\d")
+
+
 @dataclass
 class _Token:
     text: str
@@ -993,6 +998,14 @@ def _row_tokens(ref: LineRef, decimal_hint: str | None) -> list[_Token]:
     tokens: list[_Token] = []
     for seg in ref.segments:
         parts = seg.text.split()
+        whole = seg.text.strip()
+        if len(parts) > 1 and _SPACE_GROUPED_RX.search(whole):
+            pn = parse_number(whole, decimal_hint)
+            if pn is not None and pn.raw == whole:
+                # "1 234,56": one amount with spaces between the thousands, not two numbers.
+                c = (seg.bbox[0] + seg.bbox[2]) / 2 if seg.bbox else None
+                tokens.append(_Token(whole, c, True, seg.bbox))
+                continue
         if parts and all(
             parse_number(p, decimal_hint) is not None or p in {"$", "€", "£", "x", "@"} for p in parts
         ):
