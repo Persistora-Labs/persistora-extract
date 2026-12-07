@@ -194,6 +194,34 @@ test("batch upload: by keyboard; a too-large file stays listed with the reason; 
   await expect(page.getByTestId("uploaded-doc")).toContainText("invoice.pdf");
 });
 
+test("batch: putting a batch under a client shows that client's duplicates at once; totals read with separators", async ({ page, request }) => {
+  const stamp = Date.now();
+  const harbor = path.join(FIXTURES, "acceptance", "02_harborpine_HPS-2048.pdf");
+  const clientName = `Harbor test client ${stamp}`;
+  const clientId = await createClient(request, clientName);
+  const october = await createBatch(request, `October ${stamp}`, clientId);
+  await addToBatch(request, october, [harbor]);
+  const november = await createBatch(request, `November, no client yet ${stamp}`);
+  await addToBatch(request, november, [harbor]);
+
+  await page.goto(`/batches/?id=${november}`);
+  const item = page.getByTestId("batch-item").first();
+  await expect(item).toContainText(/Total (USD )?1,201\.36/);
+  await expect(page.getByTestId("count-duplicates")).toHaveCount(0);
+  await page.getByTestId("assign-client").selectOption(clientId);
+  await page.getByRole("button", { name: "Put under this client" }).click();
+  await expect(page.getByTestId("batch-client-name")).toContainText(clientName);
+  // No reload needed: the queue now compares with the client's other batch.
+  await expect(page.getByTestId("count-duplicates")).toHaveText("1 possible duplicate to resolve");
+  await expect(item.getByTestId("item-duplicate")).toHaveText("possible duplicate: resolve");
+
+  // The duplicate check on the review screen shows both totals with separators.
+  await item.getByTestId("review-item").click();
+  const total = page.getByTestId("duplicate-match").getByTestId("duplicate-signal-total_amount").locator("td");
+  await expect(total.nth(1)).toHaveText(/^(USD )?1,201\.36$/);
+  await expect(total.nth(2)).toHaveText(/^(USD )?1,201\.36$/);
+});
+
 test("lists: every client and batch is listed, not only the first 100", async ({ page, request }) => {
   test.setTimeout(300_000);
   const stamp = Date.now();

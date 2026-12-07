@@ -55,7 +55,18 @@ function tooLarge(size: number, maxMb: number): string {
  * One batch: add files, see each file's status in review-queue order (problems first), open
  * the review screen, retry a failed file, and continue where the reviewer left off.
  */
-export function BatchScreen({ id, focusItem, children }: { id: string; focusItem: string | null; children?: (b: Batch) => React.ReactNode }) {
+export function BatchScreen({
+  id,
+  focusItem,
+  refresh = 0,
+  children,
+}: {
+  id: string;
+  focusItem: string | null;
+  /** Changes when something outside this screen changed the batch (e.g. its client): reload. */
+  refresh?: number;
+  children?: (b: Batch) => React.ReactNode;
+}) {
   const [batch, setBatch] = useState<Batch | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [uploads, setUploads] = useState<Upload[]>([]);
@@ -74,7 +85,7 @@ export function BatchScreen({ id, focusItem, children }: { id: string; focusItem
     }
   }, [id]);
 
-  useEffect(() => void load(), [load]);
+  useEffect(() => void load(), [load, refresh]);
 
   const uploading = uploads.some((u) => u.status === "waiting" || u.status === "uploading");
   useLeaveGuard(uploading, UPLOADING);
