@@ -13,9 +13,10 @@ import io
 import math
 import re
 from datetime import date
+from decimal import Decimal
 from typing import Any
 
-from .export import _csv_safe
+from .export import _csv_safe, decimal_text
 from .validation import run_rules, validate_instance
 
 # Fields read from the document that a reviewer checks and approves, per template, in the order a
@@ -51,6 +52,7 @@ APPROVED_CSV_META = ["corrected_fields", "approved_by", "approved_at", "document
 
 MAX_TEXT = 500
 MAX_REVIEWER = 100
+MAX_DECIMALS = 4  # an amount a reviewer enters keeps every decimal; more than this is refused
 _PLAIN_NUMBER = re.compile(r"^-?\d+(?:\.\d+)?$")
 
 
@@ -128,10 +130,18 @@ def normalize_value(schema: dict, field: str, value: Any) -> Any:
             text = value.strip()
             if not _PLAIN_NUMBER.match(text):
                 raise ReviewValueError(field, f"'{field}' must be a number such as 52.00 (no separators)")
-            value = float(text)
-        if not isinstance(value, int | float) or not math.isfinite(value):
+            exact = Decimal(text)
+        elif isinstance(value, int | float) and math.isfinite(value):
+            exact = Decimal(repr(value)) if isinstance(value, float) else Decimal(value)
+        else:
             raise ReviewValueError(field, f"'{field}' must be a number")
-        return round(float(value), 4)
+        exponent = exact.normalize().as_tuple().exponent
+        if isinstance(exponent, int) and -exponent > MAX_DECIMALS:
+            # Never rounded silently: 12.34567 is refused, not stored as 12.3457.
+            raise ReviewValueError(
+                field, f"'{field}' has more than {MAX_DECIMALS} decimals; enter at most {MAX_DECIMALS}"
+            )
+        return float(exact) + 0.0  # + 0.0: "-0" is 0
     if not isinstance(value, str):
         raise ReviewValueError(field, f"'{field}' must be text")
     text = value.strip()
@@ -375,8 +385,10 @@ def review_status(events: list[Any], fields: list[str]) -> tuple[str, Any | None
 
 
 def _csv_value(kind: str, value: Any) -> str:
+    """An amount with every decimal it has and at least two (10.005 stays 10.005, never rounded),
+    as the accounting CSV writes it; any other value made safe for a spreadsheet."""
     if kind == "number" and isinstance(value, int | float) and not isinstance(value, bool):
-        return f"{value:.2f}"
+        return decimal_text(value, min_places=2)
     return _csv_safe(value)
 
 

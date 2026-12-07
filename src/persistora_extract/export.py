@@ -6,10 +6,28 @@ import csv
 import io
 import json
 import re
+from decimal import Decimal, localcontext
 from typing import Any
 
 _FORMULA_PREFIX = ("=", "+", "-", "@", "\t", "\r")
 _NUMERIC = re.compile(r"^-?\d+(?:\.\d+)?$")
+
+
+def decimal_text(value: int | float, min_places: int = 0) -> str:
+    """The number as the decimal it was written as, never in exponent form and never rounded:
+    1e21 -> "1000000000000000000000", 10.005 -> "10.005" (``min_places=2``: 1234.0 -> "1234.00")."""
+    d = Decimal(repr(value)) if isinstance(value, float) else Decimal(value)
+    if not d.is_finite():
+        return str(value)
+    if d == 0:
+        d = abs(d)  # "-0.0" is 0
+    exponent = d.as_tuple().exponent
+    have = max(0, -exponent) if isinstance(exponent, int) else 0
+    if have < min_places:
+        with localcontext() as ctx:
+            ctx.prec = 400  # room for every digit of the largest float
+            d = d.quantize(Decimal(1).scaleb(-min_places))
+    return f"{d:f}"
 
 
 def _csv_safe(value: Any) -> str:
@@ -19,7 +37,7 @@ def _csv_safe(value: Any) -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, int | float):
-        return str(value)
+        return decimal_text(value)
     if isinstance(value, list | dict):
         value = json.dumps(value, ensure_ascii=False)
     text = str(value)

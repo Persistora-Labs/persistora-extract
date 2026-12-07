@@ -46,7 +46,7 @@ did.
 | `vendor_name` | text | | The supplier (the business that issued the invoice). |
 | `invoice_number` | text | | As printed. |
 | `invoice_date` | date | `YYYY-MM-DD` | |
-| `subtotal` | number | `-?[0-9]+\.[0-9]{2}` | Before tax. No thousands separator or currency symbol. |
+| `subtotal` | number | `-?[0-9]+\.[0-9]{2,}` | Before tax. Every decimal the approved amount has and at least two: `650.00`, `10.005`, `1.2345`; never rounded, and the same digits the accounting CSV writes. No thousands separator or currency symbol. |
 | `tax` | number | same | Total tax **amount**, not the rate. Several taxes (GST and PST, say) are entered as their total. |
 | `total_amount` | number | same | Amount due. |
 | `corrected_fields` | text | names separated by spaces | Columns whose approved value differs from what the extractor read, e.g. `tax vendor_name`. |
@@ -57,6 +57,9 @@ did.
 
 Text that starts with `=`, `+`, `-`, `@`, a tab or a carriage return gets a leading `'`, so a
 spreadsheet shows it instead of running it as a formula.
+
+A reviewer can enter at most four decimals: a correction such as `12.34567` is refused
+(`422 invalid_value`), never rounded.
 
 ## What a batch export includes
 

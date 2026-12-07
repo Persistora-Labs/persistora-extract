@@ -22,7 +22,7 @@ import math
 import re
 from dataclasses import dataclass, field
 from datetime import UTC, date
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal, InvalidOperation, localcontext
 from pathlib import Path
 from typing import Any
 
@@ -324,13 +324,17 @@ def format_amount(value: Any, places: int | None) -> str:
         d = Decimal(repr(value)) if isinstance(value, float) else Decimal(value)
     except InvalidOperation as exc:  # pragma: no cover - repr of a finite float always parses
         raise Unexportable("is not a number") from exc
+    if d == 0:
+        d = abs(d)  # "-0.0" is 0
     exponent = d.normalize().as_tuple().exponent
     have = max(0, -exponent) if isinstance(exponent, int) else 0
     if places is None:
         places = max(2, have)
     if have > places:
         raise Unexportable(f"has {have} decimals; this export allows {places}")
-    return f"{d.quantize(Decimal(1).scaleb(-places)):f}"
+    with localcontext() as ctx:
+        ctx.prec = 400  # room for every digit of the largest float
+        return f"{d.quantize(Decimal(1).scaleb(-places)):f}"
 
 
 def format_date(value: Any, fmt: str) -> str:

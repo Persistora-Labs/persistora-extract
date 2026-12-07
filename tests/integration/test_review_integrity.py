@@ -1,11 +1,17 @@
-"""Review integrity over the API: versions and atomic approval.
+"""Review integrity over the API: versions, atomic approval, exact decimals.
 
 Regression tests for:
 - an approval that recorded stale values when a correction committed while it ran;
-- the review ``version`` / approve ``expected_version`` contract (409 review_changed).
+- the review ``version`` / approve ``expected_version`` contract (409 review_changed);
+- the approved CSV rounding amounts with float formatting (10.005 -> 10.01) and corrections
+  with more than four decimals being rounded silently.
 """
 
+import csv
+import io
 import threading
+
+import pytest
 
 from persistora_extract import review
 from persistora_extract.api import routes
@@ -137,3 +143,33 @@ def test_without_the_row_lock_the_racing_approval_fails_with_review_changed(clie
     rev = client.get(f"/v1/extractions/{ext}/review").json()
     assert rev["status"] == "in_review" and rev["approval"] is None
     assert [h["kind"] for h in rev["history"]] == ["correction", "correction"]
+
+
+# --- exact decimals --------------------------------------------------------------------------
+
+
+def test_approved_csv_keeps_every_decimal(client):
+    ext = extract(client)
+    r = correct(client, ext, {"subtotal": "650.005", "tax": 52.675, "total_amount": "702.68"})
+    assert r.status_code == 200, r.text
+    assert approve(client, ext).status_code == 200
+    [row] = list(csv.DictReader(io.StringIO(client.get(f"/v1/extractions/{ext}/review/export").text)))
+    assert (row["subtotal"], row["tax"], row["total_amount"]) == ("650.005", "52.675", "702.68")
+
+
+@pytest.mark.parametrize("value", ["12.34567", 12.34567, "0.00001", 0.1 + 0.2])
+def test_corrections_with_more_than_four_decimals_are_rejected(client, value):
+    ext = extract(client)
+    r = correct(client, ext, {"tax": value})
+    assert r.status_code == 422, r.text
+    assert r.json()["error"]["code"] == "invalid_value"
+    assert r.json()["error"]["details"]["field"] == "tax"
+    assert client.get(f"/v1/extractions/{ext}/review").json()["history"] == []
+
+
+def test_four_decimals_are_accepted_as_entered(client):
+    ext = extract(client)
+    r = correct(client, ext, {"tax": "52.1234"})
+    assert (
+        r.status_code == 200 and next(f for f in r.json()["fields"] if f["path"] == "tax")["value"] == 52.1234
+    )
