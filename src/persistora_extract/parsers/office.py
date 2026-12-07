@@ -1,16 +1,76 @@
 """DOCX (python-docx) and XLSX (openpyxl) parsing.
 
 Office formats carry no reliable page geometry, so they are exposed as a single logical page
-without bounding boxes. Archive limits are enforced earlier by file-type detection.
+without bounding boxes. Archive limits are enforced by file-type detection and checked again
+here; the text limit is applied while reading, so an oversized document stops before python-docx
+builds its full XML tree or before openpyxl has read every sheet.
 """
 
 from __future__ import annotations
 
 import io
+import zipfile
 
-from ..errors import CorruptDocument
+from ..errors import CorruptDocument, LimitExceeded
 from ..layout import text_to_lines
 from ..models import Line, Page, ParsedDocument, Table
+
+_W_T = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}t"
+
+
+def _text_limit_error(max_chars: int) -> LimitExceeded:
+    return LimitExceeded(
+        f"Document text exceeds the limit of {max_chars} characters",
+        details={"limit_chars": max_chars},
+    )
+
+
+def _check_archive(data: bytes, options, kind: str, main_part: str = "") -> zipfile.ZipInfo | None:
+    """Re-check the expansion limit and return ``main_part``'s entry (None if absent)."""
+    limit = getattr(options, "max_zip_uncompressed", None)
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as zf:
+            infos = zf.infolist()
+    except (zipfile.BadZipFile, ValueError) as exc:
+        raise CorruptDocument(f"The {kind} file could not be read") from exc
+    total = sum(i.file_size for i in infos)
+    if limit is not None and total > limit:
+        raise LimitExceeded(
+            "Archive expands beyond the configured limit (possible zip bomb)",
+            details={"uncompressed_bytes": total, "limit_bytes": limit},
+        )
+    return next((i for i in infos if main_part and i.filename == main_part), None)
+
+
+def _prescan_docx_text(data: bytes, part: zipfile.ZipInfo, max_chars: int) -> None:
+    """Stream word/document.xml and stop once its text passes ``max_chars``.
+
+    Runs only when the part is larger than the text limit (text cannot be longer than the XML
+    holding it), with memory bounded by clearing elements as they are read.
+    """
+    if part.file_size <= max_chars:
+        return
+    from lxml import etree
+
+    chars = 0
+    try:
+        with zipfile.ZipFile(io.BytesIO(data)) as zf, zf.open(part) as stream:
+            for _event, elem in etree.iterparse(
+                stream, events=("end",), resolve_entities=False, no_network=True, load_dtd=False
+            ):
+                if elem.tag == _W_T and elem.text:
+                    chars += len(elem.text)
+                    if chars > max_chars:
+                        raise _text_limit_error(max_chars)
+                elem.clear(keep_tail=True)
+                parent = elem.getparent()
+                if parent is not None:
+                    while elem.getprevious() is not None:
+                        del parent[0]
+    except LimitExceeded:
+        raise
+    except Exception as exc:
+        raise CorruptDocument("The DOCX file could not be read") from exc
 
 
 def _cell_text(value) -> str | None:
@@ -23,6 +83,9 @@ def _cell_text(value) -> str | None:
 
 
 def parse_docx(data: bytes, options) -> ParsedDocument:
+    part = _check_archive(data, options, "DOCX", "word/document.xml")
+    if part is not None:
+        _prescan_docx_text(data, part, options.max_text_chars)
     try:
         import docx  # python-docx
         from docx.document import Document as _Doc  # noqa: F401
@@ -73,6 +136,7 @@ def parse_docx(data: bytes, options) -> ParsedDocument:
 
 
 def parse_xlsx(data: bytes, options) -> ParsedDocument:
+    _check_archive(data, options, "XLSX")
     try:
         import openpyxl
 
@@ -83,6 +147,7 @@ def parse_xlsx(data: bytes, options) -> ParsedDocument:
     warnings: list[str] = []
     max_cells = 200_000
     cells_seen = 0
+    chars_seen = 0
     try:
         for idx, ws in enumerate(wb.worksheets, start=1):
             if idx > options.max_pages:
@@ -95,6 +160,9 @@ def parse_xlsx(data: bytes, options) -> ParsedDocument:
                     warnings.append("Spreadsheet truncated at 200,000 cells")
                     break
                 cleaned = [_cell_text(v) for v in row]
+                chars_seen += sum(len(c) for c in cleaned if c)
+                if chars_seen > options.max_text_chars:
+                    raise _text_limit_error(options.max_text_chars)
                 if any(cleaned):
                     rows.append(cleaned)
             # Trim fully empty trailing columns.
@@ -106,6 +174,8 @@ def parse_xlsx(data: bytes, options) -> ParsedDocument:
             if cells_seen > max_cells:
                 break
         sheet_names = list(wb.sheetnames)
+    except LimitExceeded:
+        raise
     except Exception as exc:  # malformed sheet XML is only read lazily, while iterating
         raise CorruptDocument("The XLSX file could not be read") from exc
     finally:

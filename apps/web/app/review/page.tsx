@@ -7,7 +7,7 @@ import { Suspense, useState } from "react";
 import { BatchBar } from "@/components/BatchBar";
 import { JobStatus } from "@/components/JobStatus";
 import { ReviewScreen } from "@/components/ReviewScreen";
-import { ErrorBox, Notice, PageHeader } from "@/components/ui";
+import { ErrorBox, Notice, PageHeader, Reconnecting } from "@/components/ui";
 import { useExtraction } from "@/lib/hooks";
 
 function Review() {
@@ -28,7 +28,7 @@ function Review() {
   return (
     <div className="space-y-4">
       <PageHeader title="Review invoice">
-        <Link className="btn-secondary" href={`/results/?id=${id}`}>
+        <Link className="btn-secondary" href={`/results/?id=${encodeURIComponent(id)}`}>
           Extraction result
         </Link>
         <Link className="btn-secondary" href={batchId ? "/batches/" : "/jobs/"}>
@@ -36,6 +36,7 @@ function Review() {
         </Link>
       </PageHeader>
       {batchId && <BatchBar batchId={batchId} itemId={itemId} refresh={changes} />}
+      <Reconnecting show={job.reconnecting} />
       <ErrorBox>{job.error}</ErrorBox>
       {job.extraction && job.extraction.status !== "succeeded" && <JobStatus extraction={job.extraction} onCancelled={job.reload} />}
       {job.result && <ReviewScreen key={id} result={job.result} onChange={() => setChanges((n) => n + 1)} />}

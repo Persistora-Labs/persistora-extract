@@ -96,6 +96,12 @@ class ReviewApproveIn(BaseModel):
         default=False,
         description="Approve although warnings (failed rules, empty optional fields) remain",
     )
+    expected_version: int | None = Field(
+        default=None,
+        ge=0,
+        description="The review version the reviewer saw (GET .../review 'version'). If the review "
+        "changed since, nothing is approved: 409 review_changed with details.current_version.",
+    )
 
 
 class SchemaCreate(BaseModel):

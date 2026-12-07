@@ -1,12 +1,12 @@
 "use client";
 
 import { useRouter, useSearchParams } from "next/navigation";
-import { Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { Suspense, useEffect, useMemo, useState } from "react";
 
 import { FieldEditor } from "@/components/FieldEditor";
 import { JobStatus } from "@/components/JobStatus";
 import { ResultViewer } from "@/components/ResultViewer";
-import { ErrorBox, Notice, PageHeader } from "@/components/ui";
+import { ErrorBox, Notice, PageHeader, Reconnecting } from "@/components/ui";
 import { api, errorText, newIdempotencyKey, type CreateExtraction } from "@/lib/api";
 import { formatBytes, useAsync, useExtraction } from "@/lib/hooks";
 import { newField, problems, toJsonSchema, type FieldDef } from "@/lib/schemaBuilder";
@@ -43,7 +43,6 @@ function Playground() {
   const [jobId, setJobId] = useState<string | null>(params.get("extraction"));
   const [starting, setStarting] = useState(false);
   const job = useExtraction(jobId);
-  const input = useRef<HTMLInputElement>(null);
 
   const providers = useMemo(
     () => (settings.data?.providers ?? []).filter((p) => (engine === "cloud_ai" ? p.kind === "cloud" : p.kind === "local")),
@@ -128,7 +127,9 @@ function Playground() {
           <section className="card p-5">
             <h2 className="mb-3 font-semibold text-slate-800">1. Document</h2>
             {!doc ? (
-              <div
+              // A label around a focusable (visually hidden) file input: Tab reaches it, Enter or
+              // Space opens the file chooser, and a click anywhere on the area does too.
+              <label
                 onDragOver={(e) => (e.preventDefault(), setDragOver(true))}
                 onDragLeave={() => setDragOver(false)}
                 onDrop={(e) => {
@@ -137,26 +138,30 @@ function Playground() {
                   const f = e.dataTransfer.files[0];
                   if (f) handleFile(f);
                 }}
-                onClick={() => input.current?.click()}
-                className={`grid cursor-pointer place-items-center rounded-xl border-2 border-dashed px-6 py-12 text-center transition ${
+                className={`relative grid cursor-pointer place-items-center rounded-xl border-2 border-dashed px-6 py-12 text-center transition focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-500 ${
                   dragOver ? "border-brand-500 bg-brand-50" : "border-slate-300 hover:border-slate-400"
                 }`}
                 data-testid="dropzone"
               >
-                <div>
-                  <p className="font-medium text-slate-800">{uploading ? "Uploading…" : "Drop a document here or click to choose"}</p>
-                  <p className="mt-1 text-sm text-slate-500">PDF, PNG, JPEG, DOCX, XLSX, CSV, TXT or HTML{maxMb ? ` · up to ${maxMb} MB` : ""}</p>
-                  <p className="mt-3 text-xs text-slate-400">The file is stored on this server only. It is not sent anywhere else unless you pick a cloud engine.</p>
-                </div>
+                <span className="block">
+                  <span className="block font-medium text-slate-800">{uploading ? "Uploading…" : "Drop a document here or click to choose"}</span>
+                  <span className="mt-1 block text-sm text-slate-500">PDF, PNG, JPEG, DOCX, XLSX, CSV, TXT or HTML{maxMb ? ` · up to ${maxMb} MB` : ""}</span>
+                  <span className="mt-3 block text-xs text-slate-400">
+                    The file is stored on this server only. It is not sent anywhere else unless you pick a cloud engine.
+                  </span>
+                </span>
                 <input
-                  ref={input}
                   type="file"
                   accept={ACCEPT}
-                  className="hidden"
+                  className="sr-only"
                   data-testid="file-input"
-                  onChange={(e) => e.target.files?.[0] && handleFile(e.target.files[0])}
+                  onChange={(e) => {
+                    const f = e.target.files?.[0];
+                    e.target.value = "";
+                    if (f) handleFile(f);
+                  }}
                 />
-              </div>
+              </label>
             ) : (
               <div className="rounded-lg border border-slate-200 bg-slate-50 p-4 text-sm" data-testid="uploaded-doc">
                 <div className="font-medium text-slate-900">{doc.filename}</div>
@@ -280,6 +285,7 @@ function Playground() {
       {jobId && (
         <div className="mt-4 space-y-4">
           {job.extraction && <JobStatus extraction={job.extraction} onCancelled={job.reload} />}
+          <Reconnecting show={job.reconnecting} />
           <ErrorBox>{job.error}</ErrorBox>
           {job.result && <ResultViewer result={job.result} onChange={job.setResult} onDeleted={reset} />}
         </div>

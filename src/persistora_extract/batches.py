@@ -40,7 +40,8 @@ GROUP_NAMES = {
 }
 
 # Values shown in the batch list next to each file (from the reviewed values).
-LIST_FIELDS = ("vendor_name", "invoice_number", "invoice_date", "total_amount")
+# Values shown per file in a batch list; currency so that the total is shown with its currency.
+LIST_FIELDS = ("vendor_name", "invoice_number", "invoice_date", "total_amount", "currency")
 
 
 @dataclass

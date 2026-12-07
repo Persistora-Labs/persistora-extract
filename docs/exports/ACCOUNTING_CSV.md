@@ -69,10 +69,14 @@ still-processing files are listed too. If nothing can be exported, the file endp
 
 ## File format
 
-- UTF-8, comma separated, `\n` line endings, quoted only when needed (a comma, quote or line
-  break in the value), quotes doubled. No byte order mark unless the profile sets `"bom": true`.
+- UTF-8, comma separated, `\n` line endings, quoted only when needed (a comma, quote, line
+  break, `;` or tab in the value), quotes doubled. No byte order mark unless the profile sets
+  `"bom": true`.
 - **Formula protection:** text that starts with `=`, `+`, `-`, `@`, a tab or a carriage return
-  is written with a leading `'` so a spreadsheet shows it instead of running it. Every such cell
+  is written with a leading `'` so a spreadsheet shows it instead of running it, and so is every
+  part of the text after a `;`, a tab or a line break that starts with `=`, `+`, `-` or `@`
+  (`ACME; =1+1` is written `"ACME; '=1+1"`): a spreadsheet that splits cells on `;` would
+  otherwise run it. Negative amounts stay numbers. Every such cell
   is listed in the preview (`modified_cells`), so nothing is altered silently. An account code
   `+6100` is written `'+6100`; if the target system needs the `+`, fix the code instead.
 

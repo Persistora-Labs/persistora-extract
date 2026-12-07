@@ -50,6 +50,7 @@ class AppState:
     bootstrap_hashes: dict[str, str]  # sha256(key) -> tenant
     worker: object | None = None
     export_profiles: dict = field(default_factory=dict)  # name -> accounting.Profile
+    auth_failures: FailedAuthLimiter | None = None
 
 
 class RateLimiter:
@@ -77,6 +78,48 @@ class RateLimiter:
                 self._buckets.clear()
 
 
+class FailedAuthLimiter:
+    """Budget of wrong API keys per client IP (token bucket, ``per_minute`` refills per minute).
+
+    The budget is checked *before* a key is verified: once an address has used it up, every
+    keyed request from it is refused until tokens refill, so a correct guess cannot be told
+    apart from a wrong one. Requests without any key do not count. ``per_minute <= 0`` disables it.
+    """
+
+    def __init__(self, per_minute: int):
+        self.enabled = per_minute > 0
+        self.capacity = float(max(1, per_minute))
+        self.rate = self.capacity / 60.0
+        self._buckets: dict[str, tuple[float, float]] = {}
+        self._lock = threading.Lock()
+
+    def _tokens(self, client: str, now: float) -> float:
+        tokens, last = self._buckets.get(client, (self.capacity, now))
+        return min(self.capacity, tokens + (now - last) * self.rate)
+
+    def check(self, client: str) -> None:
+        if not self.enabled:
+            return
+        now = time.monotonic()
+        with self._lock:
+            tokens = self._tokens(client, now)
+        if tokens < 1:
+            retry = int((1 - tokens) / self.rate) + 1
+            raise RateLimited(
+                "Too many requests with an invalid API key from this address",
+                details={"retry_after_seconds": retry},
+            )
+
+    def record_failure(self, client: str) -> None:
+        if not self.enabled:
+            return
+        now = time.monotonic()
+        with self._lock:
+            if len(self._buckets) > 50_000:  # bound memory
+                self._buckets.clear()
+            self._buckets[client] = (self._tokens(client, now) - 1, now)
+
+
 def state(request: Request) -> AppState:
     return request.app.state.persistora
 
@@ -90,15 +133,36 @@ def _extract_key(request: Request) -> str | None:
 
 def get_tenant(request: Request) -> str:
     st = state(request)
+    client = request.client.host if request.client else "local"
     if not st.settings.auth_enabled:
         tenant = "default"
-        client = request.client.host if request.client else "local"
         st.rate_limiter.check(f"ip:{client}")
         request.state.tenant = tenant
         return tenant
     key = _extract_key(request)
     if not key:
         raise Unauthorized("Missing API key. Send 'Authorization: Bearer <key>' or 'X-API-Key'.")
+    failures = st.auth_failures
+    if failures is not None:
+        failures.check(f"ip:{client}")
+    try:
+        tenant = _tenant_for_key(st, key)
+    except Unauthorized:
+        if failures is not None:
+            failures.record_failure(f"ip:{client}")
+        raise
+    st.rate_limiter.check(f"tenant:{tenant}")
+    request.state.tenant = tenant
+    return tenant
+
+
+def require_auth_if_enabled(request: Request) -> None:
+    """For system endpoints (e.g. /metrics): require a valid key when authentication is on."""
+    if state(request).settings.auth_enabled:
+        get_tenant(request)
+
+
+def _tenant_for_key(st: AppState, key: str) -> str:
     digest = hash_key(key)
     tenant = None
     for known, t in st.bootstrap_hashes.items():
@@ -110,8 +174,6 @@ def get_tenant(request: Request) -> str:
             tenant = rec.tenant_id if rec else None
     if tenant is None:
         raise Unauthorized("Invalid API key")
-    st.rate_limiter.check(f"tenant:{tenant}")
-    request.state.tenant = tenant
     return tenant
 
 

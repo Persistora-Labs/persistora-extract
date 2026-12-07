@@ -6,7 +6,7 @@ import { Suspense } from "react";
 
 import { JobStatus } from "@/components/JobStatus";
 import { ResultViewer } from "@/components/ResultViewer";
-import { ErrorBox, Notice, PageHeader } from "@/components/ui";
+import { ErrorBox, Notice, PageHeader, Reconnecting } from "@/components/ui";
 import { useExtraction } from "@/lib/hooks";
 
 function Results() {
@@ -27,6 +27,7 @@ function Results() {
           All jobs
         </Link>
       </PageHeader>
+      <Reconnecting show={job.reconnecting} />
       <ErrorBox>{job.error}</ErrorBox>
       {job.extraction && job.extraction.status !== "succeeded" && <JobStatus extraction={job.extraction} onCancelled={job.reload} />}
       {job.result && <ResultViewer result={job.result} onChange={job.setResult} onDeleted={() => router.push("/jobs/")} />}

@@ -83,6 +83,22 @@ web UI, so `pip install persistora_extract-<version>-py3-none-any.whl` followed 
 `persistora-extract serve` gives you the full app. `pip install .` from a clone works as well
 (API only unless you run `python scripts/bundle_web.py` after building the UI).
 
+The server answers only to `localhost`, `127.0.0.1` and `[::1]` by default. To reach it from
+another machine or through a hostname, add that name to `PERSISTORA_ALLOWED_HOSTS` and set
+`PERSISTORA_API_KEYS` (setting keys turns authentication on). See
+[docs/CONFIGURATION.md](docs/CONFIGURATION.md).
+
+### Check the whole workflow
+
+```bash
+uv run python scripts/customer_workflow.py      # or: make workflow
+```
+
+Starts a server on a new temporary data folder and runs a bookkeeper's workflow on fictional
+invoices: upload, extraction, evidence, correction, approval, JSON and CSV export, a batch with
+a failed file and a retry, the review queue, duplicates and the accounting CSV. It restarts the
+server midway and checks that nothing was lost. It prints PASS or FAIL for every check.
+
 ### API, SDK and CLI
 
 ```bash
@@ -173,16 +189,18 @@ fields empty rather than guessing, and AI modes exist for that case. Local and c
 were not benchmarked for this release.
 
 **Real receipts.** On 100 photographed Indonesian receipts (the public CORD v2 test split,
-CC BY 4.0), the default local pipeline scores F1 68.6% on the total, 80.3% on the subtotal,
-32.0% on tax and 63.8% on line-item amounts, 56.0% over all scored fields. These figures
-apply to this receipt type only. Method, failures and how to reproduce:
+CC BY 4.0), the default local pipeline scores F1 71.4% on the total, 80.3% on the subtotal,
+32.0% on tax and 63.8% on line-item amounts, 56.3% over all scored fields (measured
+2026-12-07). These figures apply to this receipt type only. Method, failures and how to reproduce:
 [benchmarks/results/CORD_RECEIPTS.md](benchmarks/results/CORD_RECEIPTS.md).
 
 **Generated invoices from another team.** No real invoices have been measured yet. On 1,250
 invoices from FATURA's test split (generated from 50 layouts by another research team; CC BY
-4.0), field F1 is 90.5%. Invoice number, dates, subtotal and total score 99–100%, and none of
-1,050 totals was wrong. Vendor name scores 57.8% and tax 0.0%: the tax rate printed inside
-the label is not handled yet. Details: [benchmarks/results/INVOICES.md](benchmarks/results/INVOICES.md).
+4.0), field F1 is 98.6%, and 97.8% on the 25 layouts held out from development. Invoice
+number, dates, currency, tax and total score 99.7–100%, and none of 1,050 totals was wrong.
+The supplier name is the weakest field (91.9%; 88.4% on held-out layouts). These are clean,
+machine-rendered invoices: expect lower accuracy on scans and photos. Details:
+[benchmarks/results/INVOICES.md](benchmarks/results/INVOICES.md).
 
 ## Security and privacy
 
@@ -192,7 +210,14 @@ the label is not handled yet. Details: [benchmarks/results/INVOICES.md](benchmar
 - Text inside a document is data, never instructions. The pipeline has no tool calling, and
   documents cannot trigger commands or network requests.
 - Provider keys stay on the server and are redacted from errors and logs.
-- Optional API-key authentication with per-tenant isolation; retention-based deletion.
+- API-key authentication with per-tenant isolation, on as soon as `PERSISTORA_API_KEYS` is set;
+  wrong keys are rate-limited per address. Retention-based deletion.
+- Answers only to allowed host names (localhost by default) and refuses state-changing
+  requests from other web sites, so a malicious page cannot drive a server running on your
+  machine. Upload size limits apply while the request streams in.
+- Local-only by default: the default mode makes no network requests, and AI modes may reach
+  only model servers on loopback or private addresses, never through a configured proxy,
+  unless you allow cloud providers.
 - No compliance certification is claimed. Self-hosting keeps data under your control; making
   your deployment compliant is your responsibility.
 
@@ -203,18 +228,23 @@ See [SECURITY.md](SECURITY.md) and the [threat model](docs/security/THREAT_MODEL
 - Real-document accuracy has been measured only on photographed Indonesian receipts (CORD v2,
   overall F1 56%). All other figures, invoices included, come from synthetic documents (ours,
   and FATURA's generated invoices). Expect lower accuracy on layouts you have not tuned
-  aliases for. On invoices, supplier names and tax lines with a printed rate are known weak
-  spots.
+  aliases for. On invoices, supplier names are the known weak spot, and invoices with several
+  tax lines are flagged for review rather than summed.
 - Quality scores are heuristics, not calibrated probabilities.
 - No handwriting recognition; OCR is tuned for printed Latin-script text.
 - Multi-column scientific papers, charts, formulas and complex merged-cell tables are out of
   scope for this alpha.
 - The built-in rate limiter is per process; use a reverse proxy for internet-facing setups.
+- On Windows there is no per-job memory limit (the job timeout still applies).
 - The Docker image and PostgreSQL support are verified in CI, not on every platform.
 - The accounting CSV has not been imported into any accounting product. It is a generic
   format; a firm's own template is mapped with a profile file and is compatible only once a
   real import has been checked. Duplicate warnings are heuristic. Reviewer names are typed in;
   there are no user accounts or roles.
+- An invoice that prints no currency is left out of the accounting CSV until a reviewer sets
+  the currency (the client's default currency is offered, never applied automatically).
+- Not yet used by a customer: no bookkeeping firm has run a batch through it. What is and is not
+  tested: [docs/COMMERCIAL_READINESS.md](docs/COMMERCIAL_READINESS.md).
 
 ## Documentation
 
@@ -229,6 +259,7 @@ See [SECURITY.md](SECURITY.md) and the [threat model](docs/security/THREAT_MODEL
 | Dependencies and licences | [docs/DEPENDENCIES.md](docs/DEPENDENCIES.md) |
 | Benchmarks | [benchmarks/](benchmarks/README.md) |
 | Engineering report for this release | [docs/REPORT.md](docs/REPORT.md) |
+| Commercial readiness: what is tested, score and blockers | [docs/COMMERCIAL_READINESS.md](docs/COMMERCIAL_READINESS.md) |
 | Market research, strategy | [market research](docs/MARKET_RESEARCH.md), [growth](docs/GROWTH_STRATEGY.md), [business model](docs/BUSINESS_MODEL.md), [unit economics](docs/UNIT_ECONOMICS.md) |
 
 ## Screenshots

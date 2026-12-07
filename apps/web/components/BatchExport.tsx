@@ -22,7 +22,7 @@ export function BatchExport({ batch }: { batch: Batch }) {
   const [busy, setBusy] = useState(false);
   const c = batch.counts;
   // Refresh whenever anything that changes the export changes.
-  const key = `${batch.id}:${c.files}:${c.approved}:${c.not_approved}:${c.failed}:${c.processing}:${c.duplicates}:${batch.updated_at}:${profile}`;
+  const key = `${batch.id}:${batch.client_id ?? ""}:${c.files}:${c.approved}:${c.not_approved}:${c.failed}:${c.processing}:${c.duplicates}:${batch.updated_at}:${profile}`;
 
   useEffect(() => {
     api

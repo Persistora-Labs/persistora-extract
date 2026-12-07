@@ -3,6 +3,9 @@
 #   docker compose --profile postgres up -d      # plus PostgreSQL (set PERSISTORA_DATABASE_URL in .env)
 #   docker compose --profile ollama up -d        # plus a local Ollama model server
 # Configuration: copy .env.example to .env and edit.
+# The API answers only to the Host names in PERSISTORA_ALLOWED_HOSTS (default localhost, 127.0.0.1, [::1]).
+# To reach it from other machines (LAN or reverse proxy): publish the port beyond loopback, add the name
+# or IP people use to PERSISTORA_ALLOWED_HOSTS, and set PERSISTORA_API_KEYS (this turns authentication on).
 
 services:
   persistora:
@@ -14,7 +17,7 @@ services:
     environment:
       PERSISTORA_DATA_DIR: /data
     ports:
-      - "127.0.0.1:8000:8000" # loopback only; put a TLS reverse proxy in front for remote access
+      - "127.0.0.1:8000:8000" # loopback only; for remote access see the note at the top (TLS proxy, ALLOWED_HOSTS, keys)
     volumes:
       - persistora-data:/data
     restart: unless-stopped

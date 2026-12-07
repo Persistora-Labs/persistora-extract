@@ -6,7 +6,7 @@ import { useState } from "react";
 
 import { JobStatus } from "@/components/JobStatus";
 import { ResultViewer } from "@/components/ResultViewer";
-import { ErrorBox } from "@/components/ui";
+import { ErrorBox, Reconnecting } from "@/components/ui";
 import { api, errorText } from "@/lib/api";
 import { useAsync, useExtraction } from "@/lib/hooks";
 import { PUBLIC_SITE } from "@/lib/site";
@@ -181,6 +181,7 @@ function SelfHostedHome() {
           ))}
           {samples.error && <ErrorBox>Cannot reach the API: {samples.error}</ErrorBox>}
         </div>
+        <Reconnecting show={job.reconnecting} />
         <ErrorBox>{error ?? job.error}</ErrorBox>
         {job.extraction && (
           <div className="mt-4 space-y-4">

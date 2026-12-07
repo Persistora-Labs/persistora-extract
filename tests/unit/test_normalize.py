@@ -86,3 +86,27 @@ def test_currency_and_enum():
     assert find_currency_code("Corporate Rpt 5") is None  # only "Rp" right before an amount
     assert match_enum("paid", ["Paid", "Unpaid"]) == "Paid"
     assert match_enum("other", ["Paid"]) is None
+
+
+@pytest.mark.parametrize(
+    ("text", "order", "iso"),
+    [
+        ("01/02/99", "MDY", "1999-01-02"),  # was 2099
+        ("31.12.69", "MDY", "1969-12-31"),  # was 2069
+        ("31/12/24", "MDY", "2024-12-31"),
+        ("15.03.30", "MDY", "2030-03-15"),
+    ],
+)
+def test_two_digit_years_fall_within_80_years_before_and_20_after_today(text, order, iso):
+    assert parse_date(text, order).iso == iso
+
+
+def test_two_digit_year_window_moves_with_today():
+    from datetime import date
+
+    from persistora_extract.extraction.normalize import _year
+
+    assert _year("46", date(2026, 6, 1)) == 2046
+    assert _year("47", date(2026, 6, 1)) == 1947
+    assert _year("05", date(2091, 1, 1)) == 2105
+    assert _year("2024", date(2026, 6, 1)) == 2024

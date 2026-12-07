@@ -146,3 +146,38 @@ def test_likely_matches_come_first():
     invoices = [inv("a"), inv("b", vendor="Other Supplier"), inv("c")]
     levels = [m["level"] for m in dup.find(invoices, {})["a"]]
     assert levels == [dup.LIKELY, dup.POSSIBLE]
+
+
+@pytest.mark.parametrize(
+    ("raw", "parts"),
+    [
+        ("INV-00042", ("INV", "42")),
+        ("inv 42", ("INV", "42")),
+        ("INV00042", ("INV", "42")),
+        ("2025-11-5", ("2025", "11", "5")),
+        ("2025-1-15", ("2025", "1", "15")),
+        (None, ()),
+    ],
+)
+def test_number_parts_keep_segment_boundaries(raw, parts):
+    assert dup.number_parts(raw) == parts
+
+
+def test_numbers_equal_only_without_separators_are_not_a_likely_duplicate():
+    # "2025-11-5" and "2025-1-15" both fold to 2025115: two different invoices of one supplier.
+    a = inv("a", vendor="Acme Ltd", number="2025-11-5", total=100.0, date="2025-11-03")
+    b = inv("b", vendor="Acme Ltd", number="2025-1-15", total=250.0, date="2025-01-20")
+    assert dup.classify(a, b) is None
+    assert {s["field"]: s["same"] for s in dup.signals(a, b)}["invoice_number"] is False
+    # With the same total (or date) as well, they are still worth a reviewer's decision.
+    c = inv("c", vendor="Acme Ltd", number="2025-1-15", total=100.0, date="2025-01-20")
+    assert dup.classify(a, c) == dup.LIKELY
+    # Separators and leading zeros alone never hide a duplicate.
+    assert (
+        dup.classify(inv("d", number="INV-00042", total=1.0), inv("e", number="inv 42", date=None))
+        == dup.LIKELY
+    )
+    assert (
+        dup.classify(inv("f", number="INV00042", total=1.0), inv("g", number="INV-42", date=None))
+        == dup.LIKELY
+    )

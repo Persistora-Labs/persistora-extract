@@ -129,7 +129,7 @@ def test_keys_list_and_revoke_blocks_requests():
     key_id = listing.stdout.split("\t", 1)[0]
 
     settings = Settings(auth_enabled=True, worker_enabled=False)
-    with TestClient(create_app(settings)) as client:
+    with TestClient(create_app(settings), base_url="http://localhost") as client:
         headers = {"Authorization": f"Bearer {key}"}
         assert client.get("/v1/documents", headers=headers).status_code == 200
         r = runner.invoke(app, ["keys", "revoke", key_id])
