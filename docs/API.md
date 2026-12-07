@@ -11,14 +11,15 @@ Base URL in the examples: `http://localhost:8000`.
 | Topic | Behaviour |
 |---|---|
 | Versioning | All resources under `/v1`. Breaking changes get a new prefix. |
-| Auth | Off by default. With `PERSISTORA_AUTH_ENABLED=true`, send `Authorization: Bearer <key>` or `X-API-Key: <key>`. Each key belongs to a tenant; you only see your tenant's data. |
+| Auth | Off by default. On when `PERSISTORA_API_KEYS` is set (unless `PERSISTORA_AUTH_ENABLED=false` is set explicitly, which logs a warning) or with `PERSISTORA_AUTH_ENABLED=true`. Send `Authorization: Bearer <key>` or `X-API-Key: <key>`. Each key belongs to a tenant; you only see your tenant's data. More than `PERSISTORA_AUTH_FAILURES_PER_MINUTE` (10) wrong keys from one address answer `429 rate_limited`, even for a correct key, until the budget refills. With auth on, `/metrics` needs a key too. |
+| Hosts and origins | The server answers only to the hosts in `PERSISTORA_ALLOWED_HOSTS` (default `localhost,127.0.0.1,[::1]`; ports ignored; `*` turns the check off); any other `Host` header gets `400 invalid_host`. `/health` and `/ready` answer any host. `POST`, `PUT`, `PATCH` and `DELETE` requests that carry an `Origin` header from another site get `403 cross_origin_blocked`; requests without `Origin` (curl, the SDK, scripts) are not affected. |
 | Request IDs | Every response has `X-Request-ID`. Send your own `X-Request-ID` (1–128 characters from `A-Z a-z 0-9 _ . : -`) to correlate requests; anything else is replaced. |
 | Errors | `{"error": {"code", "message", "request_id", "details"}}` with a stable `code` (table below). |
 | Idempotency | `POST /v1/documents` and `POST /v1/extractions` accept `Idempotency-Key`. A repeat with the same body returns the original resource with `Idempotent-Replayed: true`; a different body with the same key returns `409 conflict`. |
 | Pagination | List endpoints take `limit` (1–100) and `cursor`; responses are `{"object": "list", "data", "has_more", "next_cursor"}`. Newest first. |
 | Rate limits | Per client IP (auth off) or per tenant (auth on), `PERSISTORA_RATE_LIMIT_PER_MINUTE` (240). Exceeding it returns `429 rate_limited` with `Retry-After`. |
 | Async jobs | Extraction is asynchronous: `POST /v1/extractions` returns `202` with a job; poll `GET /v1/extractions/{id}` until `status` is `succeeded`, `failed` or `cancelled`. |
-| Limits | Upload size, pages, image pixels, ZIP expansion and text length are limited (see [CONFIGURATION.md](CONFIGURATION.md)). |
+| Limits | Upload size, pages, image pixels, ZIP expansion (50 MB by default) and text length are limited (see [CONFIGURATION.md](CONFIGURATION.md)). Request bodies are counted as they arrive, so a chunked upload without `Content-Length` is also cut off with `413 file_too_large`. |
 
 ## Endpoints
 
@@ -43,7 +44,7 @@ Base URL in the examples: `http://localhost:8000`.
 | `GET /v1/extractions/{id}/review?profile=accounting` | Invoice review: reviewed values (problems first), validation re-run, unresolved issues, approval, history, the batch and client, possible duplicates, and readiness for an accounting export profile |
 | `POST /v1/extractions/{id}/review/corrections` | Correct reviewed fields or enter accounting fields `{"changes": {"tax": 52.0, "account_code": "6100"}, "reviewer": "Dana"}` |
 | `POST /v1/extractions/{id}/review/duplicates` | Decide on a possible duplicate `{"other_extraction_id": "ext_...", "decision": "duplicate" \| "not_duplicate", "reason": "...", "reviewer": "Dana"}` |
-| `POST /v1/extractions/{id}/review/approve` | Approve `{"reviewer": "Dana", "acknowledge_issues": false}` |
+| `POST /v1/extractions/{id}/review/approve` | Approve `{"reviewer": "Dana", "acknowledge_issues": false, "expected_version": 3}` (`expected_version` optional; `409 review_changed` if the review changed) |
 | `GET /v1/extractions/{id}/review/export?format=csv\|json` | Approved values only; `409 approval_required` until approved |
 | `DELETE /v1/extractions/{id}` | Delete one extraction |
 | `POST /v1/clients`, `GET /v1/clients`, `GET /v1/clients/{id}`, `PATCH /v1/clients/{id}` | Client workspaces of a firm: create `{"name", "accounting_system", "default_currency"}`, list, read, change |
@@ -136,7 +137,7 @@ review covers eight fields read from the document, `vendor_name`, `invoice_numbe
 curl http://localhost:8000/v1/extractions/ext_.../review
 curl -H 'Content-Type: application/json' -d '{"changes": {"tax": 52.0}, "reviewer": "Dana"}' \
   http://localhost:8000/v1/extractions/ext_.../review/corrections
-curl -H 'Content-Type: application/json' -d '{"reviewer": "Dana"}' \
+curl -H 'Content-Type: application/json' -d '{"reviewer": "Dana", "expected_version": 3}' \
   http://localhost:8000/v1/extractions/ext_.../review/approve
 curl -OJ 'http://localhost:8000/v1/extractions/ext_.../review/export?format=csv'
 ```
@@ -155,10 +156,20 @@ curl -OJ 'http://localhost:8000/v1/extractions/ext_.../review/export?format=csv'
   correction to a reviewed field after approval, through either corrections endpoint, withdraws
   the approval: the approved export answers `409 approval_required` until someone approves
   again.
-- **Approved CSV:** a header row and one row per invoice with the six fields (amounts with two
-  decimals), then `corrected_fields`, `approved_by`, `approved_at`, `document` and
-  `extraction_id`. Cells a spreadsheet would read as a formula are prefixed with `'`. The JSON
-  format adds the original values and the history.
+- **Version and safe approval.** Every review response has `version`: the number of review
+  events (corrections, entered values, duplicate decisions, approvals) recorded for the invoice.
+  It only grows. Send the `version` you reviewed as `expected_version` when approving: if the
+  invoice changed since, nothing is approved and the answer is `409 review_changed` with
+  `details.current_version`; reload and approve again. Without `expected_version` approval
+  behaves as before. Either way approval is atomic: it records the values current when it
+  commits, and a correction that commits during the approval makes it fail with
+  `review_changed` instead of approving stale values.
+- **Approved CSV:** a header row and one row per invoice with the six fields (amounts with every
+  decimal the value has and at least two: `10.005` stays `10.005`, `1234` is `1234.00`; never
+  rounded), then `corrected_fields`, `approved_by`, `approved_at`, `document` and
+  `extraction_id`. Cells a spreadsheet would read as a formula are prefixed with `'`, and so is
+  any part of a cell after `;`, a tab or a line break; cells containing `;` or a tab are quoted.
+  Negative amounts stay numbers. The JSON format adds the original values and the history.
 - **Reviewer names are typed in, not authenticated.** With API-key authentication, reviews are
   isolated per tenant like every other resource.
 - **Where a value came from.** Each field has `origin` (`document` or `entered`) and
@@ -180,7 +191,11 @@ curl -OJ 'http://localhost:8000/v1/extractions/ext_.../review/export?format=csv'
 
 - **Field status** `check` means the extractor returned a value but doubts it (two names could
   be the supplier, two tax lines with different amounts); its reasons are in `review_reasons`
-  and in `issues` as warnings, and they clear when a reviewer changes the value.
+  and in `issues` as warnings, and they clear when a reviewer changes the value. Other reasons:
+  a date that reads as day/month or month/day with nothing in the document to settle it; an
+  amount whose separator could mean thousands or decimals; a currency code found only in
+  running text (not next to an amount or after a currency or total label) or amounts printed in
+  more than one currency; and a value an AI model returned that is not in the document text.
 
 ## Batches
 
@@ -261,8 +276,9 @@ duplicate with a misread number is missed.
 - The default approved CSV does not change: a duplicate decision does not remove an approved
   invoice from it.
 
-Values are checked on input: amounts as plain numbers (`52.0` or `"52.00"`, no thousands
-separators), dates as `YYYY-MM-DD`, text up to 500 characters. Anything else answers
+Values are checked on input: amounts as plain numbers with at most four decimals (`52.0` or
+`"52.00"`, no thousands separators; `12.34567` is refused rather than rounded), dates as
+`YYYY-MM-DD`, text up to 500 characters. Anything else answers
 `422 invalid_value` with `details.field`.
 
 ## Errors
@@ -271,20 +287,23 @@ separators), dates as `YYYY-MM-DD`, text up to 500 characters. Anything else ans
 |---|---|---|
 | 422 | `invalid_request` | Malformed request or conflicting parameters; for body validation failures `details.errors` lists the fields |
 | 400 | `provider_not_configured` | The provider has no URL or key configured |
+| 400 | `invalid_host` | The `Host` header is not in `PERSISTORA_ALLOWED_HOSTS` |
+| 403 | `cross_origin_blocked` | A `POST`/`PUT`/`PATCH`/`DELETE` from another site's page (`Origin` header not allowed) |
 | 401 | `unauthorized` | Missing or invalid API key |
 | 403 | `local_only_violation` | A cloud or public endpoint was requested in local-only mode |
 | 404 | `not_found` | Unknown resource, or another tenant's resource |
 | 409 | `conflict`, `result_not_ready` | State conflict (cancel a finished job, reused idempotency key, result not ready) |
 | 409 | `review_not_available`, `unresolved_issues`, `review_blocked`, `approval_required` | Review not offered for this template; warnings not acknowledged or blocking issues left; approved export before approval |
+| 409 | `review_changed` | The review changed since it was read (`expected_version` differs, or a correction committed during the approval); `details.current_version` |
 | 422 | `invalid_value` | A reviewed value does not fit its field (`details.field` names it) |
 | 409 | `client_exists` | A client with that name exists in this tenant (`details.client_id`) |
 | 409 | `not_a_duplicate_match` | The duplicate decision names an invoice that is not a current match |
 | 409 | `nothing_approved`, `nothing_exportable`, `not_retryable` | Batch export with no approved invoice, accounting export with no invoice that qualifies (`details` has the counts and reasons), retry of a file that did not fail |
 | 422 | `unknown_export_profile` | `profile` names no export profile (`details.profiles` lists them) |
-| 413 | `file_too_large` | Upload exceeds `PERSISTORA_MAX_UPLOAD_MB` |
+| 413 | `file_too_large` | Upload exceeds `PERSISTORA_MAX_UPLOAD_MB` (request bodies over that plus 1 MB, chunked or not) |
 | 415 | `unsupported_file_type` | Content is not a supported format |
 | 422 | `empty_document`, `limit_exceeded`, `invalid_schema` | Input rejected |
-| 429 | `rate_limited` | Slow down; see `Retry-After` |
+| 429 | `rate_limited` | Slow down; see `Retry-After`. Also after too many wrong API keys from one address |
 | 502 | `provider_error` | The model provider failed or returned invalid output |
 
 Job failures are reported on the job (`status: failed`, `error.code`), for example
