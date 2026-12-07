@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 
 import { api, errorText, type CorrectionValidation } from "@/lib/api";
-import { formatValue, getAt, humanize, setAt } from "@/lib/hooks";
+import { formatAmount, formatValue, getAt, humanize, isAmountField, setAt } from "@/lib/hooks";
 import type { ExtractionResult, FieldResult, JsonSchema } from "@/lib/types";
 
 import { DocumentPreview } from "./DocumentPreview";
@@ -75,6 +75,12 @@ function TextBox({ initial, onText, ...props }: { initial: unknown; onText: (raw
   );
 }
 
+/** A value for reading: amounts with separators and at least two decimals, the rest as is. */
+function shown(path: string, schema: JsonSchema | undefined, v: unknown, currency?: unknown): string {
+  const t = typeOf(schema);
+  return (t === "number" || t === "integer") && isAmountField(path) ? formatAmount(v, currency) : formatValue(v);
+}
+
 export function ResultViewer({
   result,
   onChange,
@@ -94,6 +100,7 @@ export function ResultViewer({
   const [message, setMessage] = useState<string | null>(null);
 
   const current = result.corrected_data ?? result.data;
+  const currency = getAt(current, "currency");
   const v = result.validation;
   const byPath = useMemo(() => Object.fromEntries(result.fields.map((f) => [f.path, f])), [result.fields]);
 
@@ -250,6 +257,7 @@ export function ResultViewer({
                   field={f}
                   value={editing ? getAt(draft, f.path) : getAt(current, f.path)}
                   original={f.value}
+                  currency={currency}
                   editing={editing}
                   schema={leafSchema(result.schema, f.path)}
                   selected={selected === f.path}
@@ -302,7 +310,12 @@ export function ResultViewer({
           return (
             <div key={name} className="card overflow-hidden">
               <div className="flex items-center justify-between border-b border-slate-200 px-3 py-2">
-                <h3 className="text-sm font-semibold text-slate-700">{humanize(name)}</h3>
+                <h3 className="text-sm font-semibold text-slate-700">
+                  {humanize(name)}
+                  {typeof currency === "string" && currency && cols.some((c) => isAmountField(c)) && (
+                    <span className="ml-1 font-normal text-slate-500">· amounts in {currency}</span>
+                  )}
+                </h3>
                 <span className="text-xs text-slate-500">{rows.length} rows</span>
               </div>
               {rows.length === 0 ? (
@@ -341,7 +354,9 @@ export function ResultViewer({
                                 ) : row?.[c] == null ? (
                                   <span className="text-slate-300">—</span>
                                 ) : (
-                                  <span className={f?.quality?.level === "low" ? "text-red-700" : undefined}>{formatValue(row[c])}</span>
+                                  <span className={f?.quality?.level === "low" ? "text-red-700" : undefined}>
+                                    {shown(path, leafSchema(result.schema, path), row[c])}
+                                  </span>
                                 )}
                               </td>
                             );
@@ -406,6 +421,7 @@ function FieldRow({
   field,
   value,
   original,
+  currency,
   editing,
   schema,
   selected,
@@ -415,6 +431,7 @@ function FieldRow({
   field: FieldResult;
   value: unknown;
   original: unknown;
+  currency: unknown;
   editing: boolean;
   schema: JsonSchema | undefined;
   selected: boolean;
@@ -460,9 +477,9 @@ function FieldRow({
           <span className="text-slate-400 italic">not found</span>
         ) : (
           <span className="break-words text-slate-900" data-testid="field-value">
-            {formatValue(value)}
+            {shown(field.path, schema, value, currency)}
             {changed && (
-              <span className="ml-2 text-xs text-violet-700" title={`Extracted: ${formatValue(original)}`}>
+              <span className="ml-2 text-xs text-violet-700" title={`Extracted: ${shown(field.path, schema, original, currency)}`}>
                 (corrected)
               </span>
             )}

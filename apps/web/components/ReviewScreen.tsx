@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { api, ApiError, errorText } from "@/lib/api";
-import { formatValue, humanize, useLeaveGuard } from "@/lib/hooks";
+import { formatAmount, formatValue, humanize, useLeaveGuard } from "@/lib/hooks";
 import type { DuplicateDecision, DuplicateMatch, ExtractionResult, ReviewEvent, ReviewField, ReviewState, ReviewStatus } from "@/lib/types";
 
 import { reviewHref } from "./BatchScreen";
@@ -67,6 +67,11 @@ function show(kind: ReviewField["kind"] | undefined, v: unknown): string {
   if (v === null || v === undefined) return "";
   if (kind === "number" && typeof v === "number" && Math.abs(v * 100 - Math.round(v * 100)) < 1e-6) return v.toFixed(2);
   return formatValue(v);
+}
+
+/** A stored value for reading (history, what the extractor returned): amounts with separators. */
+function display(kind: ReviewField["kind"] | undefined, v: unknown): string {
+  return kind === "number" ? formatAmount(v) : show(kind, v);
 }
 
 const UNSAVED = "You have corrections on this invoice that are not saved. Leave without saving them?";
@@ -569,7 +574,7 @@ function ReviewRow({
         <p className="mt-1 text-xs text-slate-500">
           Extractor returned:{" "}
           <span className="font-mono text-slate-700" data-testid="original-value">
-            {field.original_value == null ? "nothing" : show(field.kind, field.original_value)}
+            {field.original_value == null ? "nothing" : display(field.kind, field.original_value)}
           </span>
         </p>
       )}
@@ -587,7 +592,7 @@ function ReviewRow({
               </div>
               {field.corrected && (
                 <p className="mt-1 text-violet-800">
-                  The box marks where the extractor read its value ({show(field.kind, field.original_value)}), not your correction.
+                  The box marks where the extractor read its value ({display(field.kind, field.original_value)}), not your correction.
                 </p>
               )}
             </>
@@ -609,7 +614,7 @@ function ReviewRow({
 }
 
 function History({ events, fields }: { events: ReviewEvent[]; fields: Record<string, ReviewField> }) {
-  const fmt = (path: string | undefined, v: unknown) => (v == null ? "empty" : show(path ? fields[path]?.kind : undefined, v));
+  const fmt = (path: string | undefined, v: unknown) => (v == null ? "empty" : display(path ? fields[path]?.kind : undefined, v));
   return (
     <div className="card p-4" data-testid="review-history">
       <h2 className="mb-2 text-sm font-semibold text-slate-700">Review history</h2>
@@ -677,6 +682,14 @@ function Duplicates({
   );
 }
 
+function currencyOf(m: DuplicateMatch, side: "this" | "other"): unknown {
+  return m.signals.find((s) => s.field === "currency")?.[side];
+}
+
+function signalValue(field: string, v: unknown, currency: unknown): string {
+  return field === "total_amount" ? formatAmount(v, currency) : formatValue(v);
+}
+
 function DuplicateRow({
   match: m,
   self,
@@ -716,10 +729,10 @@ function DuplicateRow({
         </thead>
         <tbody>
           {m.signals.map((sg) => (
-            <tr key={sg.field}>
+            <tr key={sg.field} data-testid={`duplicate-signal-${sg.field}`}>
               <td className="pr-2 text-slate-500">{SIGNAL_LABELS[sg.field] ?? humanize(sg.field)}</td>
-              <td className="pr-2 font-mono">{formatValue(sg.this) || "—"}</td>
-              <td className="pr-2 font-mono">{formatValue(sg.other) || "—"}</td>
+              <td className="pr-2 font-mono">{signalValue(sg.field, sg.this, currencyOf(m, "this")) || "—"}</td>
+              <td className="pr-2 font-mono">{signalValue(sg.field, sg.other, currencyOf(m, "other")) || "—"}</td>
               <td className={sg.same ? "text-orange-800" : "text-slate-400"}>{sg.same ? "same" : "differs"}</td>
             </tr>
           ))}

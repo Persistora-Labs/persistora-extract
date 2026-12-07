@@ -50,6 +50,8 @@ test("batch: files in review-queue order, review from the queue, resume, retry o
   await expect(item("invoice_review_demo.pdf").getByTestId("item-duplicate")).toHaveText("possible duplicate: resolve");
   await expect(page.getByTestId("count-duplicates")).toHaveText("2 possible duplicates to resolve");
   await expect(page.getByTestId("queue-ready")).toContainText("invoice.pdf");
+  // Totals read with thousands separators and two decimals.
+  await expect(item("invoice.pdf")).toContainText("Total 2,000.00");
   await expect(page.getByTestId("count-failed")).toHaveText("1 failed");
   await expect(page.getByTestId("count-not-approved")).toHaveText("3 not approved");
 

@@ -39,7 +39,9 @@ test("playground: upload, extract, inspect evidence, correct, export, delete", a
 
   await expect(page.getByTestId("result-viewer")).toBeVisible();
   await expect(await fieldValue(page, "invoice_number")).toHaveText(truth.invoice_number);
-  await expect(await fieldValue(page, "total_amount")).toHaveText(String(truth.total_amount));
+  // Amounts read with thousands separators and two decimals (the stored value is the number 2000).
+  expect(truth.total_amount).toBe(2000);
+  await expect(await fieldValue(page, "total_amount")).toHaveText("2,000.00");
   await expect(await fieldValue(page, "customer_name")).toHaveText(truth.customer_name);
   await expect(page.getByTestId("table-line_items").locator("tbody tr")).toHaveCount(truth.line_items.length);
   await expect(page.getByTestId("rules")).toContainText("passed");
@@ -58,7 +60,7 @@ test("playground: upload, extract, inspect evidence, correct, export, delete", a
   await expect(page.getByText("Corrections saved")).toBeVisible();
   await expect(page.getByTestId("field-customer_name")).toContainText("(corrected)");
   // The screen shows the saved result and checks it again: the total no longer adds up.
-  await expect(page.getByTestId("field-total_amount")).toContainText("2100");
+  await expect(page.getByTestId("field-total_amount")).toContainText("2,100.00");
   await expect(page.getByTestId("rules")).toContainText("failed");
 
   // Downloads.

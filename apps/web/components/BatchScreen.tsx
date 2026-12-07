@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { api, ApiError, errorText, tooLargeText } from "@/lib/api";
-import { formatBytes, useAsync, useLeaveGuard } from "@/lib/hooks";
+import { formatAmount, formatBytes, useAsync, useLeaveGuard } from "@/lib/hooks";
 import type { Batch, BatchItem, BatchItemState, BatchQueue } from "@/lib/types";
 
 import { ErrorBox, Notice, Spinner } from "./ui";
@@ -49,10 +49,6 @@ export function reviewHref(batchId: string, item: Pick<BatchItem, "id" | "extrac
 
 function tooLarge(size: number, maxMb: number): string {
   return `The file is ${formatBytes(size)}; this server accepts files up to ${maxMb} MB. It was not uploaded.`;
-}
-
-function money(v: unknown): string {
-  return typeof v === "number" ? v.toFixed(2) : v == null ? "—" : String(v);
 }
 
 /**
@@ -336,7 +332,9 @@ function ItemRow({ batchId, item, focused, busy, onRetry }: { batchId: string; i
               <span className="text-slate-500">Supplier </span>
               {String(v.vendor_name ?? "—")} <span className="text-slate-500">· No. </span>
               {String(v.invoice_number ?? "—")} <span className="text-slate-500">· Total </span>
-              <span className="font-mono">{money(v.total_amount)}</span>
+              <span className="font-mono" data-testid="item-total">
+                {v.total_amount == null ? "—" : formatAmount(v.total_amount, v.currency)}
+              </span>
             </p>
             {item.issues.length > 0 && (
               <ul className="mt-0.5 space-y-0.5 text-xs text-amber-800" data-testid="item-issues">

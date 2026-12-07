@@ -183,6 +183,53 @@ export function formatValue(v: unknown): string {
   return String(v);
 }
 
+const AMOUNT = new Intl.NumberFormat("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 4, useGrouping: true });
+const PLAIN_NUMBER = /^-?\d+(?:\.\d+)?$/;
+
+/**
+ * An amount for reading (never for an input or a request): thousands separators, at least two
+ * decimals and every significant decimal up to four, and the currency code when it is known.
+ * 702.5 → "702.50", 1201.36 → "1,201.36", 10.005 → "10.005", with "USD" → "USD 1,201.36".
+ * Anything that is not a number is shown as it is.
+ */
+export function formatAmount(v: unknown, currency?: unknown): string {
+  const n = typeof v === "number" ? v : typeof v === "string" && PLAIN_NUMBER.test(v.trim()) ? Number(v.trim()) : NaN;
+  if (v === null || v === undefined || !Number.isFinite(n)) return formatValue(v);
+  const code = typeof currency === "string" && /^[A-Z]{3}$/.test(currency) ? currency : null;
+  return code ? `${code} ${AMOUNT.format(n)}` : AMOUNT.format(n);
+}
+
+// Money fields of the built-in templates (by their last path part, e.g. line_items[0].amount).
+const AMOUNT_FIELDS = new Set([
+  "subtotal",
+  "tax",
+  "total_amount",
+  "amount",
+  "unit_price",
+  "shipping",
+  "tip",
+  "opening_balance",
+  "closing_balance",
+  "total_credits",
+  "total_debits",
+  "debit",
+  "credit",
+  "balance",
+  "contract_value",
+  "premium_amount",
+  "deductible",
+  "coverage_limit",
+  "previous_balance",
+  "payments_received",
+  "current_charges",
+  "total_amount_due",
+]);
+
+export function isAmountField(path: string): boolean {
+  const leaf = path.split(".").pop() ?? "";
+  return AMOUNT_FIELDS.has(leaf.replace(/\[\d+\]$/, ""));
+}
+
 export function humanize(name: string): string {
   return name.replace(/_/g, " ").replace(/\b\w/g, (c) => c.toUpperCase());
 }
