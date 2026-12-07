@@ -131,6 +131,7 @@ def test_retry_after_a_transient_failure_succeeds(settings):
         [it] = b["items"]
         assert it["state"] == "not_reviewed" and it["retries"] == 1
         assert it["values"]["total_amount"] is not None
+        assert "currency" in it["values"]  # the list shows the total with its currency
         # The failed attempt is kept.
         r = client.get(f"/v1/extractions/{item['extraction_id']}")
         assert r.status_code == 200 and r.json()["status"] == "failed"
