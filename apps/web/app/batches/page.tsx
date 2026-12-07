@@ -129,7 +129,7 @@ function BatchClient({ id, onChange }: { id: string; onChange: () => void }) {
       <span>No client.</span>
       {!!clients.data?.length && (
         <>
-          <select className="input w-56" value={choice} onChange={(e) => setChoice(e.target.value)} data-testid="assign-client">
+          <select className="input w-56" value={choice} onChange={(e) => setChoice(e.target.value)} aria-label="Client for this batch" data-testid="assign-client">
             <option value="">Choose a client…</option>
             {clients.data.map((c) => (
               <option key={c.id} value={c.id}>

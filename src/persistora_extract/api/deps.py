@@ -63,8 +63,6 @@ class RateLimiter:
         self._lock = threading.Lock()
 
     def check(self, client: str) -> None:
-        if self.capacity <= 0:
-            return
         now = time.monotonic()
         with self._lock:
             tokens, last = self._buckets.get(client, (float(self.capacity), now))

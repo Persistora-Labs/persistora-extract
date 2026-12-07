@@ -20,7 +20,6 @@ CURRENCY_SYMBOLS = {
     "₺": "TRY",
     "₪": "ILS",
 }
-AMBIGUOUS_SYMBOLS = {"$", "¥", "kr", "R"}
 ISO_CURRENCIES = {
     "USD",
     "EUR",

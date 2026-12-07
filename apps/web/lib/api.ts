@@ -1,6 +1,6 @@
 "use client";
 
-import type { Batch, BatchExportSummary, BatchItem, BatchSummary, Client, DocumentInfo, DuplicateDecision, ExportProfile, Extraction, ExtractionResult, JsonSchema, Page, ProviderStatus, ReviewState, RuleResult, Sample, SavedSchema, ServerSettings, TemplateDetail, TemplateSummary } from "./types";
+import type { Batch, BatchExportSummary, BatchItem, BatchSummary, Client, DocumentInfo, DuplicateDecision, ExportProfile, Extraction, ExtractionResult, JsonSchema, Page, ReviewState, RuleResult, Sample, SavedSchema, ServerSettings, TemplateDetail, TemplateSummary } from "./types";
 
 const BASE_KEY = "persistora.apiBase";
 const KEY_KEY = "persistora.apiKey";
@@ -107,9 +107,7 @@ export interface CorrectionValidation {
 }
 
 export const api = {
-  health: () => json<{ status: string; version: string }>("/health"),
   settings: () => json<ServerSettings>("/v1/settings"),
-  providers: () => json<{ data: ProviderStatus[] }>("/v1/providers").then((r) => r.data),
   templates: () => json<{ data: TemplateSummary[] }>("/v1/templates").then((r) => r.data),
   template: (name: string) => json<TemplateDetail>(`/v1/templates/${seg(name)}`),
   samples: () => json<{ data: Sample[] }>("/v1/samples").then((r) => r.data),
@@ -120,7 +118,6 @@ export const api = {
     form.append("file", file, file.name);
     return json<DocumentInfo>("/v1/documents", { method: "POST", body: form });
   },
-  document: (id: string) => json<DocumentInfo>(`/v1/documents/${seg(id)}`),
   deleteDocument: (id: string) => json<void>(`/v1/documents/${seg(id)}`, { method: "DELETE" }),
   pageImage: async (id: string, page: number): Promise<string> => {
     const res = await raw(`/v1/documents/${seg(id)}/pages/${seg(String(page))}/image`);

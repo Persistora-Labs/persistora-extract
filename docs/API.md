@@ -36,10 +36,10 @@ Base URL in the examples: `http://localhost:8000`.
 | `DELETE /v1/documents/{id}` | Delete the document, previews and all its extractions |
 | `POST /v1/extractions` | Queue an extraction → `202` job |
 | `GET /v1/extractions` | List jobs; filter with `status` and `document_id` |
-| `GET /v1/extractions/{id}` | Job status, stage, attempts, error, summary |
+| `GET /v1/extractions/{id}` | Job status, stage, attempts, error, summary, and the document's `filename` and `file_type` |
 | `POST /v1/extractions/{id}/cancel` | Cancel a queued or running job |
 | `GET /v1/extractions/{id}/result` | Full result (data, fields, evidence, validation). With stored corrections, `corrected_data` and `corrected_validation` (schema and rule checks of the corrected values); `validation` stays the extractor's own |
-| `PUT /v1/extractions/{id}/corrections` | Save corrected values `{"data": {...}}`; validated, original kept, changes logged in the review history |
+| `PUT /v1/extractions/{id}/corrections` | Save corrected values `{"data": {...}}`, replacing earlier ones; checked against the schema and rules (the result reports what fails; it is stored anyway), original kept, changes logged in the review history. `NaN` and infinite numbers are refused with `422` |
 | `GET /v1/extractions/{id}/export?format=json\|csv&corrected=true` | Download JSON or CSV (every field, extracted or corrected) |
 | `GET /v1/extractions/{id}/review?profile=accounting` | Invoice review: reviewed values (problems first), validation re-run, unresolved issues, approval, history, the batch and client, possible duplicates, and readiness for an accounting export profile |
 | `POST /v1/extractions/{id}/review/corrections` | Correct reviewed fields or enter accounting fields `{"changes": {"tax": 52.0, "account_code": "6100"}, "reviewer": "Dana"}` |
@@ -50,6 +50,7 @@ Base URL in the examples: `http://localhost:8000`.
 | `POST /v1/clients`, `GET /v1/clients`, `GET /v1/clients/{id}`, `PATCH /v1/clients/{id}` | Client workspaces of a firm: create `{"name", "accounting_system", "default_currency"}`, list, read, change |
 | `POST /v1/batches`, `GET /v1/batches?client_id=`, `GET /v1/batches/{id}`, `PATCH /v1/batches/{id}` | Batches of invoices: create `{"name": "...", "client_id": "cli_..."}` (client optional), list (all, one client's, or `client_id=none`), one batch with its items in review-queue order, counts and the next item to review; rename or move to a client |
 | `POST /v1/batches/{id}/files` | Add one file (multipart `file`); `201` with the item, or `200` and `Batch-Duplicate: true` if the same content is already in the batch. A refused file is listed with its error. |
+| `GET /v1/batches/{id}/items/{item_id}` | One item of a batch |
 | `POST /v1/batches/{id}/items/{item_id}/retry` | Extract a failed file again; `409 not_retryable` otherwise |
 | `PUT /v1/batches/{id}/position` | Remember the item the reviewer opened last `{"item_id": "bit_..."}` |
 | `GET /v1/batches/{id}/export/summary?profile=` | What the batch export would hold: approved rows and every file left out, with the reason; with `profile=accounting` also counts, every reason, the columns and the cells protected against formulas |
@@ -170,7 +171,11 @@ curl -OJ 'http://localhost:8000/v1/extractions/ext_.../review/export?format=csv'
   `extraction_id`. Cells a spreadsheet would read as a formula are prefixed with `'`, and so is
   any part of a cell after `;`, a tab or a line break; cells containing `;` or a tab are quoted.
   Negative amounts stay numbers. The JSON format adds the original values and the history.
-- **Reviewer names are typed in, not authenticated.** With API-key authentication, reviews are
+- **Amounts are stored exactly or refused.** At most four decimals, and no more significant
+  digits than a stored number keeps exactly (about 15): `99999999999999.99` is refused with
+  `422 invalid_value` rather than saved as `...98`.
+- **Reviewer names are typed in, not authenticated.** A reviewer name, a batch name and a
+  duplicate decision's reason must not be blank (`422`); surrounding spaces are dropped. With API-key authentication, reviews are
   isolated per tenant like every other resource.
 - **Where a value came from.** Each field has `origin` (`document` or `entered`) and
   `value_source`: `extracted` (as read), `corrected` (changed by a reviewer), `entered` (an

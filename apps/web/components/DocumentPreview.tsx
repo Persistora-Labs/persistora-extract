@@ -47,6 +47,7 @@ export function DocumentPreview({
   useEffect(() => {
     if (!hasGeometry || pageImageUrl || !documentId || images[page]) return;
     let alive = true;
+    setImageError(null); // a failure on another page says nothing about this one
     api
       .pageImage(documentId, page)
       .then((url) => {

@@ -68,5 +68,26 @@ body {
 }
 
 @utility site-btn-secondary {
-  @apply site-btn border border-zinc-300 bg-white text-zinc-900 hover:bg-zinc-50;
+  @apply site-btn border border-slate-300 bg-white text-slate-900 hover:bg-slate-50;
+}
+
+/* One page width, focus ring and heading scale for every page of the public website. */
+@utility site-container {
+  @apply mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8;
+}
+
+@utility site-focus {
+  @apply focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-indigo-600;
+}
+
+@utility site-eyebrow {
+  @apply text-sm font-semibold text-indigo-700;
+}
+
+@utility site-h2 {
+  @apply text-2xl font-semibold tracking-tight text-balance text-slate-950 sm:text-3xl;
+}
+
+html.site body {
+  @apply bg-white text-slate-700;
 }

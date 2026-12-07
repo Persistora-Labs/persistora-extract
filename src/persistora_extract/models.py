@@ -121,11 +121,6 @@ class ParsedDocument(BaseModel):
     def text(self) -> str:
         return "\n\n".join(p.text for p in self.pages)
 
-    def iter_lines(self):
-        for page in self.pages:
-            for idx, line in enumerate(page.lines):
-                yield page, idx, line
-
     def summary(self, include_layout: bool = False) -> dict[str, Any]:
         pages = []
         for p in self.pages:

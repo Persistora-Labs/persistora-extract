@@ -17,11 +17,18 @@ export const REPO = "https://github.com/Persistora-Labs/persistora-extract";
 export const SITE_URL = "https://persistora-labs.github.io/persistora-extract/";
 export const DB_SITE_URL = "https://persistora-labs.github.io/persistora-db/";
 
+/** The release the website's install commands are pinned to. */
+export const RELEASE = "v0.1.0-alpha.1";
+
 export const LINKS = {
   repo: REPO,
   docs: `${REPO}#documentation`,
   readme: `${REPO}#readme`,
   limitations: `${REPO}#limitations`,
+  release: `${REPO}/releases/tag/${RELEASE}`,
+  releaseNotes: `${REPO}/blob/main/docs/releases/${RELEASE}.md`,
+  changelog: `${REPO}/blob/main/CHANGELOG.md`,
+  bookkeeping: `${REPO}/blob/main/docs/pilot/BOOKKEEPING_QUICKSTART.md`,
   benchmarks: `${REPO}/tree/main/benchmarks/results`,
   benchmarksSynthetic: `${REPO}/blob/main/benchmarks/results/LATEST.md`,
   benchmarksReceipts: `${REPO}/blob/main/benchmarks/results/CORD_RECEIPTS.md`,
@@ -31,4 +38,27 @@ export const LINKS = {
   roadmap: `${REPO}/blob/main/ROADMAP.md`,
   license: `${REPO}/blob/main/LICENSE`,
   sampleGenerator: `${REPO}/blob/main/scripts/build_site_sample.py`,
+};
+
+/**
+ * Metadata for a page of the self-hosted app. On the public website the page is only a notice
+ * that explains how to run the app (PublicRouteGuard), so it is titled as such and not indexed.
+ */
+export function appPageMetadata(title: string): { title: string; robots?: { index: boolean } } {
+  return PUBLIC_SITE
+    ? { title: `${title} · Self-hosted app only · Persistora Extract`, robots: { index: false } }
+    : { title: `${title} · Persistora Extract` };
+}
+
+/** Absolute URL of a page of the public website, for canonical links and social previews. */
+export function siteUrl(path: string): string {
+  return new URL(path.replace(/^\/+/, ""), SITE_URL).toString();
+}
+
+/** The social preview: a 1200×630 picture of the demo, made from the built site by scripts/social-image.mjs. */
+export const SOCIAL_IMAGE = {
+  url: siteUrl("/social-preview.png"),
+  width: 1200,
+  height: 630,
+  alt: "Persistora Extract: an invoice total linked to the box on the page it was read from",
 };

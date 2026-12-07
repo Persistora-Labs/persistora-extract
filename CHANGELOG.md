@@ -140,6 +140,28 @@ Other changes:
 
 ### Fixed
 
+- **Audit fixes (API).** `PUT /v1/extractions/{id}/corrections` refuses `NaN` and infinite
+  numbers with `422`; before, they were stored and every later result, review and batch view of
+  the invoice answered `500`. Concurrent requests with one `Idempotency-Key` on
+  `POST /v1/extractions` now replay the one extraction (`200`) instead of answering `500`.
+  A blank reviewer name, duplicate-decision reason or batch name is refused (`422`) instead of
+  being stored empty. A reviewed amount with more significant digits than can be stored exactly
+  (`99999999999999.99`) is refused instead of being saved slightly changed. Sample documents get
+  `expires_at` when retention is on. Retrying a batch file whose document was deleted says so.
+  `GET /v1/extractions/{id}` adds `document` (filename and file type), as the list already did.
+- **Audit fixes (web UI).** On the review screen, text typed in another box while a save runs is
+  kept instead of cleared, and a date that is not `YYYY-MM-DD` stays visible as text instead of
+  showing an empty date box. The Jobs page no longer drops rows added with "Load more" while a
+  job runs. The results page is titled with the file name. Field names and line-item cells in a
+  result open their evidence from the keyboard; "Correct values" asks before leaving with unsaved
+  changes. Unlabelled controls got labels; a page preview that failed no longer marks later
+  pages as unavailable; spaces typed in a schema field name become `_` instead of vanishing.
+- **Public website.** The home page leads with the interactive demo ("Try the demo", "Run
+  locally"), the install commands are pinned to `v0.1.0-alpha.1`, and features that are on
+  `main` but not released are labelled as such. Each page has its own title, description and
+  canonical URL, with a social preview image; app-only notice pages name the page, say whether it
+  is released, and are not indexed. Mobile menu closes with Escape; code blocks keep the copy
+  button clear of long lines and scroll from the keyboard; unknown pages get a styled 404.
 - **Amounts misread.** `0.1234` was read as 123, `2.5000` as 2500, `10.005 KWD` as 10005, and
   `1 234.56` as 1. Four decimals, space thousands separators and three-decimal currencies
   (KWD, BHD, OMR, JOD, TND, IQD, LYD) are now read exactly; a longer run of digits is not

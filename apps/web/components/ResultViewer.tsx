@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useMemo, useState } from "react";
 
 import { api, errorText, type CorrectionValidation } from "@/lib/api";
-import { formatAmount, formatValue, getAt, humanize, isAmountField, setAt } from "@/lib/hooks";
+import { formatAmount, formatValue, getAt, humanize, isAmountField, setAt, useLeaveGuard } from "@/lib/hooks";
 import type { ExtractionResult, FieldResult, JsonSchema } from "@/lib/types";
 
 import { DocumentPreview } from "./DocumentPreview";
@@ -100,6 +100,10 @@ export function ResultViewer({
   const [message, setMessage] = useState<string | null>(null);
 
   const current = result.corrected_data ?? result.data;
+  useLeaveGuard(
+    editing && JSON.stringify(draft) !== JSON.stringify(current),
+    "You have corrected values that are not saved. Leave without saving them?",
+  );
   const currency = getAt(current, "currency");
   // After a correction, show the checks of the corrected values, also after a reload.
   const v = (result.corrected_data && result.corrected_validation ? withCorrectedValidation(result, result.corrected_validation) : result).validation;
@@ -275,6 +279,7 @@ export function ResultViewer({
                       {editing ? (
                         <input
                           className="input"
+                          aria-label={`${humanize(name)}, separated by commas`}
                           value={Array.isArray(val) ? val.join(", ") : ""}
                           onChange={(e) =>
                             setDraft((d) =>
@@ -352,12 +357,22 @@ export function ResultViewer({
                                     initial={row?.[c]}
                                     onText={(raw) => setDraft((d) => setAt(d, path, coerce(raw, leafSchema(result.schema, path))))}
                                   />
-                                ) : row?.[c] == null ? (
-                                  <span className="text-slate-300">—</span>
                                 ) : (
-                                  <span className={f?.quality?.level === "low" ? "text-red-700" : undefined}>
-                                    {shown(path, leafSchema(result.schema, path), row[c])}
-                                  </span>
+                                  // A button, so the evidence of a cell can be opened from the keyboard too.
+                                  <button
+                                    type="button"
+                                    className="w-full text-left focus-visible:outline-2 focus-visible:outline-brand-500"
+                                    aria-pressed={selected === path}
+                                    aria-label={`${humanize(c)}, row ${i + 1}: show evidence`}
+                                  >
+                                    {row?.[c] == null ? (
+                                      <span className="text-slate-300">—</span>
+                                    ) : (
+                                      <span className={f?.quality?.level === "low" ? "text-red-700" : undefined}>
+                                        {shown(path, leafSchema(result.schema, path), row[c])}
+                                      </span>
+                                    )}
+                                  </button>
                                 )}
                               </td>
                             );
@@ -448,7 +463,18 @@ function FieldRow({
       data-testid={`field-${field.path}`}
     >
       <td className="px-3 py-2">
-        <div className="font-medium text-slate-700">{humanize(field.path)}</div>
+        {editing ? (
+          <div className="font-medium text-slate-700">{humanize(field.path)}</div>
+        ) : (
+          // The row is clickable; this button is the keyboard way to open the field's evidence.
+          <button
+            type="button"
+            className="text-left font-medium text-slate-700 focus-visible:outline-2 focus-visible:outline-brand-500"
+            aria-pressed={selected}
+          >
+            {humanize(field.path)}
+          </button>
+        )}
         {field.evidence?.page != null && <div className="text-xs text-slate-400">page {field.evidence.page}</div>}
       </td>
       <td className="px-3 py-2">

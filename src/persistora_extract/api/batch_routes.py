@@ -349,6 +349,13 @@ def retry_batch_item(request: Request, batch_id: str, item_id: str, tenant: str 
     with st.Session() as s:
         b = _batch(s, tenant, batch_id)
         it = _item(s, tenant, b, item_id)
+        if it.document_id is None and it.upload_error_code is None:
+            # Accepted at upload, but its document was deleted since (DELETE /v1/documents/{id}).
+            raise Conflict(
+                "This file's document was deleted, so there is nothing to process again. Add the file to the batch again.",
+                code="not_retryable",
+                details={"error": None},
+            )
         if it.document_id is None:
             raise Conflict(
                 "This file was not accepted at upload, so there is nothing to process again. Add a readable copy of the file to the batch.",

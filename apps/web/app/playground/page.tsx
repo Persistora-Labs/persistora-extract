@@ -250,7 +250,7 @@ function Playground() {
                     </option>
                   ))}
                 </select>
-                <input className="input" placeholder="Model override (optional)" value={model} onChange={(e) => setModel(e.target.value)} />
+                <input className="input" placeholder="Model override (optional)" aria-label="Model override (optional)" value={model} onChange={(e) => setModel(e.target.value)} />
               </div>
             )}
             {engineBlocked && <Notice tone="warn">{engineBlocked}</Notice>}

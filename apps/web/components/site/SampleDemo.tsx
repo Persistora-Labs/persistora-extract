@@ -90,15 +90,14 @@ export function SampleDemo() {
         </div>
       </div>
 
-      <p className="mt-3 rounded-lg border border-indigo-100 bg-indigo-50/60 px-4 py-3 text-sm text-slate-700" data-testid="precomputed-note">
-        <span className="pill mr-2 bg-indigo-600 text-white">Precomputed example</span>
-        This result was produced ahead of time by the real Persistora Extract pipeline (engine {r.engine_version}, default local
-        settings, no AI model) on a fictional {sample.label.toLowerCase()}, and saved as static files. Nothing is uploaded or
-        processed on this page. To extract data from your own files,{" "}
-        <a href="#run-locally" className="font-medium text-indigo-700 underline underline-offset-2">
+      <p className="mt-3 text-sm text-slate-600" data-testid="precomputed-note">
+        <span className="pill mr-2 bg-amber-100 font-semibold text-amber-900">Sample data</span>
+        A fictional {sample.label.toLowerCase()}, processed ahead of time by the real pipeline (engine {r.engine_version}, default
+        local settings, no AI model). Nothing is uploaded or processed on this page;{" "}
+        <a href="#run-locally" className="site-focus rounded-sm font-medium text-indigo-700 underline underline-offset-2">
           run it locally
-        </a>
-        .
+        </a>{" "}
+        for your own files.
       </p>
 
       <div className="mt-4 grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
