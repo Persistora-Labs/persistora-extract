@@ -3,9 +3,9 @@
 This roadmap states intent, not commitments or dates. Priorities change with feedback: open an
 issue or a discussion if something here matters to you, or if something important is missing.
 
-## Where we are: v0.1.0-alpha.1
+## Where we are: v0.1.0-beta.1
 
-The five foundation milestones are done (details in [CHANGELOG.md](CHANGELOG.md)):
+The five foundation milestones and the bookkeeping beta are done (details in [CHANGELOG.md](CHANGELOG.md)):
 
 | Milestone | Scope | Status |
 |---|---|---|
@@ -14,10 +14,11 @@ The five foundation milestones are done (details in [CHANGELOG.md](CHANGELOG.md)
 | 3. Product experience | REST API, job execution, web playground, document preview, CLI, Python SDK | done |
 | 4. Production-oriented quality | security controls, automated tests, benchmarks, Docker, documentation, dependency and licence review | done |
 | 5. Public alpha | end-to-end validation, bug fixes, README and screenshots, release notes, v0.1.0-alpha.1 | done |
+| 6. Bookkeeping beta | invoice review and approval, batches, clients, duplicate warnings, accounting CSV, beta stabilisation, v0.1.0-beta.1 | done |
 
 ## Beta readiness: what is tested, and what is not
 
-Status after the beta stabilisation (unreleased). The evidence and the score are in
+Status after the beta stabilisation (released in v0.1.0-beta.1). The evidence and the score are in
 [docs/COMMERCIAL_READINESS.md](docs/COMMERCIAL_READINESS.md).
 
 | Status | Scope |

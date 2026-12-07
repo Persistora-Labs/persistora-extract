@@ -25,7 +25,7 @@ test("landing page demo runs a real extraction on a bundled sample", async ({ pa
   await expect(page.getByTestId("page-preview").locator("button").first()).toBeVisible();
   // The honest comparison and integration examples are part of the landing page.
   await expect(page.getByTestId("comparison")).toContainText(
-    "Alpha. Measured on synthetic documents and one set of real receipts",
+    "Beta. Measured on synthetic documents and one set of real receipts",
   );
   await expect(page.getByTestId("integration-examples")).toContainText("extract_file");
 });

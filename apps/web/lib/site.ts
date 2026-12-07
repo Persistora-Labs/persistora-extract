@@ -18,7 +18,7 @@ export const SITE_URL = "https://persistora-labs.github.io/persistora-extract/";
 export const DB_SITE_URL = "https://persistora-labs.github.io/persistora-db/";
 
 /** The release the website's install commands are pinned to. */
-export const RELEASE = "v0.1.0-alpha.1";
+export const RELEASE = "v0.1.0-beta.1";
 
 export const LINKS = {
   repo: REPO,

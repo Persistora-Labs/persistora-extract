@@ -277,16 +277,13 @@ test("server-only pages, opened directly, explain how to run the app instead of 
     // Let link prefetches finish: leaving mid-request would abort them and count as a failure.
     await page.waitForLoadState("networkidle");
   }
-  // Pages added after the release say so, since the pinned install commands do not have them.
-  for (const route of ["/batches/", "/clients/", "/review/"]) {
+  // Every app page is in the pinned release, so none says it is unreleased.
+  for (const route of ["/batches/", "/clients/", "/review/", "/playground/"]) {
     await page.goto(`${BASE}${route}`);
-    await expect(page.getByTestId("unreleased-note"), route).toContainText(`${RELEASE} does not have it`);
+    await expect(page.getByTestId("unreleased-note"), route).toHaveCount(0);
     // Let link prefetches finish: leaving mid-request would abort them and count as a failure.
     await page.waitForLoadState("networkidle");
   }
-  await page.goto(`${BASE}/playground/`);
-  await expect(page.getByTestId("unreleased-note")).toHaveCount(0);
-  await page.waitForLoadState("networkidle");
   expect(problems).toEqual([]);
 });
 
