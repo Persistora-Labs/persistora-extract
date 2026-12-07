@@ -15,7 +15,7 @@ from tests.conftest import FIXTURES, expected, make_client
 
 @pytest.fixture
 def sdk(settings):
-    with make_client(settings) as tc, PersistoraClient("http://testserver", transport=tc._transport) as c:
+    with make_client(settings) as tc, PersistoraClient("http://localhost", transport=tc._transport) as c:
         yield c
 
 

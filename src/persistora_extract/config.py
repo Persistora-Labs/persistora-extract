@@ -45,6 +45,10 @@ class Settings(BaseSettings):
         default=True, description="Refuse every provider endpoint that is not on a loopback/private network."
     )
     cors_origins: str = "http://localhost:3000,http://127.0.0.1:3000"
+    allowed_hosts: str = Field(
+        default="localhost,127.0.0.1,[::1]",
+        description="Host header values the API answers to (comma list, ports ignored, '*' disables the check).",
+    )
     rate_limit_per_minute: int = 240
     auth_failures_per_minute: int = Field(
         default=10,
@@ -125,6 +129,13 @@ class Settings(BaseSettings):
             and self.api_keys is not None
             and bool(self.api_keys.get_secret_value().strip())
         )
+
+    @property
+    def allowed_host_list(self) -> list[str]:
+        """Allowed Host names, lower-case and without ports; ``["*"]`` means any host."""
+        from .security.http_guard import parse_host_list
+
+        return parse_host_list(self.allowed_hosts)
 
     @property
     def resolved_database_url(self) -> str:

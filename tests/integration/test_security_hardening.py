@@ -17,7 +17,7 @@ import pytest
 
 from persistora_extract.config import Settings
 from persistora_extract.errors import InvalidRequest, LimitExceeded, ProviderError
-from tests.conftest import make_client, upload
+from tests.conftest import load_fixture, make_client, upload
 
 KEY = "acme-key-0123456789abcdef"
 
@@ -73,7 +73,126 @@ def test_api_keys_turn_authentication_on_unless_explicitly_off(tmp_path, monkeyp
     assert Settings(_env_file=None).auth_enabled is False  # no keys: local default unchanged
 
 
+# --- 1b. Host allow-list against DNS rebinding -------------------------------------------------
+
+
+def test_foreign_host_header_is_refused(client_no_worker):
+    c = client_no_worker
+    upload(c, "invoice.txt")
+    r = c.get("/v1/documents", headers={"Host": "attacker.example"})
+    assert r.status_code == 400 and err(r)["code"] == "invalid_host"
+    assert "data" not in r.json()
+    assert c.get("/", headers={"Host": "attacker.example:8000"}).status_code == 400
+    assert c.get("/v1/documents", headers={"Host": "localhost.attacker.example"}).status_code == 400
+    for host in ("localhost", "localhost:8000", "127.0.0.1:8000", "[::1]:8000", "LOCALHOST:1"):
+        r = c.get("/v1/documents", headers={"Host": host})
+        assert r.status_code == 200 and len(r.json()["data"]) == 1, host
+    # Probes (Docker HEALTHCHECK, load balancers) answer whatever the Host; they hold no data.
+    assert c.get("/health", headers={"Host": "10.0.0.7:8000"}).status_code == 200
+    assert c.get("/ready", headers={"Host": "10.0.0.7:8000"}).status_code == 200
+
+
+def test_allowed_hosts_setting(tmp_path):
+    s = base_settings(tmp_path, allowed_hosts="extract.firm.example, *.lan.example")
+    with make_client(s, start_worker=False) as c:
+        assert c.get("/v1/templates", headers={"Host": "extract.firm.example:443"}).status_code == 200
+        assert c.get("/v1/templates", headers={"Host": "pc1.lan.example"}).status_code == 200
+        assert c.get("/v1/templates", headers={"Host": "lan.example"}).status_code == 400
+        assert c.get("/v1/templates", headers={"Host": "localhost"}).status_code == 400
+    s = base_settings(tmp_path, allowed_hosts="*")
+    with make_client(s, start_worker=False) as c:
+        assert c.get("/v1/templates", headers={"Host": "anything.example"}).status_code == 200
+
+
+# --- 1c. Cross-origin writes -------------------------------------------------------------------
+
+
+def test_cross_origin_writes_are_refused(tmp_path):
+    s = base_settings(tmp_path, cors_origins="https://ui.firm.example")
+    files = {"file": ("a.txt", load_fixture("invoice.txt"))}
+    with make_client(s, start_worker=False) as c:
+        for origin in ("https://attacker.example", "null", "http://localhost.attacker.example", "file://"):
+            r = c.post("/v1/documents", files=files, headers={"Origin": origin})
+            assert r.status_code == 403 and err(r)["code"] == "cross_origin_blocked", origin
+        r = c.delete("/v1/documents/doc_x", headers={"Origin": "https://attacker.example"})
+        assert r.status_code == 403
+        assert c.get("/v1/documents").json()["data"] == []
+        allowed = [
+            {},  # curl, SDK: no Origin
+            {"Origin": "http://localhost:8000", "Host": "localhost:8000"},  # same origin (bundled UI)
+            {"Origin": "http://localhost:3000"},  # `npm run dev`: hostname on the allow-list
+            {"Origin": "https://ui.firm.example"},  # configured CORS origin
+        ]
+        for headers in allowed:
+            assert c.post("/v1/documents", files=files, headers=headers).status_code == 201, headers
+        # Reads are not blocked by Origin (the Host check and CORS protect them).
+        assert c.get("/v1/templates", headers={"Origin": "https://attacker.example"}).status_code == 200
+
+
+# --- 1e. serve warnings never stop the server --------------------------------------------------
+
+
+def test_serve_warns_about_exposure_without_refusing(tmp_path, monkeypatch):
+    import uvicorn
+    from typer.testing import CliRunner
+
+    from persistora_extract.cli import app
+    from persistora_extract.config import get_settings
+
+    for name in ("PERSISTORA_AUTH_ENABLED", "PERSISTORA_API_KEYS"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setenv("PERSISTORA_DATA_DIR", str(tmp_path / "data"))
+    monkeypatch.setenv("PERSISTORA_WORKER_ENABLED", "false")
+    monkeypatch.setenv("PERSISTORA_ALLOWED_HOSTS", "localhost,extract.lan")
+    calls = []
+    monkeypatch.setattr(uvicorn, "run", lambda app, **kw: calls.append(kw))
+    get_settings.cache_clear()
+    try:
+        r = CliRunner().invoke(app, ["serve", "--host", "0.0.0.0", "--port", "8123"])
+    finally:
+        get_settings.cache_clear()
+    assert r.exit_code == 0, r.output
+    assert calls == [{"host": "0.0.0.0", "port": 8123, "log_level": "info"}]
+    assert "non-loopback address" in r.output
+    assert "PERSISTORA_ALLOWED_HOSTS accepts extract.lan" in r.output
+
+
 # --- 2. Streaming body limit and failed-auth rate limit ---------------------------------------
+
+
+def _chunked_upload(megabytes: int):
+    boundary = "XB"
+
+    def gen():
+        yield (
+            f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="b.txt"\r\n\r\n'
+        ).encode()
+        for _ in range(megabytes):
+            yield b"A" * (1024 * 1024)
+        yield f"\r\n--{boundary}--\r\n".encode()
+
+    return gen(), {"Content-Type": f"multipart/form-data; boundary={boundary}"}
+
+
+@pytest.mark.parametrize("auth", [True, False])
+def test_chunked_upload_is_cut_off_at_the_limit(tmp_path, monkeypatch, auth):
+    import starlette.datastructures as sd
+
+    spooled = {"bytes": 0}
+    original = sd.UploadFile.write
+
+    async def counting(self, data):
+        spooled["bytes"] += len(data)
+        return await original(self, data)
+
+    monkeypatch.setattr(sd.UploadFile, "write", counting)
+    extra = {"api_keys": f"acme:{KEY}"} if auth else {}
+    s = base_settings(tmp_path, max_upload_mb=1, **extra)
+    with make_client(s, start_worker=False) as c:
+        body, headers = _chunked_upload(12)  # no Content-Length: chunked transfer
+        r = c.post("/v1/documents", content=body, headers=headers)
+        assert r.status_code == 413 and err(r)["code"] == "file_too_large"
+    assert spooled["bytes"] <= 3 * 1024 * 1024  # 1 MB limit + 1 MB multipart overhead + one chunk
 
 
 def test_failed_api_keys_are_rate_limited_per_client(tmp_path):
@@ -316,6 +435,20 @@ def test_model_names_cannot_change_provider_urls(tmp_path):
         r = c.post("/v1/extractions", json={**body, "model": "../../v1beta/files"})
         assert r.status_code == 422 and err(r)["code"] == "invalid_request"
         assert c.post("/v1/extractions", json={**body, "model": "gemini-3.5-flash-lite"}).status_code == 202
+
+
+# --- 8. CORS preflight for PATCH ---------------------------------------------------------------
+
+
+def test_cors_preflight_allows_patch(tmp_path):
+    s = base_settings(tmp_path, cors_origins="http://localhost:3000")
+    with make_client(s, start_worker=False) as c:
+        r = c.options(
+            "/v1/clients/cl_x",
+            headers={"Origin": "http://localhost:3000", "Access-Control-Request-Method": "PATCH"},
+        )
+        assert r.status_code == 200
+        assert "PATCH" in r.headers["access-control-allow-methods"]
 
 
 # --- 9. Short bootstrap keys -----------------------------------------------------------------

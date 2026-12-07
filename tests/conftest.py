@@ -57,7 +57,8 @@ def settings(tmp_path: Path) -> Settings:
 def make_client(settings: Settings, start_worker: bool = True) -> TestClient:
     from persistora_extract.api.app import create_app
 
-    return TestClient(create_app(settings, start_worker=start_worker))
+    # Host "localhost": the API answers only to allowed hosts (TestClient would send "testserver").
+    return TestClient(create_app(settings, start_worker=start_worker), base_url="http://localhost")
 
 
 @pytest.fixture
