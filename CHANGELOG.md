@@ -22,6 +22,14 @@ All notable changes to this project are documented here. The format follows
   acceptance; `make web-e2e` now works on Windows.
 - New settings `PERSISTORA_ALLOWED_HOSTS` and `PERSISTORA_AUTH_FAILURES_PER_MINUTE` (see
   Security below).
+- **Web**: a **Download approved JSON** button on the review screen (once approved); the old
+  JSON button is now labelled as the extractor's original values. The review screen sends
+  `expected_version` and explains a refused approval when someone else changed the invoice.
+  The app asks before leaving with unsaved corrections or uploads still running, and keeps
+  the last data on screen with a "Reconnecting…" note when the connection drops.
+- `GET /v1/extractions/{id}/result` adds `corrected_validation` (schema and rule checks of the
+  corrected values) when corrections are stored; batch items list the `currency` next to the
+  total. Both additive.
 
 - **Accounting workflow for bookkeeping firms** (local, no accounting API). Guide:
   `docs/pilot/BOOKKEEPING_QUICKSTART.md`.
@@ -149,6 +157,15 @@ Other changes:
   ("2025-11-5" and "2025-1-15") as likely duplicates.
 - The per-document CSV export wrote large or small amounts in exponent form.
 - `test_samples_endpoint` failed when a built web UI was present locally.
+- **Web: amounts typed as "91,56" were saved as 9156.** Amount boxes now send the text exactly
+  as typed and the server's refusal appears under the field; nothing is saved.
+- **Web**: upload by keyboard (batch and Playground); a file over the size limit stays in the
+  batch upload list as "not added" with the reason instead of vanishing; client, batch and
+  schema lists load every page, not only the first 100; refused values are named in error
+  messages; ids are sent as one encoded path segment; amounts are shown with thousands
+  separators, 2–4 decimals and the currency code; the batch view reloads after a batch is
+  put under a client; polling no longer stops after one failed request; after a correction the
+  results page shows the checks of the corrected values, also after a reload.
 
 - Receipts in zero-decimal currencies such as Indonesian rupiah: item rows with whole amounts
   ("25.000", "16,500") are now read, "Rp" amounts parse and give currency IDR, and a totals
