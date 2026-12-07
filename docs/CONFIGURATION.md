@@ -17,16 +17,27 @@ the defaults from `src/persistora_extract/config.py`.
 
 `persistora-extract serve` takes `--host` (default `127.0.0.1`), `--port` (default `8000`) and
 `--web-dir`. The Docker image binds `0.0.0.0` inside the container; Compose publishes it on
-`127.0.0.1` only.
+`127.0.0.1` only. `serve` prints a warning (and still starts) when it binds a non-loopback address
+or when `PERSISTORA_ALLOWED_HOSTS` names a non-loopback host while authentication is off.
 
 ## Security
 
 | Variable | Default | Description |
 |---|---|---|
-| `PERSISTORA_LOCAL_ONLY` | `true` | Refuse every provider endpoint that is not loopback, private or link-local |
-| `PERSISTORA_AUTH_ENABLED` | `false` | Require an API key on `/v1` endpoints |
-| `PERSISTORA_API_KEYS` | none | Bootstrap keys `tenant:key,tenant2:key2` (hashed in memory). Or use `persistora-extract keys create` |
+| `PERSISTORA_LOCAL_ONLY` | `true` | Refuse every provider endpoint that is not loopback, private or link-local. Provider requests never use `HTTP_PROXY`/`HTTPS_PROXY`/`ALL_PROXY` or the system proxy |
+| `PERSISTORA_AUTH_ENABLED` | `false`, or `true` when `PERSISTORA_API_KEYS` is set | Require an API key on `/v1` endpoints and `/metrics`. Setting `PERSISTORA_API_KEYS` turns it on; an explicit `PERSISTORA_AUTH_ENABLED=false` keeps it off (the server logs a warning at startup) |
+| `PERSISTORA_API_KEYS` | none | Bootstrap keys `tenant:key,tenant2:key2` (hashed in memory); turns authentication on. Keys shorter than 16 characters log a warning. Or use `persistora-extract keys create` (with `PERSISTORA_AUTH_ENABLED=true`) |
+| `PERSISTORA_ALLOWED_HOSTS` | `localhost,127.0.0.1,[::1]` | Host names the server answers to (comma list; ports ignored; `*.example.com` matches subdomains; `*` turns the check off). Other `Host` headers get `400 invalid_host`. Add your hostname or LAN IP when the server is reached by another name, e.g. behind a reverse proxy. `/health` and `/ready` answer any Host |
 | `PERSISTORA_RATE_LIMIT_PER_MINUTE` | `240` | Requests per minute per client IP (auth off) or tenant (auth on) |
+| `PERSISTORA_AUTH_FAILURES_PER_MINUTE` | `10` | Requests with a wrong API key allowed per client IP per minute; after that every keyed request from that IP gets `429` until the budget refills (`0` turns it off). Requests without a key are not counted |
+
+**Browser protection.** Besides the Host allow-list, `POST`, `PUT`, `PATCH` and `DELETE` requests
+that carry an `Origin` header are refused with `403 cross_origin_blocked` unless the origin is the
+server itself, is listed in `PERSISTORA_CORS_ORIGINS`, or its hostname is in
+`PERSISTORA_ALLOWED_HOSTS` (a `*` entry does not count here). `Origin: null` is always refused.
+Requests without `Origin` (curl, the SDK, scripts) are not affected. Request bodies are counted as
+they arrive: anything beyond `PERSISTORA_MAX_UPLOAD_MB` plus 1 MB of multipart overhead gets
+`413 file_too_large`, also for chunked uploads without `Content-Length`.
 
 ## Limits
 
@@ -35,10 +46,15 @@ the defaults from `src/persistora_extract/config.py`.
 | `PERSISTORA_MAX_UPLOAD_MB` | `25` | Maximum upload size |
 | `PERSISTORA_MAX_PAGES` | `100` | Pages (or sheets) processed per document |
 | `PERSISTORA_MAX_IMAGE_PIXELS` | `50000000` | Images larger than this are rejected before decoding |
-| `PERSISTORA_MAX_ZIP_UNCOMPRESSED_MB` | `200` | DOCX/XLSX expansion limit (zip-bomb protection) |
-| `PERSISTORA_MAX_TEXT_CHARS` | `5000000` | Text extracted per document |
+| `PERSISTORA_MAX_ZIP_UNCOMPRESSED_MB` | `50` (was `200`) | DOCX/XLSX expansion limit (zip-bomb protection), checked at upload and again in the parser |
+| `PERSISTORA_MAX_TEXT_CHARS` | `5000000` | Text extracted per document. DOCX and XLSX stop reading as soon as it is passed |
 | `PERSISTORA_JOB_TIMEOUT_SECONDS` | `300` | Wall-clock limit per job; the job process is killed |
-| `PERSISTORA_JOB_MEMORY_LIMIT_MB` | `4096` | Address-space limit of a job process on Linux/macOS (`0` = off) |
+| `PERSISTORA_JOB_MEMORY_LIMIT_MB` | `4096` | Address-space limit of a job process on Linux/macOS (`0` = off). **Not applied on Windows** (see below) |
+
+On Windows there is no per-job memory cap: a hostile document within the other limits can make a
+job process use a lot of memory until the job timeout kills it. When you run the server natively on
+Windows for more than one user, keep `PERSISTORA_MAX_UPLOAD_MB`, `PERSISTORA_MAX_PAGES` and
+`PERSISTORA_MAX_ZIP_UNCOMPRESSED_MB` low, or run the Docker image (Linux), where the cap applies.
 
 ## Worker
 
