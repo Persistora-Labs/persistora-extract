@@ -104,19 +104,19 @@ export const api = {
   settings: () => json<ServerSettings>("/v1/settings"),
   providers: () => json<{ data: ProviderStatus[] }>("/v1/providers").then((r) => r.data),
   templates: () => json<{ data: TemplateSummary[] }>("/v1/templates").then((r) => r.data),
-  template: (name: string) => json<TemplateDetail>(`/v1/templates/${encodeURIComponent(name)}`),
+  template: (name: string) => json<TemplateDetail>(`/v1/templates/${seg(name)}`),
   samples: () => json<{ data: Sample[] }>("/v1/samples").then((r) => r.data),
-  createSample: (name: string) => json<DocumentInfo>(`/v1/samples/${encodeURIComponent(name)}`, { method: "POST" }),
+  createSample: (name: string) => json<DocumentInfo>(`/v1/samples/${seg(name)}`, { method: "POST" }),
 
   upload: (file: File) => {
     const form = new FormData();
     form.append("file", file, file.name);
     return json<DocumentInfo>("/v1/documents", { method: "POST", body: form });
   },
-  document: (id: string) => json<DocumentInfo>(`/v1/documents/${id}`),
-  deleteDocument: (id: string) => json<void>(`/v1/documents/${id}`, { method: "DELETE" }),
+  document: (id: string) => json<DocumentInfo>(`/v1/documents/${seg(id)}`),
+  deleteDocument: (id: string) => json<void>(`/v1/documents/${seg(id)}`, { method: "DELETE" }),
   pageImage: async (id: string, page: number): Promise<string> => {
-    const res = await raw(`/v1/documents/${id}/pages/${page}/image`);
+    const res = await raw(`/v1/documents/${seg(id)}/pages/${seg(String(page))}/image`);
     return URL.createObjectURL(await res.blob());
   },
 
@@ -125,7 +125,7 @@ export const api = {
       method: "POST",
       ...body(req, idempotencyKey ? { "Idempotency-Key": idempotencyKey } : undefined),
     }),
-  extraction: (id: string) => json<Extraction>(`/v1/extractions/${id}`),
+  extraction: (id: string) => json<Extraction>(`/v1/extractions/${seg(id)}`),
   extractions: (params: { limit?: number; cursor?: string | null; status?: string; document_id?: string } = {}) => {
     const q = new URLSearchParams();
     if (params.limit) q.set("limit", String(params.limit));
@@ -134,20 +134,20 @@ export const api = {
     if (params.document_id) q.set("document_id", params.document_id);
     return json<Page<Extraction>>(`/v1/extractions?${q}`);
   },
-  cancel: (id: string) => json<Extraction>(`/v1/extractions/${id}/cancel`, { method: "POST" }),
-  deleteExtraction: (id: string) => json<void>(`/v1/extractions/${id}`, { method: "DELETE" }),
-  result: (id: string) => json<ExtractionResult>(`/v1/extractions/${id}/result`),
+  cancel: (id: string) => json<Extraction>(`/v1/extractions/${seg(id)}/cancel`, { method: "POST" }),
+  deleteExtraction: (id: string) => json<void>(`/v1/extractions/${seg(id)}`, { method: "DELETE" }),
+  result: (id: string) => json<ExtractionResult>(`/v1/extractions/${seg(id)}/result`),
   correct: (id: string, data: Record<string, unknown>) =>
     json<{ corrected_data: Record<string, unknown>; validation: { schema_valid: boolean; rules: unknown[] } }>(
-      `/v1/extractions/${id}/corrections`,
+      `/v1/extractions/${seg(id)}/corrections`,
       { method: "PUT", ...body({ data }) },
     ),
   download: (id: string, format: "json" | "csv", corrected = true) =>
-    saveFile(`/v1/extractions/${id}/export?format=${format}&corrected=${corrected}`, `${id}${corrected ? "" : "-original"}.${format}`),
+    saveFile(`/v1/extractions/${seg(id)}/export?format=${format}&corrected=${corrected}`, `${id}${corrected ? "" : "-original"}.${format}`),
 
-  review: (id: string) => json<ReviewState>(`/v1/extractions/${id}/review`),
+  review: (id: string) => json<ReviewState>(`/v1/extractions/${seg(id)}/review`),
   reviewCorrect: (id: string, changes: Record<string, unknown>, reviewer: string) =>
-    json<ReviewState>(`/v1/extractions/${id}/review/corrections`, { method: "POST", ...body({ changes, reviewer: reviewer || null }) }),
+    json<ReviewState>(`/v1/extractions/${seg(id)}/review/corrections`, { method: "POST", ...body({ changes, reviewer: reviewer || null }) }),
   reviewApprove: (id: string, reviewer: string, acknowledgeIssues: boolean) =>
     json<ReviewState>(`/v1/extractions/${id}/review/approve`, {
       method: "POST",
@@ -161,34 +161,34 @@ export const api = {
   createBatch: (name: string, clientId?: string | null) =>
     json<BatchSummary>("/v1/batches", { method: "POST", ...body({ name, template: "invoice", client_id: clientId || null }) }),
   updateBatch: (id: string, patch: { name?: string; client_id?: string | null }) =>
-    json<Batch>(`/v1/batches/${id}`, { method: "PATCH", ...body(patch) }),
-  batch: (id: string) => json<Batch>(`/v1/batches/${id}`),
+    json<Batch>(`/v1/batches/${seg(id)}`, { method: "PATCH", ...body(patch) }),
+  batch: (id: string) => json<Batch>(`/v1/batches/${seg(id)}`),
   /** Add one file; ``duplicate`` is true when the same content was already in the batch. */
   addBatchFile: async (id: string, file: File): Promise<{ item: BatchItem; duplicate: boolean }> => {
     const form = new FormData();
     form.append("file", file, file.name);
-    const res = await raw(`/v1/batches/${id}/files`, { method: "POST", body: form });
+    const res = await raw(`/v1/batches/${seg(id)}/files`, { method: "POST", body: form });
     return { item: (await res.json()) as BatchItem, duplicate: res.headers.get("batch-duplicate") === "true" };
   },
-  retryBatchItem: (id: string, itemId: string) => json<BatchItem>(`/v1/batches/${id}/items/${itemId}/retry`, { method: "POST" }),
+  retryBatchItem: (id: string, itemId: string) => json<BatchItem>(`/v1/batches/${seg(id)}/items/${seg(itemId)}/retry`, { method: "POST" }),
   setBatchPosition: (id: string, itemId: string) =>
-    json<{ last_item_id: string }>(`/v1/batches/${id}/position`, { method: "PUT", ...body({ item_id: itemId }) }),
+    json<{ last_item_id: string }>(`/v1/batches/${seg(id)}/position`, { method: "PUT", ...body({ item_id: itemId }) }),
   /** Without a profile (or "approved"): the default approved CSV; else an accounting profile. */
   batchExportSummary: (id: string, profile?: string) =>
-    json<BatchExportSummary>(`/v1/batches/${id}/export/summary${profileQuery(profile)}`),
+    json<BatchExportSummary>(`/v1/batches/${seg(id)}/export/summary${profileQuery(profile)}`),
   downloadBatchCsv: (id: string, profile?: string) =>
-    saveFile(`/v1/batches/${id}/export${profileQuery(profile)}`, `${id}-${profile && profile !== "approved" ? profile : "approved"}.csv`),
+    saveFile(`/v1/batches/${seg(id)}/export${profileQuery(profile)}`, `${id}-${profile && profile !== "approved" ? profile : "approved"}.csv`),
   exportProfiles: () => json<{ data: ExportProfile[] }>("/v1/export-profiles").then((r) => r.data),
 
   clients: () => json<Page<Client>>("/v1/clients?limit=100").then((r) => r.data),
-  client: (id: string) => json<Client>(`/v1/clients/${id}`),
+  client: (id: string) => json<Client>(`/v1/clients/${seg(id)}`),
   createClient: (c: { name: string; accounting_system?: string | null; default_currency?: string | null }) =>
     json<Client>("/v1/clients", { method: "POST", ...body(c) }),
   updateClient: (id: string, patch: { name?: string; accounting_system?: string | null; default_currency?: string | null }) =>
-    json<Client>(`/v1/clients/${id}`, { method: "PATCH", ...body(patch) }),
+    json<Client>(`/v1/clients/${seg(id)}`, { method: "PATCH", ...body(patch) }),
 
   reviewDuplicate: (id: string, otherExtractionId: string, decision: DuplicateDecision, reason: string, reviewer: string) =>
-    json<ReviewState>(`/v1/extractions/${id}/review/duplicates`, {
+    json<ReviewState>(`/v1/extractions/${seg(id)}/review/duplicates`, {
       method: "POST",
       ...body({ other_extraction_id: otherExtractionId, decision, reason, reviewer }),
     }),
@@ -196,8 +196,19 @@ export const api = {
   schemas: () => json<Page<SavedSchema>>("/v1/schemas?limit=100").then((r) => r.data),
   createSchema: (name: string, schema: JsonSchema, rules: Record<string, unknown>[], description = "") =>
     json<SavedSchema>("/v1/schemas", { method: "POST", ...body({ name, description, schema, rules }) }),
-  deleteSchema: (id: string) => json<void>(`/v1/schemas/${id}`, { method: "DELETE" }),
+  deleteSchema: (id: string) => json<void>(`/v1/schemas/${seg(id)}`, { method: "DELETE" }),
 };
+
+/**
+ * One path segment from data or from the page address, encoded so it cannot reach another
+ * resource ("../documents/doc_x" stays one segment). A whole "." or ".." would still be resolved
+ * by the browser (even written as %2E), so its dots are encoded twice: the server then looks up
+ * an id that does not exist and answers 404, instead of the request reaching a parent path.
+ */
+export function seg(value: string): string {
+  const encoded = encodeURIComponent(value);
+  return encoded === "." || encoded === ".." ? encoded.replace(/\./g, "%252E") : encoded;
+}
 
 function profileQuery(profile?: string): string {
   return profile && profile !== "approved" ? `?profile=${encodeURIComponent(profile)}` : "";

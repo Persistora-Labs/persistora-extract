@@ -35,7 +35,7 @@ export function BatchBar({ batchId, itemId, refresh }: { batchId: string; itemId
   if (!batch) return null;
   const current = batch.items.find((i) => i.id === itemId);
   const next = batch.items.find((i) => ["must_fix", "check", "ready"].includes(i.queue) && i.id !== itemId);
-  const back = `/batches/?id=${batch.id}${itemId ? `&item=${itemId}` : ""}`;
+  const back = `/batches/?${new URLSearchParams(itemId ? { id: batch.id, item: itemId } : { id: batch.id })}`;
   return (
     <div className="card flex flex-wrap items-center gap-3 p-3 text-sm" data-testid="batch-bar">
       <Link className="btn-secondary" href={back} data-testid="back-to-batch">

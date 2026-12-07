@@ -28,7 +28,7 @@ function Review() {
   return (
     <div className="space-y-4">
       <PageHeader title="Review invoice">
-        <Link className="btn-secondary" href={`/results/?id=${id}`}>
+        <Link className="btn-secondary" href={`/results/?id=${encodeURIComponent(id)}`}>
           Extraction result
         </Link>
         <Link className="btn-secondary" href={batchId ? "/batches/" : "/jobs/"}>

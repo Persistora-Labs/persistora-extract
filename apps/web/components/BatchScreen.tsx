@@ -34,7 +34,7 @@ const STATE: Record<BatchItemState, [string, string]> = {
 type Upload = { name: string; size: number; status: "waiting" | "uploading" | "added" | "duplicate" | "error"; message?: string };
 
 export function reviewHref(batchId: string, item: Pick<BatchItem, "id" | "extraction_id">): string {
-  return `/review/?id=${item.extraction_id}&batch=${batchId}&item=${item.id}`;
+  return `/review/?${new URLSearchParams({ id: item.extraction_id ?? "", batch: batchId, item: item.id })}`;
 }
 
 function money(v: unknown): string {

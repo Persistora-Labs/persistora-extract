@@ -3,6 +3,8 @@ import path from "node:path";
 
 import { expect, test, type Page } from "@playwright/test";
 
+import { extract } from "./support";
+
 const FIXTURES = path.resolve(__dirname, "../../../tests/fixtures");
 const truth = JSON.parse(fs.readFileSync(path.join(FIXTURES, "invoice.expected.json"), "utf8"));
 
@@ -91,6 +93,23 @@ test("playground: unsupported files are rejected with a clear error", async ({ p
   await page.getByTestId("file-input").setInputFiles(path.join(FIXTURES, "program.exe"));
   await expect(page.getByRole("alert").filter({ hasText: "Unsupported file type" })).toContainText("unsupported_file_type");
   await expect(page.getByTestId("uploaded-doc")).toHaveCount(0);
+});
+
+test("results: an id from the address stays one path segment and cannot reach another resource", async ({ page, request }) => {
+  const { documentId } = await extract(request, path.join(FIXTURES, "invoice.pdf"));
+  const paths: string[] = [];
+  page.on("request", (r) => paths.push(new URL(r.url()).pathname));
+  await page.goto(`/results/?id=../documents/${documentId}`);
+  await expect(page.getByRole("alert").filter({ hasText: /not found/i })).toBeVisible();
+  expect(paths).toContain(`/v1/extractions/..%2Fdocuments%2F${documentId}`);
+  expect(paths.filter((p) => p.startsWith("/v1/documents/"))).toEqual([]);
+
+  // A bare ".." would be resolved by the browser (to /v1/): it is sent as an unknown id instead.
+  paths.length = 0;
+  await page.goto("/results/?id=..");
+  await expect(page.getByRole("alert").filter({ hasText: /not found/i })).toBeVisible();
+  expect(paths).toContain("/v1/extractions/%252E%252E");
+  expect(paths).not.toContain("/v1/");
 });
 
 test("templates gallery lists all templates with fields", async ({ page }) => {
