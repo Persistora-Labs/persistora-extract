@@ -139,9 +139,12 @@ export function ReviewScreen({ result, onChange }: { result: ExtractionResult; o
     try {
       await action();
     } catch (e) {
+      // A value the server refused (422 invalid_value) is shown next to its own box.
       const field = e instanceof ApiError ? (e.details as { field?: string } | null)?.field : undefined;
-      if (field) setFieldError({ [field]: e instanceof Error ? e.message : String(e) });
-      else setError(errorText(e));
+      if (field && byPath[field]) {
+        setFieldError({ [field]: e instanceof Error ? e.message : String(e) });
+        document.getElementById(`review-${field}`)?.focus();
+      } else setError(errorText(e));
     } finally {
       setBusy(null);
     }
@@ -150,7 +153,8 @@ export function ReviewScreen({ result, onChange }: { result: ExtractionResult; o
   const save = () =>
     run("save", async () => {
       setFieldError({});
-      const changes = Object.fromEntries(dirty.map(([p, v]) => [p, v.trim() === "" ? null : v.trim()]));
+      // Exactly what the reviewer typed: the server checks it and says what is wrong.
+      const changes = Object.fromEntries(dirty);
       const r = await api.reviewCorrect(id, changes, reviewer.trim());
       apply(r);
       onChange?.();
@@ -168,6 +172,17 @@ export function ReviewScreen({ result, onChange }: { result: ExtractionResult; o
       setAck(false);
       setMessage("Invoice approved. The approved CSV and JSON are ready to download.");
     });
+
+  /** Typing in a box: keep the text as typed, and drop that box's old server message. */
+  function edit(path: string, v: string) {
+    setDraft((d) => ({ ...d, [path]: v }));
+    setFieldError((fe) => {
+      if (!(path in fe)) return fe;
+      const rest = { ...fe };
+      delete rest[path];
+      return rest;
+    });
+  }
 
   const decide = (match: DuplicateMatch, decision: DuplicateDecision, reason: string) =>
     run("duplicate", async () => {
@@ -303,7 +318,7 @@ export function ReviewScreen({ result, onChange }: { result: ExtractionResult; o
                 error={fieldError[f.path]}
                 selected={selected === f.path}
                 onSelect={() => setSelected(f.path)}
-                onChange={(v) => setDraft((d) => ({ ...d, [f.path]: v }))}
+                onChange={(v) => edit(f.path, v)}
                 clientCurrency={clientCurrency}
               />
             ))}
@@ -343,7 +358,7 @@ export function ReviewScreen({ result, onChange }: { result: ExtractionResult; o
                   error={fieldError[f.path]}
                   selected={selected === f.path}
                   onSelect={() => setSelected(f.path)}
-                  onChange={(v) => setDraft((d) => ({ ...d, [f.path]: v }))}
+                  onChange={(v) => edit(f.path, v)}
                 />
               ))}
             </ul>
@@ -478,18 +493,25 @@ function ReviewRow({
           )}
         </div>
       </div>
+      {/* Amounts are plain text boxes: a number box would silently turn "91,56" into 9156 or "". */}
       <input
         id={inputId}
-        className="input mt-1.5"
-        type={field.kind === "number" ? "number" : field.kind === "date" ? "date" : "text"}
+        className={`input mt-1.5 ${error ? "border-red-400" : ""}`}
+        type={field.kind === "date" ? "date" : "text"}
         maxLength={field.kind === "text" ? (field.path === "description" ? 500 : entered ? 100 : 500) : undefined}
-        step={field.kind === "number" ? "0.01" : undefined}
         inputMode={field.kind === "number" ? "decimal" : undefined}
+        autoComplete="off"
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${inputId}-error` : undefined}
         value={value}
         onFocus={onSelect}
         onChange={(e) => onChange(e.target.value)}
       />
-      {error && <p className="mt-1 text-xs text-red-700">{error}</p>}
+      {error && (
+        <p id={`${inputId}-error`} className="mt-1 text-xs text-red-700" data-testid="field-error">
+          Not saved: {error}
+        </p>
+      )}
       {field.path === "currency" && !value && clientCurrency && (
         <button
           type="button"

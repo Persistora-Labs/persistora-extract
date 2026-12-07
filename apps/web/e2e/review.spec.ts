@@ -3,6 +3,8 @@ import path from "node:path";
 
 import { expect, test } from "@playwright/test";
 
+import { extract } from "./support";
+
 // Fictional invoice: subtotal 650.00 + "State levy (8%)" 52.00 = 702.00. The deterministic engine
 // does not know that tax wording, so the bookkeeper enters the tax by hand.
 const DEMO = path.resolve(__dirname, "../../../tests/fixtures/invoice_missed_tax.pdf");
@@ -96,4 +98,47 @@ test("review: a missed tax is entered from the page, approved, kept after reload
   await expect(page.getByTestId("review-status")).toHaveText("Approved");
   await expect(page.getByTestId("download-approved")).toBeEnabled();
   await expect(page.getByTestId("download-approved-json")).toBeEnabled();
+});
+
+test("review: an amount is sent exactly as typed; the server's refusal shows on that field and nothing is stored", async ({ page, request }) => {
+  const { extractionId } = await extract(request, DEMO);
+  const reviewUrl = `/v1/extractions/${extractionId}/review`;
+  const sent: unknown[] = [];
+  page.on("request", (r) => {
+    if (r.method() === "POST" && new URL(r.url()).pathname === `${reviewUrl}/corrections`) sent.push(r.postDataJSON());
+  });
+  await page.goto(`/review/?id=${extractionId}`);
+  await page.getByTestId("reviewer").fill("Dana (bookkeeper)");
+  const tax = page.getByTestId("review-field-tax");
+  const taxBox = page.getByLabel("Tax", { exact: true });
+  await expect(taxBox).toHaveAttribute("type", "text");
+  await expect(taxBox).toHaveAttribute("inputmode", "decimal");
+
+  // A decimal comma is not turned into 9156 (or into an empty value): it goes to the server as typed.
+  await taxBox.fill("91,56");
+  await page.getByTestId("save-review").click();
+  await expect(tax.getByTestId("field-error")).toContainText("must be a number");
+  await expect(taxBox).toHaveAttribute("aria-invalid", "true");
+  await expect(taxBox).toHaveValue("91,56");
+  expect(sent).toEqual([{ changes: { tax: "91,56" }, reviewer: "Dana (bookkeeper)" }]);
+  let stored = await (await request.get(reviewUrl)).json();
+  expect(stored.fields.find((f: { path: string }) => f.path === "tax").value).toBeNull();
+  expect(stored.history).toHaveLength(0);
+
+  // Thousands separators are not dropped either.
+  await taxBox.fill("1,201.36");
+  await expect(tax.getByTestId("field-error")).toHaveCount(0);
+  await page.getByTestId("save-review").click();
+  await expect(tax.getByTestId("field-error")).toBeVisible();
+  expect(sent[1]).toEqual({ changes: { tax: "1,201.36" }, reviewer: "Dana (bookkeeper)" });
+  stored = await (await request.get(reviewUrl)).json();
+  expect(stored.fields.find((f: { path: string }) => f.path === "tax").value).toBeNull();
+
+  // The amount as the server expects it is saved.
+  await taxBox.fill("91.56");
+  await page.getByTestId("save-review").click();
+  await expect(page.getByTestId("review-message")).toContainText("Saved 1 correction");
+  await expect(tax.getByTestId("field-error")).toHaveCount(0);
+  stored = await (await request.get(reviewUrl)).json();
+  expect(Number(stored.fields.find((f: { path: string }) => f.path === "tax").value)).toBe(91.56);
 });
