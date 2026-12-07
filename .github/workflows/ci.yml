@@ -36,7 +36,9 @@ jobs:
           - { os: ubuntu-latest, python: "3.12" }
           - { os: ubuntu-latest, python: "3.13" }
           - { os: windows-latest, python: "3.12" }
-          - { os: macos-latest, python: "3.12" }
+          # A pinned Apple Silicon image: macos-latest jobs went unassigned for lack of capacity
+          # (Dec 2026). Not Intel: onnxruntime ships macOS wheels for arm64 only.
+          - { os: macos-14, python: "3.12" }
     steps:
       - uses: actions/checkout@v7
       - uses: astral-sh/setup-uv@v10.4.2
