@@ -98,7 +98,7 @@ function BatchList({ preselect }: { preselect: string | null }) {
 }
 
 /** The batch's client, with a way to put a batch made without one under a client. */
-function BatchClient({ id }: { id: string }) {
+function BatchClient({ id, onChange }: { id: string; onChange: () => void }) {
   const batch = useAsync(() => api.batch(id), [id]);
   const clients = useAsync(() => api.clients(), []);
   const [choice, setChoice] = useState("");
@@ -117,6 +117,9 @@ function BatchClient({ id }: { id: string }) {
     setError(null);
     try {
       batch.setData(await api.updateBatch(id, { client_id: choice || null }));
+      // The client decides which other batches are searched for duplicates and what the
+      // accounting export says: the queue and the export below must load again.
+      onChange();
     } catch (e) {
       setError(errorText(e));
     }
@@ -134,7 +137,7 @@ function BatchClient({ id }: { id: string }) {
               </option>
             ))}
           </select>
-          <button className="btn-secondary" onClick={assign} disabled={!choice}>
+          <button className="btn-secondary" onClick={assign} disabled={!choice} data-testid="assign-client-save">
             Put under this client
           </button>
         </>
@@ -146,6 +149,7 @@ function BatchClient({ id }: { id: string }) {
 
 function BatchDetail({ id, item }: { id: string; item: string | null }) {
   const batch = useAsync(() => api.batch(id), [id]);
+  const [changes, setChanges] = useState(0);
   return (
     <div>
       <PageHeader title={batch.data?.name ?? "Batch"}>
@@ -153,8 +157,8 @@ function BatchDetail({ id, item }: { id: string; item: string | null }) {
           All batches
         </Link>
       </PageHeader>
-      <BatchClient id={id} />
-      <BatchScreen id={id} focusItem={item}>
+      <BatchClient id={id} onChange={() => setChanges((n) => n + 1)} />
+      <BatchScreen id={id} focusItem={item} refresh={changes}>
         {(b) => <BatchExport batch={b} />}
       </BatchScreen>
     </div>

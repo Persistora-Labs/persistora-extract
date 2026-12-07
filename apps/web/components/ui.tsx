@@ -53,6 +53,16 @@ export function Notice({ children, tone = "info" }: { children: React.ReactNode;
   return <div className={`rounded-lg border px-4 py-3 text-sm ${cls}`}>{children}</div>;
 }
 
+/** Shown while polling has lost the server: what is on screen is the last data received. */
+export function Reconnecting({ show }: { show: boolean }) {
+  if (!show) return null;
+  return (
+    <div role="status" className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900" data-testid="reconnecting">
+      Lost contact with the server. Reconnecting… What you see is the last information received; it updates as soon as the server answers.
+    </div>
+  );
+}
+
 export function Spinner({ label }: { label?: string }) {
   return (
     <span className="inline-flex items-center gap-2 text-sm text-slate-600">

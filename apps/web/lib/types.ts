@@ -311,6 +311,12 @@ export interface ReviewState {
   document: { filename: string; file_type: string } | null;
   template: string | null;
   status: ReviewStatus;
+  /**
+   * How many review events (corrections, entered values, duplicate decisions, approvals) the
+   * server has recorded; it only grows. Sent back as ``expected_version`` when approving, so an
+   * approval never covers values the reviewer did not see. Absent on older servers.
+   */
+  version?: number;
   can_export: boolean;
   approval: ReviewEvent | null;
   fields: ReviewField[];

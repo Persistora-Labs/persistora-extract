@@ -4,7 +4,7 @@ import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
 import { api, ApiError, errorText } from "@/lib/api";
-import { formatValue, humanize } from "@/lib/hooks";
+import { formatAmount, formatValue, humanize, useLeaveGuard } from "@/lib/hooks";
 import type { DuplicateDecision, DuplicateMatch, ExtractionResult, ReviewEvent, ReviewField, ReviewState, ReviewStatus } from "@/lib/types";
 
 import { reviewHref } from "./BatchScreen";
@@ -69,6 +69,13 @@ function show(kind: ReviewField["kind"] | undefined, v: unknown): string {
   return formatValue(v);
 }
 
+/** A stored value for reading (history, what the extractor returned): amounts with separators. */
+function display(kind: ReviewField["kind"] | undefined, v: unknown): string {
+  return kind === "number" ? formatAmount(v) : show(kind, v);
+}
+
+const UNSAVED = "You have corrections on this invoice that are not saved. Leave without saving them?";
+
 function when(iso: string): string {
   return new Date(iso).toLocaleString();
 }
@@ -89,6 +96,8 @@ export function ReviewScreen({ result, onChange }: { result: ExtractionResult; o
   const [error, setError] = useState<string | null>(null);
   const [fieldError, setFieldError] = useState<Record<string, string>>({});
   const [message, setMessage] = useState<string | null>(null);
+  // Set when an approval was refused because the invoice changed after this screen loaded it.
+  const [changedSinceOpened, setChangedSinceOpened] = useState(false);
 
   useEffect(() => setReviewer(window.localStorage.getItem(REVIEWER_KEY) ?? ""), []);
 
@@ -112,6 +121,7 @@ export function ReviewScreen({ result, onChange }: { result: ExtractionResult; o
 
   const byPath = useMemo(() => Object.fromEntries((review?.fields ?? []).map((f) => [f.path, f])), [review]);
   const dirty = Object.entries(draft).filter(([p, v]) => byPath[p] && v !== show(byPath[p].kind, byPath[p].value));
+  useLeaveGuard(dirty.length > 0, UNSAVED);
 
   if (!review) {
     return error ? <ErrorBox>{error}</ErrorBox> : <p className="text-sm text-slate-500">Loading review…</p>;
@@ -139,9 +149,12 @@ export function ReviewScreen({ result, onChange }: { result: ExtractionResult; o
     try {
       await action();
     } catch (e) {
+      // A value the server refused (422 invalid_value) is shown next to its own box.
       const field = e instanceof ApiError ? (e.details as { field?: string } | null)?.field : undefined;
-      if (field) setFieldError({ [field]: e instanceof Error ? e.message : String(e) });
-      else setError(errorText(e));
+      if (field && byPath[field]) {
+        setFieldError({ [field]: e instanceof Error ? e.message : String(e) });
+        document.getElementById(`review-${field}`)?.focus();
+      } else setError(errorText(e));
     } finally {
       setBusy(null);
     }
@@ -150,7 +163,9 @@ export function ReviewScreen({ result, onChange }: { result: ExtractionResult; o
   const save = () =>
     run("save", async () => {
       setFieldError({});
-      const changes = Object.fromEntries(dirty.map(([p, v]) => [p, v.trim() === "" ? null : v.trim()]));
+      setChangedSinceOpened(false);
+      // Exactly what the reviewer typed: the server checks it and says what is wrong.
+      const changes = Object.fromEntries(dirty);
       const r = await api.reviewCorrect(id, changes, reviewer.trim());
       apply(r);
       onChange?.();
@@ -163,11 +178,34 @@ export function ReviewScreen({ result, onChange }: { result: ExtractionResult; o
 
   const approve = () =>
     run("approve", async () => {
-      apply(await api.reviewApprove(id, reviewer.trim(), ack));
+      setChangedSinceOpened(false);
+      try {
+        apply(await api.reviewApprove(id, reviewer.trim(), ack, review.version));
+      } catch (e) {
+        if (!(e instanceof ApiError && e.status === 409 && e.code === "review_changed")) throw e;
+        // Someone (or another window) changed the invoice after this screen loaded it: show the
+        // current values and let the reviewer check them before approving again.
+        apply(await api.review(id));
+        onChange?.();
+        setAck(false);
+        setChangedSinceOpened(true);
+        return;
+      }
       onChange?.();
       setAck(false);
-      setMessage("Invoice approved. The approved CSV is ready to download.");
+      setMessage("Invoice approved. The approved CSV and JSON are ready to download.");
     });
+
+  /** Typing in a box: keep the text as typed, and drop that box's old server message. */
+  function edit(path: string, v: string) {
+    setDraft((d) => ({ ...d, [path]: v }));
+    setFieldError((fe) => {
+      if (!(path in fe)) return fe;
+      const rest = { ...fe };
+      delete rest[path];
+      return rest;
+    });
+  }
 
   const decide = (match: DuplicateMatch, decision: DuplicateDecision, reason: string) =>
     run("duplicate", async () => {
@@ -222,15 +260,29 @@ export function ReviewScreen({ result, onChange }: { result: ExtractionResult; o
             >
               Download approved CSV
             </button>
-            <button className="btn-secondary" onClick={() => run("original", () => api.download(id, "json", false))} disabled={!!busy}>
-              Original extraction (JSON)
+            <button
+              className="btn-secondary"
+              onClick={() => run("json", () => api.downloadApproved(id, "json"))}
+              disabled={!review.can_export || !!busy}
+              data-testid="download-approved-json"
+            >
+              Download approved JSON
+            </button>
+            <button
+              className="btn-secondary"
+              onClick={() => run("original", () => api.download(id, "json", false))}
+              disabled={!!busy}
+              title="What the extractor read, before any correction or approval. Not the approved values."
+              data-testid="download-original"
+            >
+              Extractor&apos;s original values, not reviewed (JSON)
             </button>
           </div>
           {!review.can_export && (
             <p className="mt-2 text-xs text-slate-500">
               {review.status === "changed_after_approval"
                 ? "A value changed after approval. Approve the invoice again to export it."
-                : "The approved CSV is available once the invoice is approved."}
+                : "The approved CSV and JSON are available once the invoice is approved."}
             </p>
           )}
           {message && (
@@ -289,7 +341,7 @@ export function ReviewScreen({ result, onChange }: { result: ExtractionResult; o
                 error={fieldError[f.path]}
                 selected={selected === f.path}
                 onSelect={() => setSelected(f.path)}
-                onChange={(v) => setDraft((d) => ({ ...d, [f.path]: v }))}
+                onChange={(v) => edit(f.path, v)}
                 clientCurrency={clientCurrency}
               />
             ))}
@@ -329,7 +381,7 @@ export function ReviewScreen({ result, onChange }: { result: ExtractionResult; o
                   error={fieldError[f.path]}
                   selected={selected === f.path}
                   onSelect={() => setSelected(f.path)}
-                  onChange={(v) => setDraft((d) => ({ ...d, [f.path]: v }))}
+                  onChange={(v) => edit(f.path, v)}
                 />
               ))}
             </ul>
@@ -369,6 +421,14 @@ export function ReviewScreen({ result, onChange }: { result: ExtractionResult; o
 
         <div className="card p-4" data-testid="approve-panel">
           <h2 className="mb-2 text-sm font-semibold text-slate-700">Approval</h2>
+          {changedSinceOpened && (
+            <div className="mb-2" data-testid="review-changed" role="alert">
+              <Notice tone="warn">
+                Not approved: this invoice was changed after you opened it, by another reviewer or in another window. The screen now shows the
+                current values. Check them against the document, then approve again.
+              </Notice>
+            </div>
+          )}
           {review.status === "approved" && approval ? (
             <p className="text-sm text-emerald-700">
               Approved by {approval.reviewer} on {when(approval.created_at)}
@@ -464,18 +524,25 @@ function ReviewRow({
           )}
         </div>
       </div>
+      {/* Amounts are plain text boxes: a number box would silently turn "91,56" into 9156 or "". */}
       <input
         id={inputId}
-        className="input mt-1.5"
-        type={field.kind === "number" ? "number" : field.kind === "date" ? "date" : "text"}
+        className={`input mt-1.5 ${error ? "border-red-400" : ""}`}
+        type={field.kind === "date" ? "date" : "text"}
         maxLength={field.kind === "text" ? (field.path === "description" ? 500 : entered ? 100 : 500) : undefined}
-        step={field.kind === "number" ? "0.01" : undefined}
         inputMode={field.kind === "number" ? "decimal" : undefined}
+        autoComplete="off"
+        aria-invalid={error ? true : undefined}
+        aria-describedby={error ? `${inputId}-error` : undefined}
         value={value}
         onFocus={onSelect}
         onChange={(e) => onChange(e.target.value)}
       />
-      {error && <p className="mt-1 text-xs text-red-700">{error}</p>}
+      {error && (
+        <p id={`${inputId}-error`} className="mt-1 text-xs text-red-700" data-testid="field-error">
+          Not saved: {error}
+        </p>
+      )}
       {field.path === "currency" && !value && clientCurrency && (
         <button
           type="button"
@@ -507,7 +574,7 @@ function ReviewRow({
         <p className="mt-1 text-xs text-slate-500">
           Extractor returned:{" "}
           <span className="font-mono text-slate-700" data-testid="original-value">
-            {field.original_value == null ? "nothing" : show(field.kind, field.original_value)}
+            {field.original_value == null ? "nothing" : display(field.kind, field.original_value)}
           </span>
         </p>
       )}
@@ -525,7 +592,7 @@ function ReviewRow({
               </div>
               {field.corrected && (
                 <p className="mt-1 text-violet-800">
-                  The box marks where the extractor read its value ({show(field.kind, field.original_value)}), not your correction.
+                  The box marks where the extractor read its value ({display(field.kind, field.original_value)}), not your correction.
                 </p>
               )}
             </>
@@ -547,7 +614,7 @@ function ReviewRow({
 }
 
 function History({ events, fields }: { events: ReviewEvent[]; fields: Record<string, ReviewField> }) {
-  const fmt = (path: string | undefined, v: unknown) => (v == null ? "empty" : show(path ? fields[path]?.kind : undefined, v));
+  const fmt = (path: string | undefined, v: unknown) => (v == null ? "empty" : display(path ? fields[path]?.kind : undefined, v));
   return (
     <div className="card p-4" data-testid="review-history">
       <h2 className="mb-2 text-sm font-semibold text-slate-700">Review history</h2>
@@ -615,6 +682,14 @@ function Duplicates({
   );
 }
 
+function currencyOf(m: DuplicateMatch, side: "this" | "other"): unknown {
+  return m.signals.find((s) => s.field === "currency")?.[side];
+}
+
+function signalValue(field: string, v: unknown, currency: unknown): string {
+  return field === "total_amount" ? formatAmount(v, currency) : formatValue(v);
+}
+
 function DuplicateRow({
   match: m,
   self,
@@ -654,10 +729,10 @@ function DuplicateRow({
         </thead>
         <tbody>
           {m.signals.map((sg) => (
-            <tr key={sg.field}>
+            <tr key={sg.field} data-testid={`duplicate-signal-${sg.field}`}>
               <td className="pr-2 text-slate-500">{SIGNAL_LABELS[sg.field] ?? humanize(sg.field)}</td>
-              <td className="pr-2 font-mono">{formatValue(sg.this) || "—"}</td>
-              <td className="pr-2 font-mono">{formatValue(sg.other) || "—"}</td>
+              <td className="pr-2 font-mono">{signalValue(sg.field, sg.this, currencyOf(m, "this")) || "—"}</td>
+              <td className="pr-2 font-mono">{signalValue(sg.field, sg.other, currencyOf(m, "other")) || "—"}</td>
               <td className={sg.same ? "text-orange-800" : "text-slate-400"}>{sg.same ? "same" : "differs"}</td>
             </tr>
           ))}

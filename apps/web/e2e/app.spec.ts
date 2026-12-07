@@ -3,6 +3,8 @@ import path from "node:path";
 
 import { expect, test, type Page } from "@playwright/test";
 
+import { extract } from "./support";
+
 const FIXTURES = path.resolve(__dirname, "../../../tests/fixtures");
 const truth = JSON.parse(fs.readFileSync(path.join(FIXTURES, "invoice.expected.json"), "utf8"));
 
@@ -37,7 +39,9 @@ test("playground: upload, extract, inspect evidence, correct, export, delete", a
 
   await expect(page.getByTestId("result-viewer")).toBeVisible();
   await expect(await fieldValue(page, "invoice_number")).toHaveText(truth.invoice_number);
-  await expect(await fieldValue(page, "total_amount")).toHaveText(String(truth.total_amount));
+  // Amounts read with thousands separators and two decimals (the stored value is the number 2000).
+  expect(truth.total_amount).toBe(2000);
+  await expect(await fieldValue(page, "total_amount")).toHaveText("2,000.00");
   await expect(await fieldValue(page, "customer_name")).toHaveText(truth.customer_name);
   await expect(page.getByTestId("table-line_items").locator("tbody tr")).toHaveCount(truth.line_items.length);
   await expect(page.getByTestId("rules")).toContainText("passed");
@@ -51,14 +55,19 @@ test("playground: upload, extract, inspect evidence, correct, export, delete", a
   // Manual correction keeps the original value alongside.
   await page.getByRole("button", { name: "Correct values" }).click();
   await page.getByLabel("customer_name", { exact: true }).fill("Corrected Customer LLC");
+  await page.getByLabel("total_amount", { exact: true }).fill("2100");
   await page.getByRole("button", { name: "Save corrections" }).click();
   await expect(page.getByText("Corrections saved")).toBeVisible();
   await expect(page.getByTestId("field-customer_name")).toContainText("(corrected)");
+  // The screen shows the saved result and checks it again: the total no longer adds up.
+  await expect(page.getByTestId("field-total_amount")).toContainText("2,100.00");
+  await expect(page.getByTestId("rules")).toContainText("failed");
 
   // Downloads.
   const [jsonDl] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download JSON" }).click()]);
   const exported = JSON.parse(fs.readFileSync(await jsonDl.path(), "utf8"));
   expect(exported.data.customer_name).toBe("Corrected Customer LLC");
+  expect(exported.data.total_amount).toBe(2100);
   expect(exported.data.invoice_number).toBe(truth.invoice_number);
   const [csvDl] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download CSV" }).click()]);
   expect(fs.readFileSync(await csvDl.path(), "utf8")).toContain("field,value,status,page");
@@ -91,6 +100,37 @@ test("playground: unsupported files are rejected with a clear error", async ({ p
   await page.getByTestId("file-input").setInputFiles(path.join(FIXTURES, "program.exe"));
   await expect(page.getByRole("alert").filter({ hasText: "Unsupported file type" })).toContainText("unsupported_file_type");
   await expect(page.getByTestId("uploaded-doc")).toHaveCount(0);
+});
+
+test("results: a lost connection is retried with a reconnecting note, and the result still loads", async ({ page, request }) => {
+  const { extractionId } = await extract(request, path.join(FIXTURES, "invoice.pdf"));
+  let drops = 2;
+  await page.route(
+    (url) => url.pathname === `/v1/extractions/${extractionId}`,
+    (route) => (drops-- > 0 ? route.abort("internetdisconnected") : route.continue()),
+  );
+  await page.goto(`/results/?id=${extractionId}`);
+  await expect(page.getByTestId("reconnecting")).toBeVisible();
+  await expect(page.getByTestId("result-viewer")).toBeVisible();
+  await expect(page.getByTestId("reconnecting")).toHaveCount(0);
+  expect(drops).toBeLessThan(0);
+});
+
+test("results: an id from the address stays one path segment and cannot reach another resource", async ({ page, request }) => {
+  const { documentId } = await extract(request, path.join(FIXTURES, "invoice.pdf"));
+  const paths: string[] = [];
+  page.on("request", (r) => paths.push(new URL(r.url()).pathname));
+  await page.goto(`/results/?id=../documents/${documentId}`);
+  await expect(page.getByRole("alert").filter({ hasText: /not found/i })).toBeVisible();
+  expect(paths).toContain(`/v1/extractions/..%2Fdocuments%2F${documentId}`);
+  expect(paths.filter((p) => p.startsWith("/v1/documents/"))).toEqual([]);
+
+  // A bare ".." would be resolved by the browser (to /v1/): it is sent as an unknown id instead.
+  paths.length = 0;
+  await page.goto("/results/?id=..");
+  await expect(page.getByRole("alert").filter({ hasText: /not found/i })).toBeVisible();
+  expect(paths).toContain("/v1/extractions/%252E%252E");
+  expect(paths).not.toContain("/v1/");
 });
 
 test("templates gallery lists all templates with fields", async ({ page }) => {

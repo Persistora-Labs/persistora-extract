@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
-import { api, errorText } from "@/lib/api";
-import { formatValue, getAt, humanize, setAt } from "@/lib/hooks";
+import { api, errorText, type CorrectionValidation } from "@/lib/api";
+import { formatAmount, formatValue, getAt, humanize, isAmountField, setAt } from "@/lib/hooks";
 import type { ExtractionResult, FieldResult, JsonSchema } from "@/lib/types";
 
 import { DocumentPreview } from "./DocumentPreview";
@@ -37,6 +37,50 @@ function coerce(raw: string, s: JsonSchema | undefined): unknown {
   return raw;
 }
 
+/**
+ * The result as stored on the server after a correction, with the validation of the corrected
+ * values (the stored result keeps the extractor's own validation of what it read).
+ */
+function withCorrectedValidation(r: ExtractionResult, v: CorrectionValidation): ExtractionResult {
+  const count = (status: string) => v.rules.filter((rule) => rule.status === status).length;
+  return {
+    ...r,
+    validation: {
+      ...r.validation,
+      schema_valid: v.schema_valid,
+      errors: v.errors ?? r.validation.errors,
+      rules: v.rules,
+      summary: { ...r.validation.summary, rules_passed: count("passed"), rules_failed: count("failed"), rules_skipped: count("skipped") },
+    },
+  };
+}
+
+/**
+ * A box that keeps the text as typed ("21." on the way to "21.5", "91,56") and reports it; the
+ * caller turns it into the value to save. Mounted when editing starts, so it starts from the value
+ * shown then.
+ */
+function TextBox({ initial, onText, ...props }: { initial: unknown; onText: (raw: string) => void } & React.InputHTMLAttributes<HTMLInputElement>) {
+  const [text, setText] = useState(formatValue(initial));
+  return (
+    <input
+      {...props}
+      type="text"
+      value={text}
+      onChange={(e) => {
+        setText(e.target.value);
+        onText(e.target.value);
+      }}
+    />
+  );
+}
+
+/** A value for reading: amounts with separators and at least two decimals, the rest as is. */
+function shown(path: string, schema: JsonSchema | undefined, v: unknown, currency?: unknown): string {
+  const t = typeOf(schema);
+  return (t === "number" || t === "integer") && isAmountField(path) ? formatAmount(v, currency) : formatValue(v);
+}
+
 export function ResultViewer({
   result,
   onChange,
@@ -56,6 +100,7 @@ export function ResultViewer({
   const [message, setMessage] = useState<string | null>(null);
 
   const current = result.corrected_data ?? result.data;
+  const currency = getAt(current, "currency");
   const v = result.validation;
   const byPath = useMemo(() => Object.fromEntries(result.fields.map((f) => [f.path, f])), [result.fields]);
 
@@ -72,7 +117,14 @@ export function ResultViewer({
     setError(null);
     try {
       const res = await api.correct(result.id, draft);
-      onChange?.({ ...result, corrected_data: res.corrected_data, corrected_at: new Date().toISOString() });
+      // Load the result again so the screen shows what the server stored, not the old copy.
+      let fresh: ExtractionResult;
+      try {
+        fresh = await api.result(result.id);
+      } catch {
+        fresh = { ...result, corrected_data: res.corrected_data, corrected_at: new Date().toISOString() };
+      }
+      onChange?.(withCorrectedValidation(fresh, res.validation));
       setEditing(false);
       setMessage(
         res.validation.schema_valid
@@ -205,6 +257,7 @@ export function ResultViewer({
                   field={f}
                   value={editing ? getAt(draft, f.path) : getAt(current, f.path)}
                   original={f.value}
+                  currency={currency}
                   editing={editing}
                   schema={leafSchema(result.schema, f.path)}
                   selected={selected === f.path}
@@ -257,7 +310,12 @@ export function ResultViewer({
           return (
             <div key={name} className="card overflow-hidden">
               <div className="flex items-center justify-between border-b border-slate-200 px-3 py-2">
-                <h3 className="text-sm font-semibold text-slate-700">{humanize(name)}</h3>
+                <h3 className="text-sm font-semibold text-slate-700">
+                  {humanize(name)}
+                  {typeof currency === "string" && currency && cols.some((c) => isAmountField(c)) && (
+                    <span className="ml-1 font-normal text-slate-500">· amounts in {currency}</span>
+                  )}
+                </h3>
                 <span className="text-xs text-slate-500">{rows.length} rows</span>
               </div>
               {rows.length === 0 ? (
@@ -287,18 +345,18 @@ export function ResultViewer({
                                 onClick={() => setSelected(path)}
                               >
                                 {editing ? (
-                                  <input
+                                  <TextBox
                                     className="input px-2 py-1"
                                     aria-label={path}
-                                    value={formatValue(row?.[c])}
-                                    onChange={(e) =>
-                                      setDraft((d) => setAt(d, path, coerce(e.target.value, leafSchema(result.schema, path))))
-                                    }
+                                    initial={row?.[c]}
+                                    onText={(raw) => setDraft((d) => setAt(d, path, coerce(raw, leafSchema(result.schema, path))))}
                                   />
                                 ) : row?.[c] == null ? (
                                   <span className="text-slate-300">—</span>
                                 ) : (
-                                  <span className={f?.quality?.level === "low" ? "text-red-700" : undefined}>{formatValue(row[c])}</span>
+                                  <span className={f?.quality?.level === "low" ? "text-red-700" : undefined}>
+                                    {shown(path, leafSchema(result.schema, path), row[c])}
+                                  </span>
                                 )}
                               </td>
                             );
@@ -363,6 +421,7 @@ function FieldRow({
   field,
   value,
   original,
+  currency,
   editing,
   schema,
   selected,
@@ -372,6 +431,7 @@ function FieldRow({
   field: FieldResult;
   value: unknown;
   original: unknown;
+  currency: unknown;
   editing: boolean;
   schema: JsonSchema | undefined;
   selected: boolean;
@@ -404,22 +464,22 @@ function FieldRow({
               <option value="false">false</option>
             </select>
           ) : (
-            <input
+            // Text, not a number box: a number box silently turns "91,56" into 9156 or into nothing.
+            <TextBox
               className="input"
               aria-label={field.path}
-              type={t === "number" || t === "integer" ? "number" : "text"}
-              step="any"
-              value={formatValue(value)}
-              onChange={(e) => onEdit(coerce(e.target.value, schema))}
+              inputMode={t === "number" ? "decimal" : t === "integer" ? "numeric" : undefined}
+              initial={value}
+              onText={(raw) => onEdit(coerce(raw, schema))}
             />
           )
         ) : value == null ? (
           <span className="text-slate-400 italic">not found</span>
         ) : (
           <span className="break-words text-slate-900" data-testid="field-value">
-            {formatValue(value)}
+            {shown(field.path, schema, value, currency)}
             {changed && (
-              <span className="ml-2 text-xs text-violet-700" title={`Extracted: ${formatValue(original)}`}>
+              <span className="ml-2 text-xs text-violet-700" title={`Extracted: ${shown(field.path, schema, original, currency)}`}>
                 (corrected)
               </span>
             )}

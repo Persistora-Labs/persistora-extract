@@ -3,8 +3,8 @@
 import Link from "next/link";
 import { useCallback, useEffect, useRef, useState } from "react";
 
-import { api, errorText } from "@/lib/api";
-import { formatBytes } from "@/lib/hooks";
+import { api, ApiError, errorText, tooLargeText } from "@/lib/api";
+import { formatAmount, formatBytes, useAsync, useLeaveGuard } from "@/lib/hooks";
 import type { Batch, BatchItem, BatchItemState, BatchQueue } from "@/lib/types";
 
 import { ErrorBox, Notice, Spinner } from "./ui";
@@ -33,26 +33,48 @@ const STATE: Record<BatchItemState, [string, string]> = {
 
 type Upload = { name: string; size: number; status: "waiting" | "uploading" | "added" | "duplicate" | "error"; message?: string };
 
+const UPLOAD_STATUS: Record<Upload["status"], string> = {
+  waiting: "waiting",
+  uploading: "uploading…",
+  added: "added",
+  duplicate: "already in this batch",
+  error: "not added",
+};
+
+const UPLOADING = "Files are still being uploaded to this batch. If you leave now, the files not yet uploaded are not added. Leave anyway?";
+
 export function reviewHref(batchId: string, item: Pick<BatchItem, "id" | "extraction_id">): string {
-  return `/review/?id=${item.extraction_id}&batch=${batchId}&item=${item.id}`;
+  return `/review/?${new URLSearchParams({ id: item.extraction_id ?? "", batch: batchId, item: item.id })}`;
 }
 
-function money(v: unknown): string {
-  return typeof v === "number" ? v.toFixed(2) : v == null ? "—" : String(v);
+function tooLarge(size: number, maxMb: number): string {
+  return `The file is ${formatBytes(size)}; this server accepts files up to ${maxMb} MB. It was not uploaded.`;
 }
 
 /**
  * One batch: add files, see each file's status in review-queue order (problems first), open
  * the review screen, retry a failed file, and continue where the reviewer left off.
  */
-export function BatchScreen({ id, focusItem, children }: { id: string; focusItem: string | null; children?: (b: Batch) => React.ReactNode }) {
+export function BatchScreen({
+  id,
+  focusItem,
+  refresh = 0,
+  children,
+}: {
+  id: string;
+  focusItem: string | null;
+  /** Changes when something outside this screen changed the batch (e.g. its client): reload. */
+  refresh?: number;
+  children?: (b: Batch) => React.ReactNode;
+}) {
   const [batch, setBatch] = useState<Batch | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [uploads, setUploads] = useState<Upload[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [dragOver, setDragOver] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
   const scrolled = useRef(false);
+  const settings = useAsync(() => api.settings(), []);
+  const maxMb = settings.data?.limits.max_upload_mb ?? null;
 
   const load = useCallback(async () => {
     try {
@@ -63,9 +85,10 @@ export function BatchScreen({ id, focusItem, children }: { id: string; focusItem
     }
   }, [id]);
 
-  useEffect(() => void load(), [load]);
+  useEffect(() => void load(), [load, refresh]);
 
   const uploading = uploads.some((u) => u.status === "waiting" || u.status === "uploading");
+  useLeaveGuard(uploading, UPLOADING);
   const processing = (batch?.counts.processing ?? 0) > 0;
   useEffect(() => {
     if (!processing && !uploading) return;
@@ -88,12 +111,24 @@ export function BatchScreen({ id, focusItem, children }: { id: string; focusItem
     const mark = (i: number, patch: Partial<Upload>) => setUploads((u) => u.map((x, k) => (k === start + i ? { ...x, ...patch } : x)));
     // One file at a time keeps the upload order as the batch order and the server unhurried.
     for (const [i, file] of files.entries()) {
+      // Too large for the server: it would refuse the request before any batch item exists, so
+      // the file stays listed here with the reason instead of silently missing from the batch.
+      if (maxMb && file.size > maxMb * 1024 * 1024) {
+        mark(i, { status: "error", message: tooLarge(file.size, maxMb) });
+        continue;
+      }
       mark(i, { status: "uploading" });
       try {
         const { item, duplicate } = await api.addBatchFile(id, file);
         mark(i, item.state === "rejected" ? { status: "error", message: item.error?.message } : { status: duplicate ? "duplicate" : "added" });
       } catch (e) {
-        mark(i, { status: "error", message: errorText(e) });
+        const message =
+          e instanceof ApiError && (e.status === 413 || e.code === "file_too_large")
+            ? maxMb
+              ? tooLarge(file.size, maxMb)
+              : tooLargeText(e)
+            : errorText(e);
+        mark(i, { status: "error", message });
       }
     }
     await load();
@@ -178,7 +213,9 @@ export function BatchScreen({ id, focusItem, children }: { id: string; focusItem
         </div>
       </div>
 
-      <div
+      {/* A label around a focusable (visually hidden) file input: Tab reaches it, Enter or Space
+          opens the file chooser, and a click anywhere on the area does too. */}
+      <label
         data-testid="batch-dropzone"
         onDragOver={(e) => (e.preventDefault(), setDragOver(true))}
         onDragLeave={() => setDragOver(false)}
@@ -187,17 +224,17 @@ export function BatchScreen({ id, focusItem, children }: { id: string; focusItem
           setDragOver(false);
           void addFiles(Array.from(e.dataTransfer.files));
         }}
-        onClick={() => input.current?.click()}
-        className={`card cursor-pointer border-2 border-dashed p-6 text-center text-sm ${dragOver ? "border-brand-500 bg-brand-50" : "border-slate-300"}`}
+        className={`card relative block cursor-pointer border-2 border-dashed p-6 text-center text-sm focus-within:border-brand-500 focus-within:ring-2 focus-within:ring-brand-500 ${dragOver ? "border-brand-500 bg-brand-50" : "border-slate-300"}`}
       >
-        <p className="font-medium text-slate-800">Add invoices to this batch</p>
-        <p className="mt-1 text-slate-500">Drop files here or click to choose several. PDF, scans and photos (PNG, JPEG).</p>
+        <span className="block font-medium text-slate-800">Add invoices to this batch</span>
+        <span className="mt-1 block text-slate-500">
+          Drop files here or click to choose several. PDF, scans and photos (PNG, JPEG){maxMb ? `, up to ${maxMb} MB each` : ""}.
+        </span>
         <input
-          ref={input}
           type="file"
           multiple
           accept={ACCEPT}
-          className="hidden"
+          className="sr-only"
           data-testid="batch-file-input"
           onChange={(e) => {
             const files = Array.from(e.target.files ?? []);
@@ -205,7 +242,7 @@ export function BatchScreen({ id, focusItem, children }: { id: string; focusItem
             void addFiles(files);
           }}
         />
-      </div>
+      </label>
 
       {uploads.length > 0 && (
         <div className="card p-4" data-testid="batch-uploads">
@@ -217,8 +254,8 @@ export function BatchScreen({ id, focusItem, children }: { id: string; focusItem
               <li key={i} className="flex flex-wrap gap-2" data-testid="upload-row" data-status={u.status}>
                 <span className="font-mono text-slate-700">{u.name}</span>
                 <span className="text-xs text-slate-500">{formatBytes(u.size)}</span>
-                <span className={u.status === "error" ? "text-red-700" : "text-slate-600"}>
-                  {u.status === "duplicate" ? "already in this batch" : u.status}
+                <span className={u.status === "error" ? "text-red-700" : "text-slate-600"} data-testid="upload-status">
+                  {UPLOAD_STATUS[u.status]}
                   {u.message ? `: ${u.message}` : ""}
                 </span>
               </li>
@@ -306,7 +343,9 @@ function ItemRow({ batchId, item, focused, busy, onRetry }: { batchId: string; i
               <span className="text-slate-500">Supplier </span>
               {String(v.vendor_name ?? "—")} <span className="text-slate-500">· No. </span>
               {String(v.invoice_number ?? "—")} <span className="text-slate-500">· Total </span>
-              <span className="font-mono">{money(v.total_amount)}</span>
+              <span className="font-mono" data-testid="item-total">
+                {v.total_amount == null ? "—" : formatAmount(v.total_amount, v.currency)}
+              </span>
             </p>
             {item.issues.length > 0 && (
               <ul className="mt-0.5 space-y-0.5 text-xs text-amber-800" data-testid="item-issues">
