@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 
-import { api, errorText } from "@/lib/api";
+import { api, errorText, type CorrectionValidation } from "@/lib/api";
 import { formatValue, getAt, humanize, setAt } from "@/lib/hooks";
 import type { ExtractionResult, FieldResult, JsonSchema } from "@/lib/types";
 
@@ -35,6 +35,44 @@ function coerce(raw: string, s: JsonSchema | undefined): unknown {
   }
   if (t === "boolean") return raw === "true";
   return raw;
+}
+
+/**
+ * The result as stored on the server after a correction, with the validation of the corrected
+ * values (the stored result keeps the extractor's own validation of what it read).
+ */
+function withCorrectedValidation(r: ExtractionResult, v: CorrectionValidation): ExtractionResult {
+  const count = (status: string) => v.rules.filter((rule) => rule.status === status).length;
+  return {
+    ...r,
+    validation: {
+      ...r.validation,
+      schema_valid: v.schema_valid,
+      errors: v.errors ?? r.validation.errors,
+      rules: v.rules,
+      summary: { ...r.validation.summary, rules_passed: count("passed"), rules_failed: count("failed"), rules_skipped: count("skipped") },
+    },
+  };
+}
+
+/**
+ * A box that keeps the text as typed ("21." on the way to "21.5", "91,56") and reports it; the
+ * caller turns it into the value to save. Mounted when editing starts, so it starts from the value
+ * shown then.
+ */
+function TextBox({ initial, onText, ...props }: { initial: unknown; onText: (raw: string) => void } & React.InputHTMLAttributes<HTMLInputElement>) {
+  const [text, setText] = useState(formatValue(initial));
+  return (
+    <input
+      {...props}
+      type="text"
+      value={text}
+      onChange={(e) => {
+        setText(e.target.value);
+        onText(e.target.value);
+      }}
+    />
+  );
 }
 
 export function ResultViewer({
@@ -72,7 +110,14 @@ export function ResultViewer({
     setError(null);
     try {
       const res = await api.correct(result.id, draft);
-      onChange?.({ ...result, corrected_data: res.corrected_data, corrected_at: new Date().toISOString() });
+      // Load the result again so the screen shows what the server stored, not the old copy.
+      let fresh: ExtractionResult;
+      try {
+        fresh = await api.result(result.id);
+      } catch {
+        fresh = { ...result, corrected_data: res.corrected_data, corrected_at: new Date().toISOString() };
+      }
+      onChange?.(withCorrectedValidation(fresh, res.validation));
       setEditing(false);
       setMessage(
         res.validation.schema_valid
@@ -287,13 +332,11 @@ export function ResultViewer({
                                 onClick={() => setSelected(path)}
                               >
                                 {editing ? (
-                                  <input
+                                  <TextBox
                                     className="input px-2 py-1"
                                     aria-label={path}
-                                    value={formatValue(row?.[c])}
-                                    onChange={(e) =>
-                                      setDraft((d) => setAt(d, path, coerce(e.target.value, leafSchema(result.schema, path))))
-                                    }
+                                    initial={row?.[c]}
+                                    onText={(raw) => setDraft((d) => setAt(d, path, coerce(raw, leafSchema(result.schema, path))))}
                                   />
                                 ) : row?.[c] == null ? (
                                   <span className="text-slate-300">—</span>
@@ -404,13 +447,13 @@ function FieldRow({
               <option value="false">false</option>
             </select>
           ) : (
-            <input
+            // Text, not a number box: a number box silently turns "91,56" into 9156 or into nothing.
+            <TextBox
               className="input"
               aria-label={field.path}
-              type={t === "number" || t === "integer" ? "number" : "text"}
-              step="any"
-              value={formatValue(value)}
-              onChange={(e) => onEdit(coerce(e.target.value, schema))}
+              inputMode={t === "number" ? "decimal" : t === "integer" ? "numeric" : undefined}
+              initial={value}
+              onText={(raw) => onEdit(coerce(raw, schema))}
             />
           )
         ) : value == null ? (

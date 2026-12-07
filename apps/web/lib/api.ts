@@ -1,6 +1,6 @@
 "use client";
 
-import type { Batch, BatchExportSummary, BatchItem, BatchSummary, Client, DocumentInfo, DuplicateDecision, ExportProfile, Extraction, ExtractionResult, JsonSchema, Page, ProviderStatus, ReviewState, Sample, SavedSchema, ServerSettings, TemplateDetail, TemplateSummary } from "./types";
+import type { Batch, BatchExportSummary, BatchItem, BatchSummary, Client, DocumentInfo, DuplicateDecision, ExportProfile, Extraction, ExtractionResult, JsonSchema, Page, ProviderStatus, ReviewState, RuleResult, Sample, SavedSchema, ServerSettings, TemplateDetail, TemplateSummary } from "./types";
 
 const BASE_KEY = "persistora.apiBase";
 const KEY_KEY = "persistora.apiKey";
@@ -99,6 +99,13 @@ export interface CreateExtraction {
   ocr?: "auto" | "force" | "off";
 }
 
+/** Validation of corrected values, as PUT /corrections returns it. */
+export interface CorrectionValidation {
+  schema_valid: boolean;
+  errors?: ExtractionResult["validation"]["errors"];
+  rules: RuleResult[];
+}
+
 export const api = {
   health: () => json<{ status: string; version: string }>("/health"),
   settings: () => json<ServerSettings>("/v1/settings"),
@@ -138,7 +145,7 @@ export const api = {
   deleteExtraction: (id: string) => json<void>(`/v1/extractions/${seg(id)}`, { method: "DELETE" }),
   result: (id: string) => json<ExtractionResult>(`/v1/extractions/${seg(id)}/result`),
   correct: (id: string, data: Record<string, unknown>) =>
-    json<{ corrected_data: Record<string, unknown>; validation: { schema_valid: boolean; rules: unknown[] } }>(
+    json<{ corrected_data: Record<string, unknown>; validation: CorrectionValidation }>(
       `/v1/extractions/${seg(id)}/corrections`,
       { method: "PUT", ...body({ data }) },
     ),

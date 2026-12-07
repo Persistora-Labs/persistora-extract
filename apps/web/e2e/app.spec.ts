@@ -53,14 +53,19 @@ test("playground: upload, extract, inspect evidence, correct, export, delete", a
   // Manual correction keeps the original value alongside.
   await page.getByRole("button", { name: "Correct values" }).click();
   await page.getByLabel("customer_name", { exact: true }).fill("Corrected Customer LLC");
+  await page.getByLabel("total_amount", { exact: true }).fill("2100");
   await page.getByRole("button", { name: "Save corrections" }).click();
   await expect(page.getByText("Corrections saved")).toBeVisible();
   await expect(page.getByTestId("field-customer_name")).toContainText("(corrected)");
+  // The screen shows the saved result and checks it again: the total no longer adds up.
+  await expect(page.getByTestId("field-total_amount")).toContainText("2100");
+  await expect(page.getByTestId("rules")).toContainText("failed");
 
   // Downloads.
   const [jsonDl] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download JSON" }).click()]);
   const exported = JSON.parse(fs.readFileSync(await jsonDl.path(), "utf8"));
   expect(exported.data.customer_name).toBe("Corrected Customer LLC");
+  expect(exported.data.total_amount).toBe(2100);
   expect(exported.data.invoice_number).toBe(truth.invoice_number);
   const [csvDl] = await Promise.all([page.waitForEvent("download"), page.getByRole("button", { name: "Download CSV" }).click()]);
   expect(fs.readFileSync(await csvDl.path(), "utf8")).toContain("field,value,status,page");
