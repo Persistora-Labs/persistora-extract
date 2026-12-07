@@ -5,15 +5,17 @@ and short bootstrap keys."""
 
 from __future__ import annotations
 
+import io
 import json
 import threading
+import zipfile
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 import httpx
 import pytest
 
 from persistora_extract.config import Settings
-from persistora_extract.errors import InvalidRequest, ProviderError
+from persistora_extract.errors import InvalidRequest, LimitExceeded, ProviderError
 from tests.conftest import make_client, upload
 
 KEY = "acme-key-0123456789abcdef"
@@ -92,6 +94,78 @@ def test_provider_requests_ignore_proxy_environment(monkeypatch):
     finally:
         target.shutdown()
         proxy.shutdown()
+
+
+# --- 4. ZIP expansion and text limits in office parsers --------------------------------------
+
+
+def _expanding_docx(uncompressed_mb: int) -> bytes:
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("[Content_Types].xml", "<Types/>")
+        zf.writestr("word/document.xml", b" " * (uncompressed_mb * 1024 * 1024))
+    return buf.getvalue()
+
+
+def test_office_zip_expansion_limit_defaults_to_50_mb():
+    from persistora_extract.pipeline import parse_document
+    from persistora_extract.security.filetype import detect_file_type
+
+    assert Settings(_env_file=None).max_zip_uncompressed_mb == 50
+    data = _expanding_docx(60)
+    assert len(data) < 1024 * 1024  # a small upload ...
+    with pytest.raises(LimitExceeded):  # ... that would expand to 60 MB
+        detect_file_type(data, "x.docx")
+    with pytest.raises(LimitExceeded):
+        parse_document(data, "x.docx", Settings(_env_file=None))
+
+
+def _docx_with_text(chars: int) -> bytes:
+    import docx
+
+    document = docx.Document()
+    for _ in range(chars // 100):
+        document.add_paragraph("Lorem ipsum dolor sit amet " * 4)
+    buf = io.BytesIO()
+    document.save(buf)
+    return buf.getvalue()
+
+
+def test_docx_text_limit_stops_before_the_full_document_is_built(monkeypatch):
+    import docx
+
+    from persistora_extract.parsers import ParseOptions
+    from persistora_extract.parsers.office import parse_docx
+
+    data = _docx_with_text(20_000)
+    assert len(parse_docx(data, ParseOptions()).pages[0].text) > 10_000
+
+    def no_full_parse(*_a, **_k):
+        raise AssertionError("python-docx built the whole document")
+
+    monkeypatch.setattr(docx, "Document", no_full_parse)
+    with pytest.raises(LimitExceeded):
+        parse_docx(data, ParseOptions(max_text_chars=5_000))
+    with pytest.raises(LimitExceeded):  # the archive limit is checked again in the parser
+        parse_docx(data, ParseOptions(max_zip_uncompressed=1024))
+
+
+def test_xlsx_text_limit_stops_while_reading():
+    import openpyxl
+
+    from persistora_extract.parsers import ParseOptions
+    from persistora_extract.parsers.office import parse_xlsx
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    for i in range(400):
+        ws.append([f"row {i} description text", i, "more text in this row"])
+    buf = io.BytesIO()
+    wb.save(buf)
+    data = buf.getvalue()
+    assert parse_xlsx(data, ParseOptions()).pages[0].tables
+    with pytest.raises(LimitExceeded):
+        parse_xlsx(data, ParseOptions(max_text_chars=5_000))
 
 
 # --- 7. Model names that end up in a URL path -------------------------------------------------

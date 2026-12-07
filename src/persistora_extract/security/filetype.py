@@ -108,8 +108,11 @@ def _inspect_zip(data: bytes, max_uncompressed: int) -> FileType:
     raise UnsupportedFileType("ZIP archives are not supported; upload the documents individually")
 
 
+DEFAULT_MAX_ZIP_UNCOMPRESSED = 50 * 1024 * 1024
+
+
 def detect_file_type(
-    data: bytes, filename: str | None = None, *, max_zip_uncompressed: int = 200 * 1024 * 1024
+    data: bytes, filename: str | None = None, *, max_zip_uncompressed: int = DEFAULT_MAX_ZIP_UNCOMPRESSED
 ) -> Detection:
     if not data:
         raise EmptyDocument("The uploaded file is empty")

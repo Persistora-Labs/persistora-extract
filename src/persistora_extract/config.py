@@ -48,7 +48,7 @@ class Settings(BaseSettings):
     max_upload_mb: float = 25.0
     max_pages: int = 100
     max_image_pixels: int = 50_000_000
-    max_zip_uncompressed_mb: float = 200.0
+    max_zip_uncompressed_mb: float = 50.0
     max_text_chars: int = 5_000_000
     job_timeout_seconds: int = 300
 
