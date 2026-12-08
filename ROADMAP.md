@@ -16,6 +16,24 @@ The five foundation milestones and the bookkeeping beta are done (details in [CH
 | 5. Public alpha | end-to-end validation, bug fixes, README and screenshots, release notes, v0.1.0-alpha.1 | done |
 | 6. Bookkeeping beta | invoice review and approval, batches, clients, duplicate warnings, accounting CSV, beta stabilisation, v0.1.0-beta.1 | done |
 
+## Production-readiness phase gates
+
+The current plan. Each phase ends only when its gate is met, measured with a real firm, not
+estimated. A phase's engineering work may be built before its gate; it is not done until the gate
+passes.
+
+| Phase | Gate (exit criterion) | Engineering in the phase |
+|---|---|---|
+| **Phase 1** | One invited firm processes 30 permissioned invoices and imports the approved bills into a test company without retyping. Bill counts, amounts, and currencies reconcile. | Hosted home page that leads with the bookkeeping workflow, with **Request a pilot** and a way into the workspace; a sample demo of evidence, correction, approval and export; workspace access by key explained for bookkeepers; the export labelled **generic CSV** until an import is verified; a dedicated pilot deployment, secure key sharing, retention and deletion, and the permissioned benchmark documented ([PILOT_LAUNCH.md](docs/pilot/PILOT_LAUNCH.md), [ACCOUNTING_IMPORT.md](docs/pilot/ACCOUNTING_IMPORT.md)). |
+| **Phase 2** | Two firms complete two reconciled batches each. Target at least 30% less hands-on time. | Named accounts, reviewer attribution, export history, monitoring, and a verified backup restore. |
+| **Phase 3** | A firm onboards using the docs, invites a reviewer, and imports its first batch. Target two pilot renewals. | Staff roles, client-level permissions, tested batch limits, pricing, and support. |
+
+**Where Phase 1 stands:** the engineering is built and tested on fictional invoices (a browser
+test runs access, client, batch, upload, failed-file retry, evidence, correction, approval and
+export on a server with keys on, and checks that a second firm's key reaches none of it). The
+gate is **not met**: no firm has been invited, no permissioned invoice processed and no import
+template received. The real accounting import is the customer acceptance gate.
+
 ## Beta readiness: what is tested, and what is not
 
 Status after the beta stabilisation (released in v0.1.0-beta.1). The evidence and the score are in
@@ -54,7 +72,10 @@ Status words: **built** (implemented and covered by automated tests on fictional
 | Export for accounting | The approved-invoices CSV (unchanged), and a generic accounting CSV with a preview of what is left out and why; custom column mappings by profile file. | **Not verified** with any accounting product's import. No customer import template has been received, so no product-specific mapping exists. No record of what was exported. |
 | Accuracy | Real invoices: **not measured**. On FATURA's 25 held-out generated layouts, field F1 is 97.8%. A private runner scores permissioned pilot batches locally. | No pilot batch has been scored; time savings are unmeasured. See the [report](benchmarks/results/INVOICES.md). |
 
-### Phases
+### Earlier commercial phases
+
+The plan before the production-readiness phase gates above, kept for its sales actions and
+history. Where the two differ, the phase gates above apply.
 
 Each phase ends only when its exit criterion is met. Numbers in exit criteria are measured,
 not estimated.

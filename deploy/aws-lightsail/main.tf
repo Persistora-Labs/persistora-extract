@@ -30,15 +30,17 @@ resource "aws_lightsail_instance" "app" {
 
   # First-boot bootstrap: Docker, the app built from var.app_ref, Caddy with automatic HTTPS.
   user_data = templatefile("${path.module}/templates/bootstrap.sh.tftpl", {
-    compose      = file("${path.module}/server/compose.yml")
-    caddyfile    = file("${path.module}/server/Caddyfile")
-    update_sh    = file("${path.module}/server/update.sh")
-    repo_url     = var.repo_url
-    app_ref      = var.app_ref
-    site_address = join(", ", local.site_hosts)
-    site_host    = join(",", local.site_hosts)
-    api_tenant   = var.api_tenant
-    api_key      = random_password.api_key.result
+    compose         = file("${path.module}/server/compose.yml")
+    caddyfile       = file("${path.module}/server/Caddyfile")
+    update_sh       = file("${path.module}/server/update.sh")
+    repo_url        = var.repo_url
+    app_ref         = var.app_ref
+    site_address    = join(", ", local.site_hosts)
+    site_host       = join(",", local.site_hosts)
+    api_tenant      = var.api_tenant
+    api_key         = random_password.api_key.result
+    pilot_contact   = var.pilot_contact
+    retention_hours = var.retention_hours
   })
 
   add_on {

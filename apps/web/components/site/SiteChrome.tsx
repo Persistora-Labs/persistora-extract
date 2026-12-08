@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 
-import { DB_SITE_URL, LINKS, RELEASE, withBase } from "@/lib/site";
+import { DB_SITE_URL, HOSTED_APP_URL, LINKS, RELEASE, withBase } from "@/lib/site";
 
 /** The Persistora Labs mark, shared with the Persistora DB website. */
 export function Logo({ className = "h-8 w-8" }: { className?: string }) {
@@ -33,7 +33,9 @@ export function GitHubIcon({ className = "h-5 w-5" }: { className?: string }) {
 }
 
 const NAV = [
+  { href: withBase("/#workflow"), label: "How it works" },
   { href: withBase("/#demo"), label: "Demo" },
+  { href: withBase("/#request-pilot"), label: "Pilots" },
   { href: withBase("/quickstart/"), label: "Quickstart" },
   { href: LINKS.docs, label: "Docs" },
   { href: LINKS.benchmarks, label: "Benchmarks" },
@@ -77,8 +79,15 @@ export function SiteHeader() {
             ))}
           </nav>
           <a
+            href={LINKS.hostedSignIn}
+            className="site-focus ml-auto hidden rounded-md border border-slate-300 px-3 py-1.5 text-sm font-medium whitespace-nowrap text-slate-900 hover:bg-slate-50 sm:inline-block md:ml-0"
+            data-testid="site-sign-in"
+          >
+            Workspace sign-in
+          </a>
+          <a
             href={LINKS.repo}
-            className="site-focus ml-auto rounded-md p-2 text-slate-700 hover:bg-slate-100 hover:text-slate-950 md:ml-0"
+            className="site-focus ml-auto rounded-md p-2 text-slate-700 hover:bg-slate-100 hover:text-slate-950 sm:ml-0"
             aria-label="Persistora Extract on GitHub"
           >
             <GitHubIcon />
@@ -102,6 +111,9 @@ export function SiteHeader() {
                 {l.label}
               </a>
             ))}
+            <a href={LINKS.hostedSignIn} onClick={() => setOpen(false)} className="site-focus block rounded px-2 py-2.5 text-base text-slate-800">
+              Workspace sign-in
+            </a>
           </nav>
         )}
         <p className="border-t border-amber-200 bg-amber-50 px-4 py-1.5 text-center text-xs text-amber-950 sm:text-sm" data-testid="release-status">
@@ -231,6 +243,13 @@ export function PublicRouteGuard({ children }: { children: React.ReactNode }) {
             Try a sample invoice
           </a>
         </div>
+        <p className="mt-8 rounded-lg border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-700" data-testid="hosted-workspace-path">
+          <strong className="font-semibold text-slate-900">Invited to a pilot?</strong> Your firm&apos;s workspace is on the hosted service.{" "}
+          <a href={`${HOSTED_APP_URL}${route}/`} className="site-focus rounded-sm font-medium text-indigo-700 underline underline-offset-2">
+            Open {name.toLowerCase().replace(/^the /, "")} in your workspace
+          </a>{" "}
+          and sign in with the access key you were sent.
+        </p>
         <p className="mt-6 text-sm text-slate-500">
           Already running it? Open this page on your server, for example{" "}
           <code className="rounded bg-slate-100 px-1 text-slate-700">http://localhost:8000{route}/</code>.

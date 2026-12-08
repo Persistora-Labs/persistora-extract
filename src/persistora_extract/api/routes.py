@@ -1139,6 +1139,20 @@ def delete_schema(request: Request, schema_id: str, tenant: str = Depends(get_te
 # --- settings, providers, samples ------------------------------------------------------------
 
 
+@router.get("/public-info", tags=["system"])
+def get_public_info(request: Request):
+    """What the public home page may say about this server, without an API key: where to request
+    a pilot (``PERSISTORA_PILOT_CONTACT``), whether workspace pages need a key, the retention period
+    and whether cloud AI calls are blocked. Nothing here is secret or per tenant."""
+    s = state(request).settings
+    return {
+        "pilot_contact": s.pilot_contact_href,
+        "auth_enabled": s.auth_enabled,
+        "retention_hours": s.retention_hours,
+        "local_only": s.local_only,
+    }
+
+
 @router.get("/settings", tags=["system"])
 def get_settings_view(request: Request, _: str = Depends(get_tenant)):
     """Non-secret server configuration, for the web UI's settings page."""

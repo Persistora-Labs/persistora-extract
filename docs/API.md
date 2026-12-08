@@ -61,6 +61,7 @@ Base URL in the examples: `http://localhost:8000`.
 | `GET /v1/templates`, `GET /v1/templates/{name}` | Built-in templates with schema and rules |
 | `POST /v1/schemas`, `GET /v1/schemas`, `GET /v1/schemas/{id}`, `DELETE /v1/schemas/{id}` | Saved custom schemas |
 | `GET /v1/settings` | Effective non-secret settings (limits, local-only, OCR engine) |
+| `GET /v1/public-info` | No API key needed: the pilot contact link (`PERSISTORA_PILOT_CONTACT`, or `null`), `auth_enabled`, `retention_hours`, `local_only`. For the public home page |
 | `GET /v1/providers` | Provider status: configured, blocked by local-only, default model. Never keys. |
 | `GET /v1/samples`, `POST /v1/samples/{name}` | Bundled fictional samples; POST creates a document from one |
 

@@ -175,8 +175,14 @@ def test_clients_batches_and_duplicates_stay_inside_their_tenant(two_tenants):
         f"/v1/batches/{ab['id']}/export?profile=accounting",
         f"/v1/batches/{ab['id']}/export/summary?profile=accounting",
         f"/v1/documents/{ai['document_id']}/content",
+        f"/v1/documents/{ai['document_id']}/pages/1/image",
+        f"/v1/extractions/{ai['extraction_id']}/export?format=csv",
+        f"/v1/extractions/{ai['extraction_id']}/review/export?format=csv",
+        f"/v1/batches/{ab['id']}/export",
     ):
         assert client.get(path, headers=globex).status_code == 404, path
+    # The page preview exists for its own tenant, so the 404 above is the boundary, not a missing file.
+    assert client.get(f"/v1/documents/{ai['document_id']}/pages/1/image", headers=acme).status_code == 200
     r = client.post(
         f"/v1/extractions/{ai['extraction_id']}/review/corrections",
         json={"changes": {"account_code": "6100"}},

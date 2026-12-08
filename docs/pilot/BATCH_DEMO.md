@@ -53,7 +53,7 @@ The same flow runs unattended as the clean-install acceptance test
 | 4:30 | Back to the client → batch "December 2026" → drop `01_larkspur-print_LPP-2041.pdf` again. | "The client sent November's invoice again. It is flagged against the November copy, even though it is another batch." |
 | 4:50 | Open it → **Possible duplicates**: both invoices side by side → "This invoice is a duplicate", reason "already booked in November" → **Record decision**. | "I decide, with a reason; nothing is deleted. It won't go into the accounting file." |
 | 5:20 | November's batch → export box → **Generic accounting CSV**. | "Before I download, it says what's in and what's left out, with every reason: not approved, no account code, the bad scan." |
-| 5:40 | **Download accounting CSV** → open it. | "One row per invoice: supplier, number, dates, currency, amounts, your account code. It's a generic layout; we map it to your system's import template and check a real import together before you rely on it." |
+| 5:40 | **Download generic CSV** → open it. | "One row per invoice: supplier, number, dates, currency, amounts, your account code. It's a generic layout; we map it to your system's import template and check a real import together before you rely on it." |
 | 6:00 | Stop sharing. | "What does your accounting system import, and can you share a past month's invoices so we measure on yours?" Continue with the [pilot interview script](INTERVIEW_SCRIPT.md). |
 
 ## Say only what is true

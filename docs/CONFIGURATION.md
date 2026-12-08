@@ -14,6 +14,7 @@ the defaults from `src/persistora_extract/config.py`.
 | `PERSISTORA_CORS_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Comma-separated origins allowed to call the API from a browser (empty in Docker) |
 | `PERSISTORA_RETENTION_HOURS` | `0` | Delete documents, previews and results after N hours; `0` keeps them |
 | `PERSISTORA_EXPORT_PROFILES_FILE` | none | JSON file with accounting CSV profiles (column mappings) offered next to the built-in generic one; an invalid file stops the server at start. See [exports/ACCOUNTING_CSV.md](exports/ACCOUNTING_CSV.md) |
+| `PERSISTORA_PILOT_CONTACT` | none | Where the public home page's **Request a pilot** button points: an e-mail address (opened as `mailto:`) or an `https://` URL such as a form or booking page. Empty, or any other value, hides the button (an unusable value logs a warning). Public: `GET /v1/public-info` returns it without an API key, with `auth_enabled`, `retention_hours` and `local_only` |
 
 `persistora-extract serve` takes `--host` (default `127.0.0.1`), `--port` (default `8000`) and
 `--web-dir`. The Docker image binds `0.0.0.0` inside the container; Compose publishes it on

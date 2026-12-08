@@ -9,14 +9,34 @@ documents are never sent to a cloud provider without explicit configuration. Set
 
 from __future__ import annotations
 
+import re
 from functools import lru_cache
 from pathlib import Path
 from typing import Literal
+from urllib.parse import urlsplit
 
 from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 MIN_RECOMMENDED_KEY_LENGTH = 16
+
+_EMAIL = re.compile(r"^[A-Za-z0-9.!#$%&'*+/=?^_`{|}~-]+@[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$")
+
+
+def pilot_contact_href(value: str) -> str | None:
+    """A pilot contact as a safe link: ``mailto:<address>`` for an e-mail address, the URL itself
+    for an ``https://`` URL with a host, otherwise None (never ``javascript:`` or another scheme)."""
+    value = value.strip()
+    if not value or len(value) > 500 or any(c.isspace() or ord(c) < 32 for c in value):
+        return None
+    if value.lower().startswith("mailto:"):
+        value = value[len("mailto:") :]
+    if _EMAIL.match(value):
+        return f"mailto:{value}"
+    parts = urlsplit(value)
+    if parts.scheme.lower() == "https" and parts.hostname and not parts.username and not parts.password:
+        return value
+    return None
 
 
 class Settings(BaseSettings):
@@ -56,6 +76,15 @@ class Settings(BaseSettings):
     )
     retention_hours: float = Field(
         default=0, description="Delete documents and results after N hours (0 = never)."
+    )
+
+    # --- public pages ----------------------------------------------------------------------
+    pilot_contact: str = Field(
+        default="",
+        description=(
+            "Where the public home page sends 'Request a pilot': an e-mail address or an https:// URL "
+            "(a form or booking page). Empty hides the button. Shown to anyone who can open the site."
+        ),
     )
 
     # --- limits --------------------------------------------------------------------------
@@ -131,6 +160,11 @@ class Settings(BaseSettings):
         )
 
     @property
+    def pilot_contact_href(self) -> str | None:
+        """``PERSISTORA_PILOT_CONTACT`` as a link (``mailto:`` or ``https://``), or None when unset or unusable."""
+        return pilot_contact_href(self.pilot_contact)
+
+    @property
     def allowed_host_list(self) -> list[str]:
         """Allowed Host names, lower-case and without ports; ``["*"]`` means any host."""
         from .security.http_guard import parse_host_list
@@ -173,6 +207,11 @@ class Settings(BaseSettings):
             warnings.append(
                 "PERSISTORA_API_KEYS is set but PERSISTORA_AUTH_ENABLED=false: authentication is OFF and "
                 "the keys are ignored. Anyone who can reach the server can read and change every document."
+            )
+        if self.pilot_contact.strip() and self.pilot_contact_href is None:
+            warnings.append(
+                "PERSISTORA_PILOT_CONTACT is neither an e-mail address nor an https:// URL, so the "
+                "'Request a pilot' button is hidden."
             )
         short = sorted({t for t, k in self.bootstrap_keys() if len(k) < MIN_RECOMMENDED_KEY_LENGTH})
         if short:

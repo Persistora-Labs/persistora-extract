@@ -58,6 +58,8 @@ export function BatchExport({ batch }: { batch: Batch }) {
   const accounting = profile !== APPROVED && summary.profile;
   const n = summary.rows;
   const chosen = profiles.find((p) => p.name === profile);
+  // "Generic CSV" until a real import of this profile into the firm's accounting product was checked.
+  const verified = !!(chosen?.verified_import ?? summary.profile?.verified_import);
   return (
     <div className="card p-4" data-testid="export-panel" data-profile={profile}>
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -124,7 +126,7 @@ export function BatchExport({ batch }: { batch: Batch }) {
           )}
         </div>
         <button className="btn-primary" onClick={download} disabled={n === 0 || busy} data-testid="download-batch-csv">
-          {busy ? "Preparing…" : accounting ? "Download accounting CSV" : "Download approved CSV"}
+          {busy ? "Preparing…" : accounting ? (verified ? "Download accounting CSV" : "Download generic CSV") : "Download approved CSV"}
         </button>
       </div>
       <p className="mt-2 text-xs text-slate-500" data-testid="export-columns">
@@ -133,6 +135,12 @@ export function BatchExport({ batch }: { batch: Batch }) {
           ? (chosen?.compatibility_note ?? summary.profile?.compatibility_note ?? "")
           : "Our own format, described in docs/exports/APPROVED_INVOICES_CSV.md; not an accounting product's import template."}
       </p>
+      {accounting && !verified && (
+        <p className="mt-1 text-xs font-medium text-amber-900" data-testid="export-unverified">
+          Generic CSV: not yet verified with an import into an accounting product. Map it to your firm&apos;s bill import template and test it in
+          a test company before relying on it.
+        </p>
+      )}
       {accounting && (
         <p className="mt-1 text-xs text-slate-500">
           Required for this export: {(summary.profile?.required ?? []).map((r) => r.replace(/_/g, " ")).join(", ") || "nothing"}. Import the file into

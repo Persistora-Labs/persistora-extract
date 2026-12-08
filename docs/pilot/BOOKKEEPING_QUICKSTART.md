@@ -5,6 +5,12 @@ client's invoices for the month, check and approve what was read, add the accoun
 download one CSV for the accounting system without typing the invoices in again. Everything
 runs locally: no document leaves the machine, and nothing is sent to an AI service.
 
+**In a hosted pilot?** You do not install anything. Open the address your Persistora contact
+sent you, choose **Open your workspace**, and paste the workspace access key you were given
+(once; the browser keeps it until you sign out). Then follow steps 2 to 7 below in the browser.
+Your uploads are stored and processed on that hosted server, not on your computer. How pilots
+are set up: [PILOT_LAUNCH.md](PILOT_LAUNCH.md).
+
 Status, stated plainly:
 
 | | |
@@ -113,7 +119,7 @@ download it shows:
 - any cell written with a leading `'` so a spreadsheet does not run it as a formula;
 - the columns, and the note that this is a generic format.
 
-**Download accounting CSV** gives one row per exported invoice: supplier, invoice number (as
+**Download generic CSV** gives one row per exported invoice: supplier, invoice number (as
 text, leading zeros kept), dates as `YYYY-MM-DD`, currency, amounts with the currency's
 decimals, account code, tax code, description, and the source file. Amounts are never rounded
 or changed to fit. Line items are not exported. Details: [ACCOUNTING_CSV.md](../exports/ACCOUNTING_CSV.md).
@@ -145,8 +151,8 @@ compatible.
 - **Access.** With no API key configured, anyone who can reach the server can use it; it
   listens on `127.0.0.1` (this computer) by default. To share it on an office network, turn on
   keys first: `PERSISTORA_AUTH_ENABLED=true` and create a key with
-  `persistora-extract keys create --tenant firm --name office` (printed once). Enter the key in
-  the web app under **Settings**.
+  `persistora-extract keys create --tenant firm --name office` (printed once). Enter the key on the
+  web app's sign-in page (**Open your workspace**) or under **Settings**.
 - **Clients are not permissions.** Everyone with the firm's key sees all of the firm's clients.
   A separate key and tenant per client keeps clients fully apart (a different tenant cannot see
   or match anything of another), at the cost of switching keys in **Settings**.

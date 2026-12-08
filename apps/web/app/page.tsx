@@ -117,10 +117,73 @@ export default function Home() {
  * no workspace endpoint and offers no upload. Everyone else gets the workspace home page.
  */
 function AppHome() {
-  const { access } = useAccess();
+  const { access, settings } = useAccess();
   if (access === "checking") return null;
   if (access === "signed_out") return <PublicHome hosted />;
+  // A server that requires keys is a hosted or shared workspace: a signed-in bookkeeper starts
+  // from the workflow. A local install without authentication keeps the developer home page.
+  if (access === "workspace" && settings?.auth_enabled) return <WorkspaceHome />;
   return <SelfHostedHome />;
+}
+
+const WORKSPACE_STEPS: { title: string; body: string; href: string; action: string }[] = [
+  { title: "Add the client", body: "One client per company you keep books for, with its default currency.", href: "/clients/", action: "Clients" },
+  {
+    title: "Upload a batch",
+    body: "A batch per client and period. Drop in the month's supplier invoices; failed files show the reason and a retry.",
+    href: "/batches/",
+    action: "Batches",
+  },
+  {
+    title: "Review from the queue",
+    body: "Open the batch: must-fix and check items come first. Each value links to its spot on the page; fix what is wrong.",
+    href: "/batches/",
+    action: "Open a batch",
+  },
+  { title: "Approve", body: "Approve each invoice with your name. A change after approval withdraws it.", href: "/batches/", action: "Open a batch" },
+  {
+    title: "Export",
+    body: "In the batch, download the generic CSV of approved bills. Anything left out is listed with the reason.",
+    href: "/batches/",
+    action: "Open a batch",
+  },
+];
+
+/** The home page of a signed-in user on a server that requires API keys (the hosted service). */
+function WorkspaceHome() {
+  return (
+    <div className="py-10" data-testid="workspace-home">
+      <h1 className="text-3xl font-semibold tracking-tight text-slate-900">Your workspace</h1>
+      <p className="mt-2 max-w-2xl text-slate-600">
+        From a client&apos;s supplier invoices to approved bills, in five steps. Everything you upload here is stored and processed on this
+        server, separately from every other firm.
+      </p>
+      <div className="mt-5 flex flex-wrap gap-3">
+        <Link href="/batches/" className="btn-primary px-5 py-2.5" data-testid="workspace-open-batches">
+          Open batches
+        </Link>
+        <Link href="/clients/" className="btn-secondary px-5 py-2.5">
+          Clients
+        </Link>
+      </div>
+      <ol className="mt-8 grid gap-3 md:grid-cols-5" data-testid="workspace-steps">
+        {WORKSPACE_STEPS.map((s, i) => (
+          <li key={s.title} className="card flex flex-col p-4">
+            <div className="text-xs font-semibold text-brand-600">Step {i + 1}</div>
+            <div className="mt-1 font-medium text-slate-900">{s.title}</div>
+            <p className="mt-1 flex-1 text-sm text-slate-600">{s.body}</p>
+            <Link href={s.href} className="mt-3 text-sm text-brand-700 underline">
+              {s.action}
+            </Link>
+          </li>
+        ))}
+      </ol>
+      <p className="mt-6 text-sm text-slate-600">
+        The export is a generic CSV until an import into your accounting product has been checked with your firm&apos;s template. The developer
+        tools (playground, templates, API) are in the menu.
+      </p>
+    </div>
+  );
 }
 
 function SelfHostedHome() {
