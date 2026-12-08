@@ -1,0 +1,9 @@
+# Terraform working files and state (state holds the generated API key)
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+crash.log
+# Real variable values stay local; terraform.tfvars.example is the template
+*.tfvars
+!terraform.tfvars.example
