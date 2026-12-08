@@ -184,6 +184,8 @@ It runs locally, refuses to write results inside a git repository, and reports p
 accuracy, missing values, wrong values that passed validation, wrong totals that were not
 flagged, extraction time per invoice, the correction rate (from the approved CSV) and manual
 versus assisted time **as timed by the reviewer**. See [benchmarks/README.md](../../benchmarks/README.md#private-pilot-batches).
+For a full pilot of 100–200 invoices, including the review timesheet and the CSV reconciliation
+(`python -m benchmarks.reconcile`) before an import, follow [PILOT_BENCHMARK.md](PILOT_BENCHMARK.md).
 
 ## Known limitations
 

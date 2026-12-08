@@ -221,8 +221,19 @@ python -m benchmarks.pilot --docs D:/pilot/acme-nov --truth D:/pilot/acme-nov-tr
 - **Output:** `results.json` (per invoice: outcome, expected and extracted value, validation
   status) and `REPORT.md`, in `--out`. Both name the customer's files and values.
 
+- **Exact match** for the key fields (vendor, invoice number, currency, tax, total) is reported
+  on its own, next to the normalized accuracy. `--timesheet PATH` writes a blank review
+  timesheet (one row per document) for the reviewer to fill in and pass as `--timings`.
+- **Export reconciliation:** `python -m benchmarks.reconcile` checks exported CSV files (any
+  export profile) against the same truth: accepted rows, duplicates left out, every invoice
+  exported or left out with a reason, values, and totals per currency.
+
+The step-by-step procedure for 100–200 invoices, and what a verified accounting import still
+needs, is [docs/pilot/PILOT_BENCHMARK.md](../docs/pilot/PILOT_BENCHMARK.md).
+
 No pilot batch has been scored yet: there are **no customer results** in this repository, and
-none should be added. Tests use fictional invoices only (`tests/unit/test_pilot_benchmark.py`).
+none should be added. Real-invoice accuracy and accounting import are **pending**. Tests use
+fictional invoices only (`tests/unit/test_pilot_benchmark.py`, `tests/unit/test_reconcile.py`).
 
 ## Metrics
 

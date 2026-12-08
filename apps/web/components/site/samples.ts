@@ -1,8 +1,8 @@
 // Precomputed samples for the public website. The JSON files are written by
 // scripts/build_site_sample.py, which runs the real extraction pipeline (default local
 // settings) on fictional documents bundled with the package. Do not edit them by hand.
-import invoiceResult from "@/site-assets/samples/invoice-classic/result.json";
-import receiptResult from "@/site-assets/samples/receipt-scanned/result.json";
+import invoiceResult from "@/public/samples/invoice-classic/result.json";
+import receiptResult from "@/public/samples/receipt-scanned/result.json";
 
 import type { ExtractionResult } from "@/lib/types";
 

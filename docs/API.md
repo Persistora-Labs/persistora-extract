@@ -26,7 +26,7 @@ Base URL in the examples: `http://localhost:8000`.
 | Method and path | Purpose |
 |---|---|
 | `GET /health` | Liveness: process is up |
-| `GET /ready` | Readiness: database and storage reachable, worker running |
+| `GET /ready` | Readiness: database and storage reachable, and every worker thread alive and not stalled (`checks.worker_threads`); 503 otherwise |
 | `GET /metrics` | Prometheus metrics (requests, latency, jobs) |
 | `POST /v1/documents` | Upload a document (multipart field `file`) → `201` document |
 | `GET /v1/documents` | List documents |

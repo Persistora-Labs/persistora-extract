@@ -156,12 +156,57 @@ def test_a_run_on_fictional_invoices(tmp_path):
     kestrel = next(d for d in report["invoices"] if d["file"] == KESTREL)
     assert kestrel["fields"]["total_amount"] == {
         "outcome": "wrong",
+        "exact": False,
         "expected": 1184.46,
         "extracted": 1184.64,
         "validation": "valid",
         "flagged": False,
     }
+    # Exact-match rates for the key fields: Kestrel's altered total is the one miss.
+    assert s["exact_match_rate"]["total_amount"] == 0.5
+    assert s["exact_match_rate"]["invoice_number"] == 1.0
+    assert set(s["exact_match_rate"]) == {"vendor_name", "invoice_number", "currency", "tax", "total_amount"}
+    assert r["per_field"]["total_amount"]["exact_matches"] == 1
     md = (out / "REPORT.md").read_text(encoding="utf-8")
     assert md.startswith("# Pilot benchmark: test")
     assert "wrong total, not flagged: " + KESTREL in md
     assert "correction rate 50.0%" in md and "(75.0% less)" in md
+    assert "## Exact match, key fields" in md and "| total_amount | 2 | 50.0% (1) |" in md
+
+
+def test_exact_match_is_character_for_character():
+    assert pilot.exact("LPP-2041", "LPP-2041") and pilot.exact(None, None) and pilot.exact("", None)
+    assert not pilot.exact("lpp-2041", "LPP-2041")  # the normalized outcome still counts it correct
+    assert pilot.outcome("lpp-2041", "LPP-2041") == "correct"
+    assert pilot.exact(509.64, 509.64) and not pilot.exact(509.65, 509.64)
+
+
+def test_timesheet_lists_every_document_and_refuses_a_repository(tmp_path):
+    docs = tmp_path / "docs"
+    docs.mkdir()
+    for name in (LARKSPUR, KESTREL):
+        shutil.copy(ACCEPTANCE / name, docs / name)
+    sheet = tmp_path / "sheets" / "timings.csv"
+    assert pilot.main(["--docs", str(docs), "--timesheet", str(sheet)]) == 0
+    lines = sheet.read_text(encoding="utf-8").splitlines()
+    assert lines == [
+        "file,manual_seconds,assisted_seconds,reviewer,notes",
+        f"{LARKSPUR},,,,",
+        f"{KESTREL},,,,",
+    ]
+    # Filled in, it is the --timings input (extra columns are ignored).
+    sheet.write_text(
+        lines[0] + f"\n{LARKSPUR},120,40,Dana,\n{KESTREL},,35,Dana,blurry scan\n", encoding="utf-8"
+    )
+    assert pilot.load_timings(sheet) == {
+        LARKSPUR: {"manual": 120.0, "assisted": 40.0},
+        KESTREL: {"manual": None, "assisted": 35.0},
+    }
+    with pytest.raises(pilot.PilotError, match="never overwritten"):
+        pilot.write_timesheet(docs, sheet)
+    repo = tmp_path / "repo"
+    (repo / ".git").mkdir(parents=True)
+    with pytest.raises(pilot.PilotError, match="inside the git work tree"):
+        pilot.write_timesheet(docs, repo / "timings.csv")
+    with pytest.raises(SystemExit):
+        pilot.main(["--docs", str(docs)])  # --truth and --out are required without --timesheet

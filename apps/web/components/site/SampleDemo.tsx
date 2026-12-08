@@ -21,6 +21,20 @@ function domId(prefix: string, path: string): string {
   return `${prefix}-${path.replace(/[^A-Za-z0-9_-]/g, "_")}`;
 }
 
+/**
+ * Why a reviewer should check this value, as the review screen flags it: the extractor's own
+ * doubts, a failed check, or a low heuristic quality score on a value that passed validation.
+ */
+function reviewReason(f: FieldResult): string | null {
+  if (f.status !== "extracted") return null;
+  const status = f.validation?.status;
+  if (status === "invalid" || status === "rule_failed") return "A validation check failed on this value.";
+  if (f.quality?.level === "low") {
+    return `The heuristic quality score is low (${f.quality.score.toFixed(2)}, ${f.quality.signals.join(", ")}). In the workspace, the review screen marks this field "low quality: check" and a reviewer confirms or corrects it against the page before approving.`;
+  }
+  return null;
+}
+
 function typeOf(s: JsonSchema | undefined): string {
   const t = s?.type;
   if (Array.isArray(t)) return t.find((x) => x !== "null") ?? "string";
@@ -42,6 +56,7 @@ export function SampleDemo() {
 
   const byPath = useMemo(() => Object.fromEntries(r.fields.map((f) => [f.path, f])), [r.fields]);
   const scalars = r.fields.filter((f) => !f.path.includes("["));
+  const toReview = scalars.filter((f) => reviewReason(f) !== null);
   const tables = Object.entries(r.schema.properties ?? {}).filter(
     ([, s]) => typeOf(s) === "array" && typeOf(s.items) === "object",
   );
@@ -126,6 +141,11 @@ export function SampleDemo() {
             <span className="pill bg-slate-100 text-slate-700">
               {v.summary.rules_passed} of {v.rules.length} checks passed
             </span>
+            {toReview.length > 0 && (
+              <span className="pill bg-amber-100 text-amber-900" data-testid="sample-needs-review-count">
+                {toReview.length} {toReview.length === 1 ? "field needs" : "fields need"} review
+              </span>
+            )}
             <span className="pill bg-slate-100 text-slate-700">{r.extraction.mode} engine · no AI model</span>
             {r.document.ocr_used && <span className="pill bg-violet-50 text-violet-700">OCR · {r.document.ocr_engine}</span>}
           </div>
@@ -160,6 +180,11 @@ export function SampleDemo() {
                       {f.path === HINT_FIELD && selected === null && (
                         <span className="pill shrink-0 bg-indigo-600 text-white" data-testid="try-this">
                           Try this
+                        </span>
+                      )}
+                      {reviewReason(f) && (
+                        <span className="pill shrink-0 bg-amber-100 text-amber-900" data-testid={`needs-review-${f.path}`}>
+                          Needs review
                         </span>
                       )}
                       {f.status === "extracted" && f.quality && (
@@ -300,8 +325,14 @@ function EvidenceDetail({ sample, field }: { sample: Sample; field: FieldResult 
       </p>
     );
   }
+  const reason = reviewReason(field);
   return (
     <div className="space-y-3" data-testid="evidence-detail">
+      {reason && (
+        <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950" data-testid="review-reason">
+          <strong className="font-semibold">Needs review.</strong> {reason}
+        </p>
+      )}
       {ev?.bbox && page?.width && page?.height && (
         <EvidenceLoupe
           src={pageImage(sample.id, page.number)}

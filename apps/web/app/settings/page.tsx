@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { ErrorBox, Notice, PageHeader } from "@/components/ui";
+import { refreshAccess } from "@/lib/access";
 import { api, apiBase, apiKey, errorText, setApiBase, setApiKey } from "@/lib/api";
 import type { ServerSettings } from "@/lib/types";
 
@@ -43,6 +44,7 @@ export default function SettingsPage() {
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
     test();
+    void refreshAccess();
   }
 
   return (

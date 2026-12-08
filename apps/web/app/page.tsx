@@ -7,6 +7,7 @@ import { useState } from "react";
 import { JobStatus } from "@/components/JobStatus";
 import { ResultViewer } from "@/components/ResultViewer";
 import { ErrorBox, Reconnecting } from "@/components/ui";
+import { useAccess } from "@/lib/access";
 import { api, errorText } from "@/lib/api";
 import { useAsync, useExtraction } from "@/lib/hooks";
 import { PUBLIC_SITE } from "@/lib/site";
@@ -107,7 +108,19 @@ const COMPARISON: { row: string; ours: string; cloud: string; hosted: string; os
 
 export default function Home() {
   // The public website has no API: it shows a precomputed sample instead of running one.
-  return PUBLIC_SITE ? <PublicHome /> : <SelfHostedHome />;
+  return PUBLIC_SITE ? <PublicHome /> : <AppHome />;
+}
+
+/**
+ * The self-hosted app's home page. A visitor the server does not let in (authentication on, no
+ * valid API key in this browser) gets the public home page with the precomputed sample: it calls
+ * no workspace endpoint and offers no upload. Everyone else gets the workspace home page.
+ */
+function AppHome() {
+  const { access } = useAccess();
+  if (access === "checking") return null;
+  if (access === "signed_out") return <PublicHome hosted />;
+  return <SelfHostedHome />;
 }
 
 function SelfHostedHome() {
@@ -282,8 +295,8 @@ function SelfHostedHome() {
           </h2>
           <ul className="mt-3 list-disc space-y-1 pl-5 text-sm text-slate-700">
             <li>Benchmarks on more licensed public datasets (real invoices next), and on local models</li>
-            <li>Review queue for low-quality fields, with an audit trail of corrections</li>
-            <li>Webhooks, batch processing and S3-compatible storage</li>
+            <li>Accounting import checked against a pilot firm&apos;s own template (QuickBooks Online or Xero bills)</li>
+            <li>Webhooks and S3-compatible storage</li>
             <li>Integrations: MCP server, LangChain and LlamaIndex loaders, n8n node</li>
             <li>More formats: multi-page TIFF, WebP, PPTX, email</li>
           </ul>
@@ -308,6 +321,7 @@ function SelfHostedHome() {
         <ul className="mt-3 grid gap-2 text-sm text-slate-700 md:grid-cols-2">
           <li>✓ Native and scanned PDF, PNG and JPEG; DOCX, XLSX, CSV, TXT and HTML.</li>
           <li>✓ Templates for invoices, receipts, purchase orders and six more document types.</li>
+          <li>✓ Batches per client with a review queue, duplicate warnings, approval and approved or accounting CSV export.</li>
           <li>✓ Accuracy is measured on synthetic documents and on one public set of real receipts (CORD v2, overall F1 56%); expect lower accuracy on unseen layouts.</li>
           <li>✓ Quality scores are heuristics, not calibrated probabilities.</li>
           <li>✗ No handwriting recognition, no multi-language OCR tuning yet.</li>

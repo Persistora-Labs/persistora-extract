@@ -38,7 +38,8 @@ function flatten(dir) {
 }
 flatten(OUT);
 
-// Website-only files (the precomputed samples and the favicon) live in site-assets/ rather than
-// public/, so the self-hosted build and the release wheels do not carry them.
+// Website-only files (the favicon and the social preview) live in site-assets/ rather than public/,
+// so the self-hosted build and the release wheels do not carry them. The precomputed samples are in
+// public/samples: a hosted server shows them to signed-out visitors (components/site/PublicHome.tsx).
 cpSync(path.resolve("site-assets"), OUT, { recursive: true });
 console.log(`Public website exported to ${path.relative(process.cwd(), OUT)}/ (base path ${env.PERSISTORA_BASE_PATH})`);

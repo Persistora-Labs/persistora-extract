@@ -1,13 +1,14 @@
-"""Regenerate the precomputed samples shown on the public website.
+"""Regenerate the precomputed samples shown on the public website and the hosted home page.
 
-The website (GitHub Pages) has no backend, so its interactive sample is a precomputed
+The website (GitHub Pages) has no backend, and a hosted server shows signed-out visitors the
+same page without giving them access to its API, so the interactive sample is a precomputed
 example: this script runs the real extraction pipeline with default local settings
 (deterministic engine, bundled RapidOCR, no AI provider) on fictional sample documents
 that ship with the package, and writes for each sample:
 
-    apps/web/site-assets/samples/<name>/result.json   full ``run_extraction`` output (drives the page)
-    apps/web/site-assets/samples/<name>/export.json   the JSON export, as "Download JSON" returns it
-    apps/web/site-assets/samples/<name>/page-<n>.png  page previews, rendered like the worker does
+    apps/web/public/samples/<name>/result.json   full ``run_extraction`` output (drives the page)
+    apps/web/public/samples/<name>/export.json   the JSON export, as "Download JSON" returns it
+    apps/web/public/samples/<name>/page-<n>.png  page previews, rendered like the worker does
 
 Run from the repository root:
 
@@ -25,7 +26,7 @@ from pathlib import Path
 from typing import Any
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "apps" / "web" / "site-assets" / "samples"
+OUT = ROOT / "apps" / "web" / "public" / "samples"
 
 # (sample name in src/persistora_extract/samples, template)
 SAMPLES: list[tuple[str, str]] = [

@@ -29,8 +29,12 @@ reviewer changed at least one value) and checks the approved values against the 
 
 ``--timings`` (optional): times a reviewer measured, CSV with ``file``, ``manual_seconds``
 (typing the invoice in by hand) and ``assisted_seconds`` (reviewing it in Persistora Extract).
-Either may be empty. The runner never times review itself and never estimates a saving: it
-reports only what was measured, and how many invoices each figure rests on.
+Either may be empty; other columns (reviewer, notes) are ignored. The runner never times review
+itself and never estimates a saving: it reports only what was measured, and how many invoices
+each figure rests on. ``--timesheet PATH`` writes a blank sheet with one row per document in
+``--docs`` for the reviewer to fill in, and exits:
+
+    python -m benchmarks.pilot --docs D:/pilot/acme-nov --timesheet D:/pilot/acme-nov-timings.csv
 
 Outputs, in ``--out``: ``results.json`` (per invoice: outcome per field, the expected and the
 extracted value, validation status) and ``REPORT.md`` (aggregates). Both contain the
@@ -63,6 +67,8 @@ FIELDS = [
     "tax",
     "total_amount",
 ]
+# The values a bookkeeper must not get wrong: reported as exact-match rates on their own.
+KEY_FIELDS = ["vendor_name", "invoice_number", "currency", "tax", "total_amount"]
 AMOUNTS = ("subtotal", "tax", "total_amount")
 DATES = ("invoice_date", "due_date")
 ALIASES = {"supplier": "vendor_name", "supplier_name": "vendor_name", "tax_amount": "tax"}
@@ -228,6 +234,12 @@ def documents(folder: Path) -> list[Path]:
 # --- extraction and scoring -----------------------------------------------------------------
 
 
+def exact(pred: Any, truth: Any) -> bool:
+    """Character for character (amounts as numbers); both empty counts as a match."""
+    pred = None if pred in ("", []) else pred
+    return values_equal(pred, truth, exact=True)
+
+
 def outcome(pred: Any, truth: Any) -> str:
     """correct | wrong | missing | spurious | absent (neither the truth nor the extractor has a value)."""
     pred = None if pred in ("", []) else pred
@@ -254,6 +266,7 @@ def score(result: dict[str, Any], truth: dict[str, Any]) -> dict[str, Any]:
         info = by_path.get(name) or {}
         fields[name] = {
             "outcome": outcome(pred.get(name), truth[name]),
+            "exact": exact(pred.get(name), truth[name]),
             "expected": truth[name],
             "extracted": pred.get(name),
             "validation": (info.get("validation") or {}).get("status"),
@@ -329,9 +342,12 @@ def aggregate(invoices: list[dict[str, Any]], approved: dict | None, timings: di
         t = _tally(rows)
         overall.merge(t)
         wrong = [r for r in rows if r["outcome"] == "wrong"]
+        exact_matches = sum(1 for r in rows if r.get("exact"))
         per_field[f] = {
             **t.metrics(),
             "scored": len(rows),
+            "exact_matches": exact_matches,
+            "exact_match_rate": _rate(exact_matches, len(rows)),
             "accuracy": _rate(sum(1 for r in rows if r["outcome"] in ("correct", "absent")), len(rows)),
             "missing": sum(1 for r in rows if r["outcome"] == "missing"),
             "wrong": len(wrong),
@@ -361,6 +377,7 @@ def aggregate(invoices: list[dict[str, Any]], approved: dict | None, timings: di
             1 for d in ok if all(v["outcome"] in ("correct", "absent") for v in d["fields"].values())
         ),
         "wrong_values_passed_validation": sum(f["wrong_passed_validation"] for f in per_field.values()),
+        "exact_match_rate": {f: per_field[f]["exact_match_rate"] for f in KEY_FIELDS if f in per_field},
         "wrong_totals": len(wrong_totals),
         "wrong_totals_not_flagged": [
             d["file"]
@@ -547,6 +564,20 @@ def markdown(report: dict[str, Any]) -> str:
         f"- Extraction time per invoice: median {_n(r['extraction_seconds'].get('median'))} s, "
         f"p95 {_n(r['extraction_seconds'].get('p95'))} s",
         "",
+        "## Exact match, key fields",
+        "",
+        "| Field | Scored | Exact match | Accuracy (normalized) | Wrong, passed validation |",
+        "|---|---:|---:|---:|---:|",
+        *[
+            f"| {f} | {m['scored']} | {_pct(m['exact_match_rate'])} ({m['exact_matches']}) | {_pct(m['accuracy'])} | "
+            f"{m['wrong_passed_validation']} |"
+            for f, m in ((f, r["per_field"][f]) for f in KEY_FIELDS if f in r["per_field"])
+        ],
+        "",
+        "Exact match: the extracted value equals the confirmed one character for character (amounts "
+        "as numbers), or both are empty. Normalized accuracy also accepts differences in case, spacing "
+        "and punctuation. A field without a column in the truth file is not listed.",
+        "",
         "## Per field",
         "",
         "| Field | Scored | Accuracy | Precision | Recall | F1 | Missing | Wrong | Spurious | Wrong, passed validation |",
@@ -618,11 +649,39 @@ def markdown(report: dict[str, Any]) -> str:
     return "\n".join(lines) + "\n"
 
 
+TIMESHEET_HEADER = ["file", "manual_seconds", "assisted_seconds", "reviewer", "notes"]
+
+
+def write_timesheet(docs: Path, path: Path, *, fictional_docs: bool = False) -> int:
+    """A blank review timesheet: one row per document, for a reviewer to fill in (--timings)."""
+    tree = git_work_tree(path.parent if not path.exists() else path)
+    if tree is not None and not fictional_docs:
+        raise PilotError(
+            f"the timesheet {path} is inside the git work tree {tree}. It names a customer's documents: "
+            "write it outside any repository."
+        )
+    if path.exists():
+        raise PilotError(f"{path} exists already; a timesheet is never overwritten")
+    files = documents(docs)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.open("w", encoding="utf-8", newline="") as f:
+        w = csv.writer(f, lineterminator="\n")
+        w.writerow(TIMESHEET_HEADER)
+        for p in files:
+            w.writerow([p.name, "", "", "", ""])
+    return len(files)
+
+
 def main(argv: list[str] | None = None) -> int:
     ap = argparse.ArgumentParser(prog="python -m benchmarks.pilot", description=__doc__.split("\n\n")[0])
     ap.add_argument("--docs", type=Path, required=True, help="folder with the pilot invoices")
-    ap.add_argument("--truth", type=Path, required=True, help="confirmed values, CSV or JSON")
-    ap.add_argument("--out", type=Path, required=True, help="results directory, outside any git work tree")
+    ap.add_argument("--truth", type=Path, help="confirmed values, CSV or JSON (required unless --timesheet)")
+    ap.add_argument(
+        "--out", type=Path, help="results directory, outside any git work tree (required unless --timesheet)"
+    )
+    ap.add_argument(
+        "--timesheet", type=Path, help="write a blank review timesheet for --docs to this CSV and exit"
+    )
     ap.add_argument("--label", default="", help="a name for the run, e.g. the customer and month")
     ap.add_argument("--approved", type=Path, help="the batch's approved CSV, for the correction rate")
     ap.add_argument(
@@ -633,6 +692,16 @@ def main(argv: list[str] | None = None) -> int:
     )
     ap.add_argument("-v", "--verbose", action="store_true")
     a = ap.parse_args(argv)
+    if a.timesheet:
+        n = write_timesheet(a.docs, a.timesheet, fictional_docs=a.fictional_docs)
+        print(
+            f"Timesheet for {n} documents: {a.timesheet}. Per invoice, enter the seconds it took to type it in "
+            "by hand (manual_seconds) and to check it in Persistora Extract (assisted_seconds), from opening the "
+            "invoice to approving it; leave a cell empty when not measured. Then pass it as --timings."
+        )
+        return 0
+    if a.truth is None or a.out is None:
+        ap.error("--truth and --out are required (unless --timesheet)")
     report = run(
         a.docs,
         a.truth,
