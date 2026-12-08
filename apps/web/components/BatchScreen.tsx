@@ -18,6 +18,7 @@ const QUEUE: Record<BatchQueue, [string, string]> = {
   ready: ["Ready to approve", "Every value passes the checks."],
   processing: ["Processing", "Being read now."],
   approved: ["Approved", "Included in the batch export."],
+  removed: ["Removed", "The document was deleted; the file is left out of the export."],
 };
 
 const STATE: Record<BatchItemState, [string, string]> = {
@@ -169,6 +170,11 @@ export function BatchScreen({
           <span className="pill bg-red-50 text-red-700" data-testid="count-failed">
             {c.failed} failed
           </span>
+          {(c.removed ?? 0) > 0 && (
+            <span className="pill bg-slate-100 text-slate-600" data-testid="count-removed">
+              {c.removed} removed
+            </span>
+          )}
           <span className="pill bg-slate-100 text-slate-700" data-testid="count-not-approved">
             {c.not_approved} not approved
           </span>

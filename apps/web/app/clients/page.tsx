@@ -164,7 +164,21 @@ function ClientDetail({ id }: { id: string }) {
     }
   }
 
+  async function remove() {
+    if (!window.confirm(`Delete the client "${c?.name ?? id}"? This cannot be undone.`)) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await api.deleteClient(id);
+      router.push("/clients/");
+    } catch (err) {
+      setError(errorText(err));
+      setBusy(false);
+    }
+  }
+
   if (!c) return client.error ? <ErrorBox>{client.error}</ErrorBox> : <Spinner label="Loading client…" />;
+  const hasBatches = (batches.data?.length ?? c.batches) > 0;
   const changed = edit && (edit.name.trim() !== c.name || edit.system.trim() !== (c.accounting_system ?? "") || edit.currency.trim() !== (c.default_currency ?? ""));
   return (
     <div className="space-y-4" data-testid="client-detail">
@@ -172,6 +186,15 @@ function ClientDetail({ id }: { id: string }) {
         <Link className="btn-secondary" href="/clients/">
           All clients
         </Link>
+        <button
+          className="btn-secondary text-red-700"
+          onClick={remove}
+          disabled={busy || hasBatches}
+          title={hasBatches ? "Delete or move this client's batches first" : undefined}
+          data-testid="delete-client"
+        >
+          Delete client
+        </button>
       </PageHeader>
 
       <form className="card p-4" onSubmit={createBatch}>

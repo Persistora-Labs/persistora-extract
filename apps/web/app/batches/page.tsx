@@ -148,15 +148,38 @@ function BatchClient({ id, onChange }: { id: string; onChange: () => void }) {
 }
 
 function BatchDetail({ id, item }: { id: string; item: string | null }) {
+  const router = useRouter();
   const batch = useAsync(() => api.batch(id), [id]);
   const [changes, setChanges] = useState(0);
+  const [error, setError] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState(false);
+
+  async function remove() {
+    const files = batch.data?.counts.files ?? 0;
+    const what = files ? ` and its ${files} file${files === 1 ? "" : "s"}, with every review and approval` : "";
+    if (!window.confirm(`Delete the batch "${batch.data?.name ?? id}"${what}? This cannot be undone.`)) return;
+    setDeleting(true);
+    setError(null);
+    try {
+      await api.deleteBatch(id);
+      router.push(batch.data?.client_id ? `/clients/?id=${batch.data.client_id}` : "/batches/");
+    } catch (e) {
+      setError(errorText(e));
+      setDeleting(false);
+    }
+  }
+
   return (
     <div>
       <PageHeader title={batch.data?.name ?? "Batch"}>
         <Link className="btn-secondary" href="/batches/">
           All batches
         </Link>
+        <button className="btn-secondary text-red-700" onClick={remove} disabled={deleting || !batch.data} data-testid="delete-batch">
+          Delete batch
+        </button>
       </PageHeader>
+      <ErrorBox>{error}</ErrorBox>
       <BatchClient id={id} onChange={() => setChanges((n) => n + 1)} />
       <BatchScreen id={id} focusItem={item} refresh={changes}>
         {(b) => <BatchExport batch={b} />}

@@ -17,7 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from .. import accounting, batches, review
-from ..db import Batch, BatchItem, Client, Extraction, ReviewEvent, as_utc, utcnow
+from ..db import Batch, BatchItem, Client, Document, Extraction, ReviewEvent, as_utc, utcnow
 from ..errors import Conflict, InvalidRequest, NotFound, PersistoraError
 from ..pipeline import ExtractionSpec
 from ..security.filetype import detect_file_type
@@ -25,7 +25,7 @@ from ..security.limits import check_upload_size, sanitize_filename
 from . import workspace
 from .client_routes import get_client
 from .deps import decode_cursor, encode_cursor, get_tenant, state
-from .routes import CHUNK, new_document
+from .routes import CHUNK, new_document, remove_documents
 from .schemas import BatchCreate, BatchPositionIn, BatchUpdate, ErrorResponse, Page
 
 router = APIRouter(
@@ -234,6 +234,38 @@ def update_batch(request: Request, batch_id: str, body: BatchUpdate, tenant: str
         b.updated_at = utcnow()
         s.commit()
         return batch_out(s, tenant, b)
+
+
+@router.delete("/batches/{batch_id}", status_code=204)
+def delete_batch(request: Request, batch_id: str, tenant: str = Depends(get_tenant)):
+    """Delete a batch with every file uploaded to it: the stored documents, their extractions,
+    reviews and approvals. Files still processing are stopped. Other batches are not touched;
+    an invoice that was flagged as a duplicate of one of these files no longer is."""
+    st = state(request)
+    with st.Session() as s:
+        b = _batch(s, tenant, batch_id)
+        items = list(s.scalars(select(BatchItem).where(BatchItem.batch_id == b.id)).all())
+        doc_ids = {it.document_id for it in items if it.document_id}
+        # A document is only ever uploaded to one batch; keep any another batch still lists.
+        shared = set(
+            s.scalars(
+                select(BatchItem.document_id).where(
+                    BatchItem.document_id.in_(doc_ids), BatchItem.batch_id != b.id
+                )
+            ).all()
+        )
+        docs = list(
+            s.scalars(
+                select(Document).where(Document.id.in_(doc_ids - shared), Document.tenant_id == tenant)
+            ).all()
+        )
+        for it in items:
+            s.delete(it)
+        s.flush()
+        remove_documents(st, s, tenant, docs)
+        s.delete(b)
+        s.commit()
+    return Response(status_code=204)
 
 
 @router.post(

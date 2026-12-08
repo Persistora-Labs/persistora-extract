@@ -58,6 +58,7 @@ def test_batch_queue_retry_and_resume(settings):
             "files": 4,
             "processing": 0,
             "failed": 2,
+            "removed": 0,
             "approved": 0,
             "not_approved": 2,
             "with_issues": 1,

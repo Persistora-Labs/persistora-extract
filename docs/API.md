@@ -48,9 +48,11 @@ Base URL in the examples: `http://localhost:8000`.
 | `GET /v1/extractions/{id}/review/export?format=csv\|json` | Approved values only; `409 approval_required` until approved |
 | `DELETE /v1/extractions/{id}` | Delete one extraction |
 | `POST /v1/clients`, `GET /v1/clients`, `GET /v1/clients/{id}`, `PATCH /v1/clients/{id}` | Client workspaces of a firm: create `{"name", "accounting_system", "default_currency"}`, list, read, change |
+| `DELETE /v1/clients/{id}` | Delete a client without batches; `409 client_has_batches` (with `details.batches`) until its batches are deleted or moved |
 | `POST /v1/batches`, `GET /v1/batches?client_id=`, `GET /v1/batches/{id}`, `PATCH /v1/batches/{id}` | Batches of invoices: create `{"name": "...", "client_id": "cli_..."}` (client optional), list (all, one client's, or `client_id=none`), one batch with its items in review-queue order, counts and the next item to review; rename or move to a client |
 | `POST /v1/batches/{id}/files` | Add one file (multipart `file`); `201` with the item, or `200` and `Batch-Duplicate: true` if the same content is already in the batch. A refused file is listed with its error. |
-| `GET /v1/batches/{id}/items/{item_id}` | One item of a batch |
+| `DELETE /v1/batches/{id}` | Delete the batch with every file uploaded to it: stored documents, extractions, reviews and approvals. Files still processing are stopped; other batches are not touched |
+| `GET /v1/batches/{id}/items/{item_id}` | One item of a batch. A file whose document was deleted stays listed with state and queue `removed`, is counted in `counts.removed` (not `failed`) and is left out of exports |
 | `POST /v1/batches/{id}/items/{item_id}/retry` | Extract a failed file again; `409 not_retryable` otherwise |
 | `PUT /v1/batches/{id}/position` | Remember the item the reviewer opened last `{"item_id": "bit_..."}` |
 | `GET /v1/batches/{id}/export/summary?profile=` | What the batch export would hold: approved rows and every file left out, with the reason; with `profile=accounting` also counts, every reason, the columns and the cells protected against formulas |
