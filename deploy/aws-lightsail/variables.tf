@@ -41,7 +41,13 @@ variable "app_ref" {
 }
 
 variable "domain" {
-  description = "Host name the site is served on. Empty = <static-ip>.sslip.io, which needs no DNS setup. Point an A record at the static IP before setting it."
+  description = "Host name the site is served on, e.g. extract.example.com. The <static-ip>.sslip.io name keeps working as well. Empty = sslip.io only."
+  type        = string
+  default     = ""
+}
+
+variable "dns_zone" {
+  description = "Route 53 hosted zone (e.g. example.com) in which Terraform creates the A record for domain. Empty = manage DNS yourself: point an A record at static_ip."
   type        = string
   default     = ""
 }

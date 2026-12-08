@@ -1,5 +1,8 @@
 locals {
-  site_host    = var.domain != "" ? lower(var.domain) : "${replace(aws_lightsail_static_ip.app.ip_address, ".", "-")}.sslip.io"
+  sslip_host = "${replace(aws_lightsail_static_ip.app.ip_address, ".", "-")}.sslip.io"
+  # Every name the site answers to: the custom domain first (when set), the sslip.io name always.
+  site_hosts   = distinct(compact([lower(var.domain), local.sslip_host]))
+  site_host    = local.site_hosts[0]
   ssh_key_path = pathexpand(var.ssh_public_key_path)
 }
 
@@ -32,8 +35,8 @@ resource "aws_lightsail_instance" "app" {
     update_sh    = file("${path.module}/server/update.sh")
     repo_url     = var.repo_url
     app_ref      = var.app_ref
-    site_address = local.site_host
-    site_host    = local.site_host
+    site_address = join(", ", local.site_hosts)
+    site_host    = join(",", local.site_hosts)
     api_tenant   = var.api_tenant
     api_key      = random_password.api_key.result
   })
@@ -124,4 +127,49 @@ resource "aws_budgets_budget" "monthly" {
     notification_type          = "ACTUAL"
     subscriber_email_addresses = [var.budget_email]
   }
+}
+
+# --- custom domain -----------------------------------------------------------------------------
+
+# The Route 53 hosted zone of var.dns_zone (registering a domain in Route 53 creates it).
+data "aws_route53_zone" "site" {
+  count        = var.dns_zone != "" ? 1 : 0
+  name         = var.dns_zone
+  private_zone = false
+}
+
+resource "aws_route53_record" "site" {
+  count   = var.dns_zone != "" && var.domain != "" ? 1 : 0
+  zone_id = data.aws_route53_zone.site[0].zone_id
+  name    = lower(var.domain)
+  type    = "A"
+  ttl     = 300
+  records = [aws_lightsail_static_ip.app.ip_address]
+}
+
+# Keeps the server's host names in step with var.domain: rewrites SITE_ADDRESS and
+# PERSISTORA_ALLOWED_HOSTS in /opt/persistora/.env and restarts the containers. Runs over SSH, so the
+# address Terraform runs from must be in ssh_allowed_cidrs. Caddy fetches the new certificate itself.
+resource "terraform_data" "site_hosts" {
+  triggers_replace = [aws_lightsail_instance.app.arn, join(",", local.site_hosts)]
+
+  connection {
+    type        = "ssh"
+    host        = aws_lightsail_static_ip.app.ip_address
+    user        = "ubuntu"
+    private_key = file(trimsuffix(local.ssh_key_path, ".pub"))
+    timeout     = "5m"
+  }
+
+  provisioner "remote-exec" {
+    inline = [
+      "cloud-init status --wait >/dev/null || true",
+      "test -f /opt/persistora/.bootstrapped",
+      "sudo sed -i 's|^SITE_ADDRESS=.*|SITE_ADDRESS=${join(", ", local.site_hosts)}|' /opt/persistora/.env",
+      "sudo sed -i 's|^PERSISTORA_ALLOWED_HOSTS=.*|PERSISTORA_ALLOWED_HOSTS=${join(",", local.site_hosts)},localhost,127.0.0.1|' /opt/persistora/.env",
+      "cd /opt/persistora && sudo docker compose up -d",
+    ]
+  }
+
+  depends_on = [aws_lightsail_static_ip_attachment.app, aws_route53_record.site]
 }

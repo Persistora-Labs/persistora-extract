@@ -42,11 +42,20 @@ terraform output -raw api_key                  # enter on the site's Settings pa
 The first boot builds the image on the server and takes about 10 minutes. Progress:
 `ssh … sudo tail -f /var/log/persistora-bootstrap.log`.
 
-Without `domain`, the site is `https://<static-ip-with-dashes>.sslip.io` (no DNS needed). To use your
-own name, add an A record pointing at `terraform output static_ip`, then on the server set
-`SITE_ADDRESS` and add the name to `PERSISTORA_ALLOWED_HOSTS` in `/opt/persistora/.env` and run
-`sudo docker compose -f /opt/persistora/compose.yml up -d`. Set `domain` in `terraform.tfvars` too so the
-outputs match (the server's first-boot script is never re-run: see below).
+Without `domain`, the site is `https://<static-ip-with-dashes>.sslip.io` (no DNS needed).
+
+### Custom domain
+
+```hcl
+domain   = "extract.example.com"
+dns_zone = "example.com"   # Route 53 hosted zone; leave empty if DNS is elsewhere
+```
+
+`terraform apply` then creates the A record in Route 53 (with `dns_zone`) and, over SSH, updates
+`SITE_ADDRESS` and `PERSISTORA_ALLOWED_HOSTS` in `/opt/persistora/.env` and restarts the containers;
+Caddy fetches the certificate for the new name. The sslip.io name keeps working. DNS elsewhere: leave
+`dns_zone` empty and point an A record for `domain` at `terraform output static_ip` first. The SSH step
+needs the address you run Terraform from in `ssh_allowed_cidrs`.
 
 ## Deploy a new version
 
