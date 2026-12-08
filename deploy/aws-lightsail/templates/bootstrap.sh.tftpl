@@ -1,6 +1,8 @@
-#!/bin/bash
 # First-boot bootstrap of the Persistora Extract server (Lightsail user data, rendered by Terraform).
-# Log: /var/log/persistora-bootstrap.log
+# Lightsail appends user data to its own /bin/sh script, so this part must be POSIX sh: it writes the
+# real bootstrap to a file and runs it with bash. Log: /var/log/persistora-bootstrap.log
+cat > /root/persistora-bootstrap.sh <<'PERSISTORA_BOOTSTRAP_EOF'
+#!/bin/bash
 set -euxo pipefail
 exec > /var/log/persistora-bootstrap.log 2>&1
 export DEBIAN_FRONTEND=noninteractive
@@ -47,3 +49,6 @@ umask 022
 
 ./update.sh '${app_ref}'
 touch /opt/persistora/.bootstrapped
+PERSISTORA_BOOTSTRAP_EOF
+chmod 0700 /root/persistora-bootstrap.sh
+bash /root/persistora-bootstrap.sh

@@ -21,6 +21,10 @@ Port 8000 is never published: only Caddy reaches the app, which therefore trusts
 - Terraform ≥ 1.6 and the AWS CLI, with a profile (default `persistora`) that may use Lightsail.
   If the account belongs to an AWS Organization, its service control policies must allow
   `lightsail:*` (and `budgets:*` for the alert).
+- Accounts made with **Sign up for AWS (new)** ("projects") may create resources only in their
+  home Region, picked from the contact address (us-east-2, eu-north-1 or ap-southeast-2; see AWS
+  Settings → Project → Overview → Additional Info). Set `region` to it: us-east-1 and us-west-2 only
+  allow a few read-only calls there.
 - An SSH key pair at `~/.ssh/persistora-lightsail` (`ssh-keygen -t ed25519 -f ~/.ssh/persistora-lightsail`).
 
 ## Deploy

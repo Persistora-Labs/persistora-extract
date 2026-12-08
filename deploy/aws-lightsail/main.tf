@@ -54,6 +54,11 @@ resource "aws_lightsail_instance" "app" {
 resource "aws_lightsail_static_ip_attachment" "app" {
   static_ip_name = aws_lightsail_static_ip.app.name
   instance_name  = aws_lightsail_instance.app.name
+
+  lifecycle {
+    # Deleting the server detaches the IP; re-attach whenever the server is rebuilt.
+    replace_triggered_by = [aws_lightsail_instance.app.arn]
+  }
 }
 
 # Firewall: HTTP (certificate challenge and redirect), HTTPS over TCP and QUIC, SSH only from the
@@ -62,21 +67,27 @@ resource "aws_lightsail_instance_public_ports" "app" {
   instance_name = aws_lightsail_instance.app.name
 
   port_info {
-    protocol  = "tcp"
-    from_port = 80
-    to_port   = 80
+    protocol   = "tcp"
+    from_port  = 80
+    to_port    = 80
+    cidrs      = ["0.0.0.0/0"]
+    ipv6_cidrs = ["::/0"]
   }
 
   port_info {
-    protocol  = "tcp"
-    from_port = 443
-    to_port   = 443
+    protocol   = "tcp"
+    from_port  = 443
+    to_port    = 443
+    cidrs      = ["0.0.0.0/0"]
+    ipv6_cidrs = ["::/0"]
   }
 
   port_info {
-    protocol  = "udp"
-    from_port = 443
-    to_port   = 443
+    protocol   = "udp"
+    from_port  = 443
+    to_port    = 443
+    cidrs      = ["0.0.0.0/0"]
+    ipv6_cidrs = ["::/0"]
   }
 
   port_info {
@@ -84,6 +95,7 @@ resource "aws_lightsail_instance_public_ports" "app" {
     from_port         = 22
     to_port           = 22
     cidrs             = var.ssh_allowed_cidrs
+    ipv6_cidrs        = []
     cidr_list_aliases = ["lightsail-connect"]
   }
 }
