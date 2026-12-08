@@ -52,10 +52,15 @@ const FOR_BOOKKEEPERS = [
   "Duplicate warnings and a generic accounting CSV (no import into an accounting product verified yet)",
 ];
 
-export function PublicHome() {
+/**
+ * The public home page. On the website (GitHub Pages) it is the whole site; a self-hosted server
+ * shows it to visitors it does not let in (`hosted`), with a way to sign in. Either way the demo
+ * is precomputed: it calls no API and uploads nothing.
+ */
+export function PublicHome({ hosted = false }: { hosted?: boolean }) {
   return (
-    <div>
-      <link rel="canonical" href={SITE_URL} />
+    <div data-testid="public-home">
+      {!hosted && <link rel="canonical" href={SITE_URL} />}
       <section className="site-container pt-10 pb-10 sm:pt-14 sm:pb-12" aria-labelledby="headline">
         <h1
           id="headline"
@@ -70,13 +75,21 @@ export function PublicHome() {
         </p>
         <div className="mt-8 flex flex-wrap items-center gap-3">
           <a href="#demo" className="site-btn-primary" data-testid="cta-try-demo">
-            Try the demo
+            Try a sample invoice
             <span aria-hidden>↓</span>
           </a>
           <a href="#run-locally" className="site-btn-secondary" data-testid="cta-run-locally">
             Run locally
           </a>
         </div>
+        {hosted && (
+          <p className="mt-5 text-sm text-slate-600" data-testid="hosted-sign-in">
+            Uploads, clients, batches and review on this server are for its workspace users.{" "}
+            <Link href="/sign-in/" className="site-focus rounded-sm font-medium text-indigo-700 underline underline-offset-2">
+              Sign in with an API key
+            </Link>
+          </p>
+        )}
       </section>
 
       <section id="demo" className="scroll-mt-28 border-y border-slate-200 bg-slate-50 py-10 sm:py-14" aria-labelledby="demo-title">

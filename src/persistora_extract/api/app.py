@@ -215,8 +215,11 @@ def create_app(settings: Settings | None = None, *, start_worker: bool | None = 
 
     @app.get("/ready", tags=["system"])
     def ready():
-        """Readiness: database reachable, storage writable, worker running (if enabled)."""
-        checks = {"database": False, "storage": False, "worker": None}
+        """Readiness: database reachable, storage writable, worker running (if enabled).
+
+        The worker counts as running only when every job thread is alive and coming round its
+        loop and the maintenance thread is alive (``worker_threads`` gives the counts)."""
+        checks: dict[str, object] = {"database": False, "storage": False, "worker": None}
         try:
             with Session() as s:
                 s.execute(text("SELECT 1"))
@@ -227,6 +230,8 @@ def create_app(settings: Settings | None = None, *, start_worker: bool | None = 
         if run_worker:
             w = app_state.worker
             checks["worker"] = bool(w is not None and w.alive)  # type: ignore[attr-defined]
+            if w is not None:
+                checks["worker_threads"] = w.health()  # type: ignore[attr-defined]
         ok = checks["database"] and checks["storage"] and checks["worker"] is not False
         return JSONResponse(
             status_code=200 if ok else 503,

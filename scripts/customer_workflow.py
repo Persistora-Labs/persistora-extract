@@ -16,7 +16,8 @@ customers run it) on a new, empty data directory, then:
 3. the same invoice re-sent in a second batch of the client is flagged as a likely duplicate,
    and a reviewer's decision is recorded;
 4. the batch's approved CSV and accounting CSV, and their summaries (every excluded file with a
-   reason);
+   reason), reconciled with benchmarks/reconcile.py: accepted rows, the duplicate left out,
+   totals and currencies against the truth (``--save-exports DIR`` keeps the files);
 5. a server restart on the same data: counts, approvals, both CSV exports (byte for byte), the
    single approved export and the original file are unchanged.
 
@@ -53,6 +54,11 @@ from typing import Any
 import httpx
 
 ROOT = Path(__file__).resolve().parent.parent
+if str(ROOT) not in sys.path:  # benchmarks.reconcile, when run as a script
+    sys.path.insert(0, str(ROOT))
+from benchmarks import reconcile  # noqa: E402
+from benchmarks.pilot import load_truth  # noqa: E402
+
 FIXTURES = ROOT / "tests" / "fixtures" / "acceptance"
 TRUTH = json.loads((FIXTURES / "truth.json").read_text(encoding="utf-8"))
 
@@ -148,6 +154,7 @@ class Workflow:
         strict: bool = False,
         timeout: float | None = None,
         out: Callable[[str], None] | None = None,
+        save_exports: Path | None = None,
     ):
         self.api = api
         self.restart = restart
@@ -157,6 +164,7 @@ class Workflow:
         self.strict = strict
         self.timeout = timeout or 120 + 60 * (files + 4)
         self.out = out or say
+        self.save_exports = save_exports
         self.results: list[tuple[str, bool, str]] = []
 
     # --- reporting ---------------------------------------------------------------------------
@@ -534,6 +542,7 @@ class Workflow:
             {"summary": rv["duplicate_summary"], "decisions": [d.get("decision") for d in decisions]},
         )
         self.resent = resent
+        self.resent_original = original["file"]
 
     def exports(self) -> None:
         bid = self.batch_id
@@ -607,12 +616,61 @@ class Workflow:
             and "duplicate" in second["excluded"][0]["reason"].lower(),
             second["excluded"],
         )
+        self.reconcile(content, summary, acontent, asummary, second)
         self.snapshot = self.take_snapshot(content, acontent)
         self.check(
             "original file downloads byte for byte",
             self.snapshot["original"] == self.single["content"],
             f"{len(self.snapshot['original'])} bytes",
         )
+
+    def reconcile(
+        self,
+        content: bytes,
+        summary: dict[str, Any],
+        acontent: bytes,
+        asummary: dict[str, Any],
+        second: dict[str, Any],
+    ) -> None:
+        """The exports against the truth, as a firm would check them before an import."""
+        everything = load_truth(FIXTURES / "truth.json")
+        truth = {inv["file"]: everything[inv["file"]] for inv in self.invoices}
+        duplicates = {self.resent: self.resent_original}
+        for name, files, summaries, profile in (
+            ("approved CSV", [("approved.csv", content)], [summary], "approved"),
+            ("accounting CSV", [("accounting.csv", acontent)], [asummary, second], "accounting"),
+        ):
+            rec = reconcile.reconcile(
+                files,
+                truth,
+                reconcile.Columns.for_profile(profile),
+                summaries=summaries,
+                duplicates=duplicates,
+                default_currency=CURRENCY if profile == "accounting" else None,
+            )
+            failed = [c for c in rec["checks"] if not c["ok"]]
+            self.check(
+                f"reconcile the {name}: accepted rows, duplicate left out, totals and currencies",
+                rec["passed"] and rec["accepted_rows"] == len(truth),
+                failed or {"rows": rec["accepted_rows"], "totals": rec["totals"]},
+            )
+        if self.save_exports:
+            d = self.save_exports
+            d.mkdir(parents=True, exist_ok=True)
+            (d / "approved.csv").write_bytes(content)
+            (d / "accounting.csv").write_bytes(acontent)
+            for fname, data in (
+                ("approved-summary.json", summary),
+                ("accounting-summary.json", asummary),
+                ("second-batch-accounting-summary.json", second),
+            ):
+                (d / fname).write_text(json.dumps(data, indent=2), encoding="utf-8")
+            self.out(
+                f"exports saved in {d}; reconcile them again with: python -m benchmarks.reconcile "
+                f"--truth tests/fixtures/acceptance/truth.json --csv {d / 'accounting.csv'} "
+                f"--summary {d / 'accounting-summary.json'} --summary {d / 'second-batch-accounting-summary.json'} "
+                f"--default-currency {CURRENCY} --duplicate {self.resent}={self.resent_original}"
+            )
 
     def take_snapshot(self, content: bytes, acontent: bytes) -> dict[str, Any]:
         bid, eid = self.batch_id, self.single["extraction_id"]
@@ -761,6 +819,11 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument(
         "--keep", action="store_true", help="keep the temporary data directory after a passing run"
     )
+    ap.add_argument(
+        "--save-exports",
+        type=Path,
+        help="write the batch exports and their summaries here, for benchmarks/reconcile.py",
+    )
     args = ap.parse_args(argv)
     try:
         pick_invoices(args.files)
@@ -777,6 +840,7 @@ def main(argv: list[str] | None = None) -> int:
                 files=args.files,
                 client_name=f"{TRUTH['client']} (workflow check {stamp})",
                 batch_tag=f" ({stamp})",
+                save_exports=args.save_exports,
             )
             print_server(api)
             ok = wf.run()
@@ -811,7 +875,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"server: {args.python} -m persistora_extract.cli serve", flush=True)
         api = connect(server.start())
         print_server(api)
-        ok = Workflow(api, restart=restart, files=args.files).run()
+        ok = Workflow(api, restart=restart, files=args.files, save_exports=args.save_exports).run()
     finally:
         for api in clients:
             api.close()

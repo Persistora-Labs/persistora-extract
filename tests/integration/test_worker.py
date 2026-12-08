@@ -281,3 +281,57 @@ def test_wait_for_job_timeout(tmp_path):
     with pytest.raises(TimeoutError):
         wait_for_job(Session, job_id, timeout=0.3)
     assert time.monotonic() - t0 < 5
+
+
+class _ThreadKiller(BaseException):
+    """Not an Exception: the job loop does not catch it, so the job thread ends."""
+
+
+@pytest.mark.filterwarnings("ignore::pytest.PytestUnhandledThreadExceptionWarning")  # on purpose
+def test_ready_fails_when_only_the_maintenance_thread_is_alive(settings):
+    """Job threads that died (or stopped coming round their loop) process nothing: /ready must
+    say not ready even though the maintenance thread is still alive."""
+    from tests.conftest import make_client
+
+    with make_client(settings) as c:
+        ready = c.get("/ready").json()
+        assert ready["status"] == "ready"
+        assert ready["checks"]["worker_threads"] == {
+            "job_threads": 1,
+            "job_threads_alive": 1,
+            "job_threads_stalled": 0,
+            "maintenance": True,
+        }
+        worker = c.app.state.persistora.worker
+
+        # A job thread that is alive but stuck (no loop for longer than any job may run).
+        name = worker._job_threads[0].name
+        real_beat = worker._beats[name]
+        worker._beats[name] = time.monotonic() - worker.stall_after_seconds - 5
+        original_claim = worker.claim_next
+        worker.claim_next = lambda: time.sleep(2)  # hold the loop so the old beat stays
+        time.sleep(0.1)
+        worker._beats[name] = time.monotonic() - worker.stall_after_seconds - 5
+        r = c.get("/ready")
+        assert r.status_code == 503
+        assert r.json()["checks"]["worker"] is False
+        assert r.json()["checks"]["worker_threads"]["job_threads_stalled"] == 1
+        worker._beats[name] = real_beat
+
+        # The job thread dies; the maintenance thread lives on.
+        def die():
+            raise _ThreadKiller
+
+        worker.claim_next = die
+        deadline = time.monotonic() + 5
+        while worker._job_threads[0].is_alive() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        assert not worker._job_threads[0].is_alive()
+        assert worker._maintenance.is_alive()
+        r = c.get("/ready")
+        assert r.status_code == 503
+        body = r.json()
+        assert body["status"] == "not_ready" and body["checks"]["worker"] is False
+        assert body["checks"]["worker_threads"]["job_threads_alive"] == 0
+        assert body["checks"]["worker_threads"]["maintenance"] is True
+        worker.claim_next = original_claim

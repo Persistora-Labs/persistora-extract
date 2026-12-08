@@ -9,7 +9,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 
 const BASE = process.env.PERSISTORA_BASE_PATH ?? "/persistora-extract";
 const ORIGIN = `http://127.0.0.1:${Number(process.env.SITE_PORT ?? 8798)}`;
-const SAMPLES = path.resolve(__dirname, "../site-assets/samples");
+const SAMPLES = path.resolve(__dirname, "../public/samples");
 // The release the install commands are pinned to (RELEASE in lib/site.ts); the web package has the same version.
 const RELEASE = `v${JSON.parse(fs.readFileSync(path.resolve(__dirname, "../package.json"), "utf8")).version}`;
 
@@ -98,7 +98,7 @@ test("first visit: try the demo, trace the total, download the JSON, open the qu
   // Both calls to action are above the fold.
   await expect(page.getByTestId("cta-try-demo")).toBeInViewport();
   await expect(page.getByTestId("cta-run-locally")).toBeInViewport();
-  await expect(page.getByTestId("cta-try-demo")).toHaveText(/Try the demo/);
+  await expect(page.getByTestId("cta-try-demo")).toHaveText(/Try a sample invoice/);
   await expect(page.getByTestId("cta-run-locally")).toHaveText("Run locally");
 
   await page.getByTestId("cta-try-demo").click();

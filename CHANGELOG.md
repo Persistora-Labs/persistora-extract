@@ -13,8 +13,35 @@ All notable changes to this project are documented here. The format follows
   extractions, reviews, approvals); files still processing are stopped. `DELETE /v1/clients/{id}`
   deletes a client without batches and answers `409 client_has_batches` otherwise. The web UI
   has **Delete batch** and **Delete client** buttons, each asking for confirmation.
+- **Public sample for signed-out visitors.** A hosted instance with authentication on now shows
+  signed-out visitors the precomputed sample-only home page: "Invoice data you can trace back to
+  the page", a fictional invoice with its extracted fields, clickable source highlights and a
+  field marked as needing review. It no longer shows 401 errors. Real uploads and workspace pages
+  stay behind the API key, now entered on a new `/sign-in/` page. The workspace API is unchanged,
+  and no key is built into the frontend.
+- **Pilot measurement.**
+  - `benchmarks/pilot.py` reports exact-match rates for vendor, invoice number, currency, tax and
+    total.
+  - `--timesheet` writes a review-time sheet to fill in per invoice.
+  - `benchmarks/reconcile.py` checks an exported CSV against the truth sheet: accepted rows,
+    duplicates left out, every value, currencies, per-currency totals. It works with any export
+    profile, and `scripts/customer_workflow.py` now runs it on both exports.
+  - Procedure for 100–200 permissioned invoices: [docs/pilot/PILOT_BENCHMARK.md](docs/pilot/PILOT_BENCHMARK.md).
+- **Safer Lightsail deploys** ([deploy/aws-lightsail/README.md](deploy/aws-lightsail/README.md)).
+  - `update.sh` reports success only after a bounded `/ready` check and a sample extraction
+    (a fictional invoice, a disposable key, both removed afterwards).
+  - It keeps the previous image and takes a consistent backup before switching.
+  - It rolls back automatically when no migration ran. After a migration it stops the app with
+    the restore command instead of starting the old image.
+  - New `backup.sh`, `restore.sh` (test instance or live, verified with `opscheck.py verify`) and
+    `opscheck.py status` for stalled jobs and low disk.
 
 ### Changed
+
+- The web app navigation separates the workspace (Clients, Batches, Jobs, Settings) from tools
+  and, when signed out, shows only the public pages.
+- `/ready` now fails when any job thread is dead or stalled. It used to pass while only the
+  maintenance thread was alive. `checks.worker_threads` shows the thread health.
 
 - A batch file whose document was deleted is now in its own `removed` queue group and counted in
   `counts.removed`, no longer in `counts.failed`: it no longer looks like a processing failure.

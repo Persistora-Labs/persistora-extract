@@ -181,7 +181,7 @@ export function SiteFooter() {
 
 // Routes of the self-hosted app that need a running API server: every page under app/ except the
 // home page and /quickstart. e2e-site/site.spec.ts reads app/ and fails if a page is missing here.
-const SERVER_ROUTES = ["/batches", "/clients", "/jobs", "/playground", "/results", "/review", "/schemas", "/settings", "/templates"];
+const SERVER_ROUTES = ["/batches", "/clients", "/jobs", "/playground", "/results", "/review", "/schemas", "/settings", "/sign-in", "/templates"];
 
 // Each of these routes has a layout.tsx that sets its title with appPageMetadata (lib/site.ts),
 // which also keeps the notice out of search results.
@@ -194,6 +194,7 @@ const PAGE_NAMES: Record<string, string> = {
   "/review": "Invoice review",
   "/schemas": "The schema builder",
   "/settings": "Settings",
+  "/sign-in": "Signing in",
   "/templates": "Templates",
 };
 
@@ -227,7 +228,7 @@ export function PublicRouteGuard({ children }: { children: React.ReactNode }) {
             Run locally
           </a>
           <a href={withBase("/#demo")} className="site-btn-secondary">
-            Try the demo
+            Try a sample invoice
           </a>
         </div>
         <p className="mt-6 text-sm text-slate-500">

@@ -145,6 +145,9 @@ class JobWorker:
         self.worker_id = f"{socket.gethostname()[:40]}-{os.getpid()}"
         self._stop = threading.Event()
         self._threads: list[threading.Thread] = []
+        self._job_threads: list[threading.Thread] = []
+        self._maintenance: threading.Thread | None = None
+        self._beats: dict[str, float] = {}  # job thread name -> last time its loop came round
         self.last_tick = time.monotonic()
 
     # -- lifecycle --------------------------------------------------------------------------
@@ -152,25 +155,57 @@ class JobWorker:
         self.recover_stale_jobs()
         for i in range(max(1, self.settings.worker_threads)):
             t = threading.Thread(target=self._loop, name=f"persistora-worker-{i}", daemon=True)
+            self._beats[t.name] = time.monotonic()
             t.start()
             self._threads.append(t)
+            self._job_threads.append(t)
         m = threading.Thread(target=self._maintenance_loop, name="persistora-maintenance", daemon=True)
         m.start()
         self._threads.append(m)
+        self._maintenance = m
 
     def stop(self, timeout: float = 10) -> None:
         self._stop.set()
         for t in self._threads:
             t.join(timeout)
         self._threads.clear()
+        self._job_threads.clear()
+        self._maintenance = None
+
+    @property
+    def stall_after_seconds(self) -> float:
+        """A job thread that has not come round its loop for this long is stuck: no job runs
+        longer than the job timeout, and an idle thread comes round every poll interval."""
+        return self.settings.job_timeout_seconds + 60 + self.settings.poll_interval_seconds
+
+    def health(self) -> dict[str, Any]:
+        """What readiness reports: job threads started, alive and stuck, and the maintenance thread."""
+        now = time.monotonic()
+        alive = [t for t in self._job_threads if t.is_alive()]
+        stalled = [t for t in alive if now - self._beats.get(t.name, now) > self.stall_after_seconds]
+        return {
+            "job_threads": len(self._job_threads),
+            "job_threads_alive": len(alive),
+            "job_threads_stalled": len(stalled),
+            "maintenance": bool(self._maintenance is not None and self._maintenance.is_alive()),
+        }
 
     @property
     def alive(self) -> bool:
-        return bool(self._threads) and any(t.is_alive() for t in self._threads)
+        """Every job thread is alive and not stuck, and maintenance runs. A worker whose job
+        threads died while the maintenance thread lives on processes nothing: not alive."""
+        h = self.health()
+        return (
+            h["job_threads"] > 0
+            and h["job_threads_alive"] == h["job_threads"]
+            and not h["job_threads_stalled"]
+            and h["maintenance"]
+        )
 
     def _loop(self) -> None:
+        name = threading.current_thread().name
         while not self._stop.is_set():
-            self.last_tick = time.monotonic()
+            self.last_tick = self._beats[name] = time.monotonic()
             try:
                 job_id = self.claim_next()
             except Exception:  # pragma: no cover - db hiccup

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 
-import { Nav } from "@/components/Nav";
+import { AppShell } from "@/components/AppShell";
 import { PublicRouteGuard, SiteFooter, SiteHeader } from "@/components/site/SiteChrome";
 import { PUBLIC_SITE, SITE_URL, SOCIAL_IMAGE, withBase } from "@/lib/site";
 
@@ -27,9 +27,10 @@ export const metadata: Metadata = PUBLIC_SITE
       twitter: { card: "summary_large_image", title: SITE_TITLE, description: SITE_DESCRIPTION, images: [SOCIAL_IMAGE.url] },
     }
   : {
-      title: "Persistora Extract",
+      // The self-hosted app shows signed-out visitors the same home page as the website.
+      title: SITE_TITLE,
       description:
-        "Open-source, privacy-first document intelligence. Turn PDFs, images and business documents into validated structured data.",
+        "Open-source, self-hosted extraction for invoices and receipts: validated JSON with the page, text and box behind every value.",
     };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
@@ -49,22 +50,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en">
       <body className="min-h-screen">
-        <Nav />
-        <main className="mx-auto max-w-7xl px-4 pb-16 sm:px-6">{children}</main>
-        <footer className="border-t border-slate-200 bg-white">
-          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2 px-4 py-6 text-xs text-slate-500 sm:px-6">
-            <span>Persistora Extract · Apache-2.0 · beta software</span>
-            <span>
-              <a className="hover:text-slate-800" href="https://github.com/Persistora-Labs/persistora-extract">
-                Source on GitHub
-              </a>
-              {" · "}
-              <a className="hover:text-slate-800" href="/docs">
-                API reference
-              </a>
-            </span>
-          </div>
-        </footer>
+        <AppShell>{children}</AppShell>
       </body>
     </html>
   );
