@@ -278,18 +278,30 @@ def delete_document(request: Request, document_id: str, tenant: str = Depends(ge
         doc = s.get(Document, document_id)
         if doc is None or doc.tenant_id != tenant:
             raise NotFound("Document not found")
-        jobs = s.scalars(select(Extraction).where(Extraction.document_id == doc.id)).all()
-        for job in jobs:
-            if job.status in ("queued", "running"):
-                job.cancel_requested = True
-        s.commit()
-        for job in jobs:
-            s.delete(job)
-        s.flush()  # delete children first; the FK cascade would otherwise race the ORM
+        remove_documents(st, s, tenant, [doc])
+    return Response(status_code=204)
+
+
+def remove_documents(st, s, tenant: str, docs: list[Document]) -> None:
+    """Delete documents with their extractions (and so their review history) and stored files.
+
+    Queued or running jobs are asked to stop first. Commits the session.
+    """
+    if not docs:
+        return
+    ids = [d.id for d in docs]
+    jobs = s.scalars(select(Extraction).where(Extraction.document_id.in_(ids))).all()
+    for job in jobs:
+        if job.status in ("queued", "running"):
+            job.cancel_requested = True
+    s.commit()
+    for job in jobs:
+        s.delete(job)
+    s.flush()  # delete children first; the FK cascade would otherwise race the ORM
+    for doc in docs:
         st.storage.delete_prefix(document_prefix(tenant, doc.id))
         s.delete(doc)
-        s.commit()
-    return Response(status_code=204)
+    s.commit()
 
 
 # --- extractions ----------------------------------------------------------------------------

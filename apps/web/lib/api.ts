@@ -177,6 +177,8 @@ export const api = {
   updateBatch: (id: string, patch: { name?: string; client_id?: string | null }) =>
     json<Batch>(`/v1/batches/${seg(id)}`, { method: "PATCH", ...body(patch) }),
   batch: (id: string) => json<Batch>(`/v1/batches/${seg(id)}`),
+  /** Delete the batch with every file uploaded to it, their extractions and reviews. */
+  deleteBatch: (id: string) => json<void>(`/v1/batches/${seg(id)}`, { method: "DELETE" }),
   /** Add one file; ``duplicate`` is true when the same content was already in the batch. */
   addBatchFile: async (id: string, file: File): Promise<{ item: BatchItem; duplicate: boolean }> => {
     const form = new FormData();
@@ -201,6 +203,8 @@ export const api = {
     json<Client>("/v1/clients", { method: "POST", ...body(c) }),
   updateClient: (id: string, patch: { name?: string; accounting_system?: string | null; default_currency?: string | null }) =>
     json<Client>(`/v1/clients/${seg(id)}`, { method: "PATCH", ...body(patch) }),
+  /** Delete a client without batches (409 client_has_batches otherwise). */
+  deleteClient: (id: string) => json<void>(`/v1/clients/${seg(id)}`, { method: "DELETE" }),
 
   reviewDuplicate: (id: string, otherExtractionId: string, decision: DuplicateDecision, reason: string, reviewer: string) =>
     json<ReviewState>(`/v1/extractions/${seg(id)}/review/duplicates`, {

@@ -172,3 +172,21 @@ def update_client(request: Request, client_id: str, body: ClientUpdate, tenant: 
                 raise
             raise _exists(existing) from None
         return client_out(c, _batch_counts(s, tenant, [c.id]).get(c.id, 0))
+
+
+@router.delete("/clients/{client_id}", status_code=204, responses={409: {"model": ErrorResponse}})
+def delete_client(request: Request, client_id: str, tenant: str = Depends(get_tenant)):
+    """Delete a client that has no batches. A client with batches answers 409 ``client_has_batches``:
+    delete its batches first (DELETE /v1/batches/{id}), or move them to another client."""
+    with state(request).Session() as s:
+        c = get_client(s, tenant, client_id)
+        n = _batch_counts(s, tenant, [c.id]).get(c.id, 0)
+        if n:
+            raise Conflict(
+                f"The client has {n} batch{'es' if n != 1 else ''}: delete or move them first",
+                code="client_has_batches",
+                details={"batches": n},
+            )
+        s.delete(c)
+        s.commit()
+    return Response(status_code=204)

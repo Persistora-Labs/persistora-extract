@@ -7,6 +7,18 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- `DELETE /v1/batches/{id}` deletes a batch with every file uploaded to it (documents,
+  extractions, reviews, approvals); files still processing are stopped. `DELETE /v1/clients/{id}`
+  deletes a client without batches and answers `409 client_has_batches` otherwise. The web UI
+  has **Delete batch** and **Delete client** buttons, each asking for confirmation.
+
+### Changed
+
+- A batch file whose document was deleted is now in its own `removed` queue group and counted in
+  `counts.removed`, no longer in `counts.failed`: it no longer looks like a processing failure.
+
 ## [0.1.0-beta.1] - 2026-12-07
 
 First beta, for supervised pilots with bookkeeping firms. Release notes:

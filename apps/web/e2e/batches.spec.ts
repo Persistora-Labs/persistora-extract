@@ -254,3 +254,25 @@ test("clients: a value the server refuses is named in the message", async ({ pag
     "default_currency: must be a three-letter ISO 4217 code such as USD",
   );
 });
+
+test("delete: a client with batches cannot be deleted; delete its batch, then the client", async ({ page, request }) => {
+  const clientId = await createClient(request, `Delete check ${Date.now()}`);
+  const batchId = await createBatch(request, "To delete", clientId);
+  await addToBatch(request, batchId, [path.join(FIXTURES, "invoice.pdf")]);
+  page.on("dialog", (d) => void d.accept());
+
+  await page.goto(`/clients/?id=${clientId}`);
+  await expect(page.getByTestId("client-batches")).toContainText("To delete");
+  await expect(page.getByTestId("delete-client")).toBeDisabled();
+
+  await page.goto(`/batches/?id=${batchId}`);
+  await expect(page.getByTestId("count-files")).toHaveText("1 file");
+  await page.getByTestId("delete-batch").click();
+  await expect(page).toHaveURL((url) => url.pathname === "/clients/" && url.searchParams.get("id") === clientId);
+  await expect(page.getByText("No batches for this client yet.")).toBeVisible();
+  expect((await request.get(`/v1/batches/${batchId}`)).status()).toBe(404);
+
+  await page.getByTestId("delete-client").click();
+  await expect(page).toHaveURL(/\/clients\/$/);
+  expect((await request.get(`/v1/clients/${clientId}`)).status()).toBe(404);
+});

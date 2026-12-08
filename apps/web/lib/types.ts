@@ -347,7 +347,7 @@ export type BatchItemState =
   | "approved"
   | "changed_after_approval";
 
-export type BatchQueue = "must_fix" | "check" | "failed" | "ready" | "processing" | "approved";
+export type BatchQueue = "must_fix" | "check" | "failed" | "ready" | "processing" | "approved" | "removed";
 
 export interface BatchItem {
   object: "batch_item";
@@ -372,6 +372,8 @@ export interface BatchCounts {
   files: number;
   processing: number;
   failed: number;
+  /** Files whose document was deleted after upload. */
+  removed?: number;
   approved: number;
   not_approved: number;
   with_issues: number;

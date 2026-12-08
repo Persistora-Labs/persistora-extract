@@ -23,13 +23,15 @@ REVIEW_STATES = ("not_reviewed", "in_review", "approved", "changed_after_approva
 
 # Queue groups: what the reviewer should open first. Invoices with a value that must be fixed,
 # then invoices with a missing field or a failed check, then files that failed to process,
-# then clean invoices waiting for approval, then files still processing, then approved ones.
+# then clean invoices waiting for approval, then files still processing, then approved ones,
+# then files whose document was deleted (nothing left to do).
 GROUP_BLOCKING = 0
 GROUP_CHECK = 1
 GROUP_FAILED = 2
 GROUP_READY = 3
 GROUP_PROCESSING = 4
 GROUP_APPROVED = 5
+GROUP_REMOVED = 6
 GROUP_NAMES = {
     GROUP_BLOCKING: "must_fix",
     GROUP_CHECK: "check",
@@ -37,6 +39,7 @@ GROUP_NAMES = {
     GROUP_READY: "ready",
     GROUP_PROCESSING: "processing",
     GROUP_APPROVED: "approved",
+    GROUP_REMOVED: "removed",
 }
 
 # Values shown in the batch list next to each file (from the reviewed values).
@@ -91,9 +94,9 @@ def item_view(
                 state=REJECTED,
                 error={"code": item.upload_error_code, "message": item.upload_error_message or ""},
             )
-        else:
-            out.update(state=REMOVED)
-        return _finish(out, GROUP_FAILED, item.position)
+            return _finish(out, GROUP_FAILED, item.position)
+        out.update(state=REMOVED)
+        return _finish(out, GROUP_REMOVED, item.position)
     if extraction is None:
         out.update(state=FAILED, error={"code": "no_extraction", "message": "No extraction for this file"})
         out["can_retry"] = True
@@ -159,7 +162,8 @@ def counts(views: list[ItemView]) -> dict[str, int]:
     return {
         "files": len(views),
         "processing": states.count(PROCESSING),
-        "failed": sum(1 for s in states if s in (FAILED, REJECTED, REMOVED)),
+        "failed": sum(1 for s in states if s in (FAILED, REJECTED)),
+        "removed": states.count(REMOVED),
         "approved": states.count("approved"),
         "not_approved": sum(1 for s in states if s in REVIEW_STATES and s != "approved"),
         "with_issues": sum(1 for v in views if v.group in (GROUP_BLOCKING, GROUP_CHECK)),
