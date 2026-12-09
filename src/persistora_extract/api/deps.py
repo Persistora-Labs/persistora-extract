@@ -159,11 +159,11 @@ def state(request: Request) -> AppState:
     return request.app.state.persistora
 
 
-def _extract_key(request: Request) -> str | None:
+def _bearer(request: Request) -> str | None:
     auth = request.headers.get("authorization", "")
     if auth.lower().startswith("bearer "):
         return auth[7:].strip()
-    return request.headers.get("x-api-key")
+    return None
 
 
 def get_tenant(request: Request) -> str:
@@ -175,7 +175,9 @@ def get_tenant(request: Request) -> str:
         request.state.tenant = tenant
         request.state.actor = LOCAL_ACTOR
         return tenant
-    key = _extract_key(request)
+    # A staff session token is read from the Authorization header only; an API key from either.
+    bearer = _bearer(request)
+    key = bearer or request.headers.get("x-api-key")
     if not key:
         raise Unauthorized(
             "Missing API key or sign-in. Send 'Authorization: Bearer <key or session token>' or 'X-API-Key'."
@@ -184,7 +186,10 @@ def get_tenant(request: Request) -> str:
     if failures is not None:
         failures.check(f"ip:{client}")
     try:
-        tenant, who = _tenant_for_key(st, key)
+        if bearer and bearer.startswith(staff_accounts.SESSION_PREFIX):
+            tenant, who = _tenant_for_session(st, bearer)
+        else:
+            tenant, who = _tenant_for_key(st, key)
     except Unauthorized as exc:
         # An ended sign-in is not a guess (session tokens carry 256 random bits): a stale browser
         # tab polling with one must not use up the wrong-key budget of a shared office address.
@@ -203,22 +208,24 @@ def require_auth_if_enabled(request: Request) -> None:
         get_tenant(request)
 
 
+def _tenant_for_session(st: AppState, token: str) -> tuple[str, Actor]:
+    """The tenant and caller for a staff session token (sent as Authorization: Bearer)."""
+    found = staff_accounts.session_for(st.Session, token)
+    if found is not None:
+        acct, sess = found
+        return acct.tenant_id, Actor(
+            "staff",
+            acct.id,
+            acct.display_name,
+            acct.email,
+            session_id=sess.id,
+            session_expires_at=sess.expires_at,
+        )
+    raise Unauthorized("Your sign-in has ended. Sign in again.", code="session_expired")
+
+
 def _tenant_for_key(st: AppState, key: str) -> tuple[str, Actor]:
-    """The tenant and caller for an API key (PERSISTORA_API_KEYS or a created key) or a staff
-    session token."""
-    if key.startswith(staff_accounts.SESSION_PREFIX):
-        found = staff_accounts.session_for(st.Session, key)
-        if found is not None:
-            acct, sess = found
-            return acct.tenant_id, Actor(
-                "staff",
-                acct.id,
-                acct.display_name,
-                acct.email,
-                session_id=sess.id,
-                session_expires_at=sess.expires_at,
-            )
-        raise Unauthorized("Your sign-in has ended. Sign in again.", code="session_expired")
+    """The tenant and caller for an API key (PERSISTORA_API_KEYS or a created key)."""
     digest = hash_key(key)
     tenant = None
     for known, t in st.bootstrap_hashes.items():

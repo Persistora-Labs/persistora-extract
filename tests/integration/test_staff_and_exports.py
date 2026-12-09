@@ -101,6 +101,10 @@ def test_an_invitation_sets_a_password_once_and_signs_in(firms):
     assert me["type"] == "staff" and me["tenant"] == "firm-a" and me["staff"]["email"] == "dana@example.test"
     key_me = client.get("/v1/auth/me", headers={"Authorization": "Bearer key-firm-a-123456"}).json()
     assert key_me["type"] == "api_key" and key_me["tenant"] == "firm-a"
+    # A session token is read from Authorization: Bearer only; X-API-Key carries API keys.
+    assert client.get("/v1/auth/me", headers={"X-API-Key": "key-firm-a-123456"}).json()["type"] == "api_key"
+    r = client.get("/v1/auth/me", headers={"X-API-Key": token})
+    assert r.status_code == 401 and r.json()["error"]["code"] != "session_expired"
 
     # Sign in with the password; a wrong password or unknown address gets the same answer.
     bad = client.post("/v1/auth/sign-in", json={"email": "dana@example.test", "password": "wrong password!!"})

@@ -344,7 +344,12 @@ test("clean install: 20 invoices and a bad file, reviewed across a restart, expo
   await expect(left).toHaveCount(2);
   await expect(left.filter({ hasText: UNAPPROVED.file })).toContainText("not approved yet");
   await expect(left.filter({ hasText: INVALID })).toContainText("failed to process");
-  const [accounting] = await Promise.all([page.waitForEvent("download"), page.getByTestId("download-batch-csv").click()]);
+  // The approved CSV of step 7 already held these 19 invoices, so the export asks before
+  // including them again (the same bills imported twice); this file is the one to import.
+  await expect(page.getByTestId("export-already")).toContainText("19 of these invoices were already exported");
+  await page.getByTestId("download-batch-csv").click();
+  await expect(page.getByTestId("export-repeat-warning")).toContainText("19 invoices were already exported");
+  const [accounting] = await Promise.all([page.waitForEvent("download"), page.getByTestId("export-repeat-confirm").click()]);
   expect(accounting.suggestedFilename()).toBe(`${batchId}-accounting.csv`);
   const accRows = parseCsv(fs.readFileSync(await accounting.path(), "utf8"));
   expect(accRows[0].join(",")).toBe(ACCOUNTING_HEADER);
