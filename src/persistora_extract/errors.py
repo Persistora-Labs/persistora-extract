@@ -73,6 +73,11 @@ class NotFound(PersistoraError):
     status_code = 404
 
 
+class Gone(PersistoraError):
+    code = "gone"
+    status_code = 410
+
+
 class Conflict(PersistoraError):
     code = "conflict"
     status_code = 409

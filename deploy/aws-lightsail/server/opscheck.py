@@ -14,8 +14,9 @@ smoke     a sample extraction through the running server: a bundled fictional in
           checked; then the document is deleted and the key revoked. No customer data is read,
           and the key never leaves this process.
 verify    every stored source file is present and matches its SHA-256, every finished
-          extraction's result and every approval is readable (used after a restore). Prints
-          counts only, never names or values.
+          extraction's result and every approval is readable, and every kept export file is
+          present and matches its SHA-256 (used after a restore). Counts staff accounts and
+          export records too. Prints counts only, never names or values.
 status    queue and disk: queued and running jobs, the oldest queued job, running jobs whose
           heartbeat stopped, and free space on the data volume. Exit 1 past the thresholds
           (STATUS_MAX_QUEUE_AGE seconds, STATUS_MIN_FREE_MB, STATUS_MIN_FREE_PERCENT).
@@ -205,6 +206,7 @@ def verify() -> int:
             counts["review_events"] = s.scalar(select(func.count()).select_from(ReviewEvent))
             counts["clients"] = s.scalar(select(func.count()).select_from(Client))
             counts["batches"] = s.scalar(select(func.count()).select_from(Batch))
+            export_bad = _verify_exports(s, storage, counts)
     finally:
         engine.dispose()
     ok = (
@@ -212,8 +214,34 @@ def verify() -> int:
         and not counts["source_files_changed"]
         and not unreadable
         and not orphan
+        and not export_bad
     )
     return out({"check": "verify", "counts": counts}, ok)
+
+
+def _verify_exports(s, storage, counts: dict[str, Any]) -> int:
+    """Export history and staff accounts (from migration 0006 on): counts, and every export file
+    that is still kept is present and unchanged. Returns the number of bad export files."""
+    from sqlalchemy import func, inspect, select
+
+    if not inspect(s.get_bind()).has_table("export_records"):  # a database before 0006
+        return 0
+    from persistora_extract.db import ExportRecord, StaffAccount
+
+    counts["staff_accounts"] = s.scalar(select(func.count()).select_from(StaffAccount))
+    recs = s.scalars(select(ExportRecord)).all()
+    counts["exports"] = len(recs)
+    kept = [r for r in recs if r.storage_key]
+    missing = changed = 0
+    for r in kept:
+        if not storage.exists(r.storage_key):
+            missing += 1
+        elif hashlib.sha256(storage.get(r.storage_key)).hexdigest() != r.sha256:
+            changed += 1
+    counts["export_files"] = len(kept)
+    counts["export_files_missing"] = missing
+    counts["export_files_changed"] = changed
+    return missing + changed
 
 
 # --- status ----------------------------------------------------------------------------------

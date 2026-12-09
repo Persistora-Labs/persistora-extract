@@ -75,7 +75,21 @@ class Settings(BaseSettings):
         description="Requests with a wrong API key allowed per client IP and minute (0 = no limit).",
     )
     retention_hours: float = Field(
-        default=0, description="Delete documents and results after N hours (0 = never)."
+        default=0,
+        description="Delete documents and results, and the files of past exports, after N hours (0 = never).",
+    )
+    staff_session_hours: int = Field(
+        default=12,
+        ge=1,
+        le=720,
+        description="How long a staff sign-in lasts before the person signs in again (hours).",
+    )
+    public_url: str = Field(
+        default="",
+        description=(
+            "The address people open the workspace at, e.g. https://extract.example.com. Used to "
+            "print staff invitation links; empty prints the path only."
+        ),
     )
 
     # --- public pages ----------------------------------------------------------------------

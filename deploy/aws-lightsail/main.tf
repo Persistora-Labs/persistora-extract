@@ -41,6 +41,7 @@ resource "aws_lightsail_instance" "app" {
     api_key         = random_password.api_key.result
     pilot_contact   = var.pilot_contact
     retention_hours = var.retention_hours
+    public_url      = "https://${local.site_host}"
   })
 
   add_on {

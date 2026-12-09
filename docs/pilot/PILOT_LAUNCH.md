@@ -91,7 +91,11 @@ it (tested in `e2e/pilot-workflow.spec.ts` and `tests/integration/test_clients.p
 
 - **Tenant:** one per firm, named after it (`acme-bookkeeping`). The bootstrap key's tenant
   (`operator`) is separate and sees nothing of the firm's work.
-- **Keys:** one per reviewer, labelled with their name, so one can be revoked alone. Create them
+- **Staff accounts (from the hosted beta on):** invite each reviewer by e-mail; they choose a
+  password and approvals and exports are recorded under their name. See
+  [HOSTED_BETA.md](HOSTED_BETA.md) §2 (`persistora-extract staff invite`). Keys below remain for
+  the SDK, scripts and the operator.
+- **Keys:** one per script or operator, labelled, so one can be revoked alone. Create them
   on the server; the key is printed once and only its hash is stored:
 
   ```sh
@@ -202,7 +206,8 @@ deleted, by whom. The DNS record goes with `terraform destroy` when Terraform cr
 - [ ] Pilot deployment created from its own workspace; `/ready` is ready; home page, sign-in and
       workspace pages checked in a private window.
 - [ ] Retention period set and written into the pilot agreement, with the deletion date.
-- [ ] Firm tenant created; one key per reviewer shared through a password manager or one-time link.
+- [ ] Firm tenant created; each reviewer invited (`staff invite`), the link shared through a password manager or one-time link.
+- [ ] Operations timers installed with an off-host destination and the backup public key (HOSTED_BETA.md §4); a restore drill passed (§5).
 - [ ] The firm's accounting product, plan and region known; its bill import template received;
       a test company available ([ACCOUNTING_IMPORT.md](ACCOUNTING_IMPORT.md#1-what-to-ask-the-firm-for)).
 - [ ] Written permission for the 30 invoices; pilot folder outside git.

@@ -85,6 +85,12 @@ if [ "$1" = compose ]; then
         *" - verify"*)
           cat > /dev/null
           echo '{"ok": true, "check": "verify", "counts": {"documents": 3, "approvals": 2, "review_events": 5, "clients": 1, "batches": 1, "extractions": {"succeeded": 3}}}'; exit 0 ;;
+        *" - status"*)
+          cat > /dev/null
+          if cfg queue_stalled; then
+            echo '{"ok": false, "check": "status", "queued": 4, "running": 0, "oldest_queued_seconds": 2000, "running_without_heartbeat": 0, "data_free_mb": 9000, "data_free_percent": 50.0, "problems": ["oldest queued job waits 2000s (> 900s): the worker may be stalled"]}'; exit 1
+          fi
+          echo '{"ok": true, "check": "status", "queued": 0, "running": 0, "oldest_queued_seconds": 0, "running_without_heartbeat": 0, "data_free_mb": 9000, "data_free_percent": 50.0, "problems": []}'; exit 0 ;;
         *)
           [ -z "$(get running)" ] && exit 1
           if new_running && ! cfg new_ready; then echo '{"status": "not_ready"}'; exit 1; fi
@@ -137,7 +143,15 @@ def server(tmp_path):
     for tag in ("v1", "v2"):
         dest = origin / "deploy" / "aws-lightsail" / "server"
         dest.mkdir(parents=True, exist_ok=True)
-        for f in ("update.sh", "backup.sh", "restore.sh", "opscheck.py"):
+        for f in (
+            "update.sh",
+            "backup.sh",
+            "restore.sh",
+            "opscheck.py",
+            "offsite.sh",
+            "healthcheck.sh",
+            "daily-backup.sh",
+        ):
             shutil.copy(SERVER / f, dest / f)
         (origin / "VERSION").write_text(tag)
         sh(["git", "add", "-A"], origin)
@@ -288,6 +302,153 @@ def test_restore_into_a_test_instance_checks_the_counts(server):
 def test_scripts_never_read_the_api_key():
     """Backups and logs carry counts only (opscheck.py, checked on real data in test_opscheck.py);
     the scripts themselves never read .env, where the API key is."""
-    for f in ("update.sh", "backup.sh", "restore.sh"):
+    for f in (
+        "update.sh",
+        "backup.sh",
+        "restore.sh",
+        "offsite.sh",
+        "healthcheck.sh",
+        "daily-backup.sh",
+        "install-ops.sh",
+    ):
         text = (SERVER / f).read_text()
         assert "/.env" not in text and "PERSISTORA_API_KEYS" not in text
+
+
+GPG = shutil.which("gpg")
+
+
+@pytest.fixture
+def keypair(tmp_path):
+    """A throwaway GnuPG key (the operator's): its keyring, and its public key as a file. The
+    keyring lives in a short path: gpg-agent's socket path must stay under 108 characters."""
+    import tempfile
+
+    home = Path(tempfile.mkdtemp(prefix="pg"))
+    home.chmod(0o700)
+    env = {**os.environ, "GNUPGHOME": bpath(home)}
+    gen = [
+        "gpg",
+        "--batch",
+        "--passphrase",
+        "",
+        "--quick-gen-key",
+        "Backup test <backup@example.invalid>",
+        "default",
+        "default",
+        "never",
+    ]
+    r = sh(gen, tmp_path, env)
+    assert r.returncode == 0, r.stderr
+    pub = tmp_path / "backup-recipient.asc"
+    pub.write_text(
+        sh(["gpg", "--batch", "--armor", "--export", "backup@example.invalid"], tmp_path, env).stdout
+    )
+    yield home, pub
+    sh(["gpgconf", "--kill", "gpg-agent"], tmp_path, env)
+    shutil.rmtree(home, ignore_errors=True)
+
+
+@pytest.mark.skipif(GPG is None, reason="needs gpg")
+def test_encrypted_off_host_copy_restores_only_with_the_private_key(server, tmp_path, keypair):
+    server["configure"](new_ready=True, new_smoke=True)
+    assert server["run"]().returncode == 0
+    home, pub = keypair
+    offhost = tmp_path / "offhost"
+    scripts = server["root"] / "src" / "deploy" / "aws-lightsail" / "server"
+    env = {**server["env"], "OFFSITE_DEST": bpath(offhost), "OFFSITE_RECIPIENT_FILE": bpath(pub)}
+    r = sh([BASH, bpath(scripts / "offsite.sh"), "--latest"], server["root"], env)
+    assert r.returncode == 0, r.stdout + r.stderr
+    enc = next(offhost.glob("*.tar.gz.gpg"))
+    names = sorted(p.name for p in offhost.iterdir())
+    plain = enc.name.removesuffix(".gpg")
+    assert names == sorted([enc.name, f"{enc.name}.sha256", f"{plain}.sha256", f"{plain}.inventory"])
+    assert b"persistora.db" not in enc.read_bytes()  # encrypted, not just copied
+    assert (server["root"] / "backups" / "last-offsite").read_text().split()[1] == enc.name
+
+    # Restoring needs the private key: without it, nothing starts.
+    import tempfile
+
+    empty = Path(tempfile.mkdtemp(prefix="pe"))
+    r = sh(
+        [BASH, bpath(scripts / "restore.sh"), bpath(enc)],
+        server["root"],
+        {**server["env"], "GNUPGHOME": bpath(empty)},
+    )
+    assert r.returncode != 0 and "cannot decrypt" in r.stdout
+    sh(["gpgconf", "--kill", "gpg-agent"], tmp_path, {**os.environ, "GNUPGHOME": bpath(empty)})
+    shutil.rmtree(empty, ignore_errors=True)
+    # With it: decrypted, the inner checksum checked, restored into a test instance and verified.
+    r = sh(
+        [BASH, bpath(scripts / "restore.sh"), bpath(enc)],
+        server["root"],
+        {**server["env"], "GNUPGHOME": bpath(home)},
+    )
+    out = r.stdout + r.stderr
+    assert r.returncode == 0, out
+    assert "decrypted" in out and "checksum ok" in out and "restore test passed" in out
+    # A damaged copy is refused before decryption.
+    enc.write_bytes(enc.read_bytes()[:-1] + b"x")
+    r = sh(
+        [BASH, bpath(scripts / "restore.sh"), bpath(enc)],
+        server["root"],
+        {**server["env"], "GNUPGHOME": bpath(home)},
+    )
+    assert r.returncode != 0 and "encrypted copy is damaged" in r.stdout
+
+
+def _health(server, **env) -> tuple[int, dict]:
+    import json
+
+    scripts = server["root"] / "src" / "deploy" / "aws-lightsail" / "server"
+    r = sh([BASH, bpath(scripts / "healthcheck.sh")], server["root"], {**server["env"], **env})
+    return r.returncode, json.loads(r.stdout.strip().splitlines()[-1])
+
+
+def test_healthcheck_reports_worker_queue_disk_and_backup_age(server, tmp_path):
+    server["configure"](new_ready=True, new_smoke=True)
+    assert server["run"]().returncode == 0  # makes a pre-deploy backup
+    code, out = _health(server, OFFSITE_REQUIRED="0")
+    assert code == 0 and out["ok"] and out["ready"] == "ready" and out["backup_age_hours"] < 1, out
+    assert out["queued"] == 0 and out["data_free_mb"] == 9000
+
+    # The off-host copy is required unless switched off.
+    code, out = _health(server)
+    assert code == 1 and "no encrypted off-host copy yet (offsite.sh)" in out["problems"]
+    (server["root"] / "backups" / "last-offsite").write_text("2020-01-01T00:00:00Z old.gpg\n")
+    code, out = _health(server)
+    assert code == 1 and any("last off-host copy is" in p for p in out["problems"])
+
+    # An old backup, a stalled queue and a stopped app are each reported.
+    for f in (server["root"] / "backups").glob("persistora-*.tar.gz"):
+        os.utime(f, (0, 0))
+    server["configure"](queue_stalled=True)
+    code, out = _health(server, OFFSITE_REQUIRED="0")
+    assert code == 1
+    assert any(p.startswith("newest backup is") for p in out["problems"])
+    assert any("worker may be stalled" in p for p in out["problems"])
+    (server["fake"] / "running").write_text("")
+    code, out = _health(server, OFFSITE_REQUIRED="0")
+    assert "the app did not answer /ready" in out["problems"]
+
+
+def test_install_ops_writes_the_timers(server, tmp_path):
+    units = tmp_path / "systemd"
+    units.mkdir()
+    scripts = server["root"] / "src" / "deploy" / "aws-lightsail" / "server"
+    r = sh(
+        [BASH, bpath(SERVER / "install-ops.sh")],
+        server["root"],
+        {**server["env"], "SYSTEMD_DIR": bpath(units)},
+    )
+    assert r.returncode == 0, r.stdout + r.stderr
+    names = sorted(p.name for p in units.iterdir())
+    assert names == [
+        "persistora-backup.service",
+        "persistora-backup.timer",
+        "persistora-health.service",
+        "persistora-health.timer",
+    ]
+    assert "daily-backup.sh" in (units / "persistora-backup.service").read_text()
+    assert "OnUnitActiveSec=5min" in (units / "persistora-health.timer").read_text()
+    assert (server["root"] / "ops.env").exists() and scripts.exists()

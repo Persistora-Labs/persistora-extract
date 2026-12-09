@@ -96,6 +96,13 @@ def _finite_json(value: Any, path: str = "data") -> Any:
     return value
 
 
+def _optional_name(v: str | None) -> str | None:
+    """A name that may be left out (a signed-in staff account's own name is used instead)."""
+    if v is None:
+        return None
+    return v.strip() or None
+
+
 def _required_text(v: str) -> str:
     """A name or reason that must say something: surrounding spaces are dropped, blank is refused."""
     if not v.strip():
@@ -121,7 +128,12 @@ class ReviewCorrectionsIn(BaseModel):
 
 class ReviewApproveIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
-    reviewer: str = Field(min_length=1, max_length=100, description="Name recorded with the approval")
+    reviewer: str | None = Field(
+        default=None,
+        max_length=100,
+        description="Name recorded with the approval. Required with an API key; ignored for a signed-in "
+        "staff account, whose own name is recorded.",
+    )
     acknowledge_issues: bool = Field(
         default=False,
         description="Approve although warnings (failed rules, empty optional fields) remain",
@@ -133,7 +145,7 @@ class ReviewApproveIn(BaseModel):
         "changed since, nothing is approved: 409 review_changed with details.current_version.",
     )
 
-    _reviewer = field_validator("reviewer")(_required_text)
+    _reviewer = field_validator("reviewer")(_optional_name)
 
 
 class SchemaCreate(BaseModel):
@@ -245,6 +257,11 @@ class DuplicateDecisionIn(BaseModel):
         "one and is left out of accounting exports (nothing is deleted)."
     )
     reason: str = Field(min_length=1, max_length=500, description="Why, in the reviewer's words")
-    reviewer: str = Field(min_length=1, max_length=100)
+    reviewer: str | None = Field(
+        default=None,
+        max_length=100,
+        description="Required with an API key; a signed-in staff account's own name is recorded instead.",
+    )
 
-    _required = field_validator("reason", "reviewer")(_required_text)
+    _required = field_validator("reason")(_required_text)
+    _reviewer = field_validator("reviewer")(_optional_name)

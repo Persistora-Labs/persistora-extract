@@ -142,6 +142,10 @@ After that, `update.sh` prints a note whenever a release ships a different versi
 
 ## Backups and restore
 
+`offsite.sh` encrypts an archive to your public GnuPG key and copies it off the server
+(`OFFSITE_DEST`: a directory or `user@host:/path`); `restore.sh ARCHIVE.gpg` decrypts it with the
+private key on the machine you restore on. The server never holds the private key.
+
 ```sh
 sudo bash /opt/persistora/src/deploy/aws-lightsail/server/backup.sh --label weekly
 ```
@@ -198,6 +202,16 @@ The current live data is backed up first (label `pre-restore`). After the restor
 for `/ready` and runs the same verification.
 
 ## Monitoring
+
+For a pilot server, install the timers once: a daily backup with an encrypted off-host copy, and a
+health check every 5 minutes covering the worker, queue age, stuck jobs, disk space, backup age
+and off-host copy age (`healthcheck.sh`, optional dead man's switch ping). Settings and the
+restore drill: [docs/pilot/HOSTED_BETA.md](../../docs/pilot/HOSTED_BETA.md) §4–5.
+
+```sh
+sudo bash /opt/persistora/src/deploy/aws-lightsail/server/install-ops.sh
+sudo bash /opt/persistora/src/deploy/aws-lightsail/server/healthcheck.sh   # one check, by hand
+```
 
 The server has two endpoints for checks:
 

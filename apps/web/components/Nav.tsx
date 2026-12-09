@@ -4,8 +4,8 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 
-import { refreshAccess, useAccess } from "@/lib/access";
-import { apiKey, setApiKey } from "@/lib/api";
+import { refreshAccess, signOut as endSignIn, useAccess } from "@/lib/access";
+import { apiKey } from "@/lib/api";
 import { REPO } from "@/lib/site";
 
 // The workspace: what a signed-in user (or anyone on a server without authentication) works in.
@@ -34,7 +34,7 @@ type Item = { href: string; label: string };
 
 export function Nav() {
   const path = usePathname();
-  const { access, settings, message } = useAccess();
+  const { access, settings, message, identity } = useAccess();
   const [open, setOpen] = useState(false);
   const [hasKey, setHasKey] = useState(false);
 
@@ -70,9 +70,8 @@ export function Nav() {
   }
 
   function signOut() {
-    setApiKey("");
     setHasKey(false);
-    void refreshAccess();
+    void endSignIn();
   }
 
   return (
@@ -114,6 +113,17 @@ export function Nav() {
                 {access === "workspace" ? (settings?.local_only ? "Local-only mode" : "Cloud AI allowed") : "API offline"}
               </Link>
             )
+          )}
+          {access === "workspace" && identity && identity.type !== "local" && (
+            <span
+              className="hidden max-w-[14rem] truncate text-xs text-slate-600 lg:inline"
+              data-testid="nav-identity"
+              title={identity.staff?.email ?? identity.name ?? ""}
+            >
+              {identity.type === "staff"
+                ? identity.staff?.display_name
+                : `Key: ${identity.name ?? identity.tenant}`}
+            </span>
           )}
           {access === "workspace" && hasKey && (
             <button className="btn-secondary hidden sm:inline-flex" onClick={signOut} data-testid="nav-sign-out">

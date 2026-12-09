@@ -260,6 +260,9 @@ export interface ReviewEvent {
   id: number;
   kind: "correction" | "approval" | "duplicate_decision";
   reviewer: string | null;
+  /** True when a signed-in staff account made the change; otherwise the name was typed in (or absent). */
+  reviewer_verified?: boolean;
+  actor?: { type: "staff" | "api_key"; id: string | null } | null;
   source: "review" | "corrections_api";
   created_at: string;
   field?: string;
@@ -420,6 +423,83 @@ export interface BatchExportSummary {
   profile?: ExportProfile;
   counts?: { total: number; approved: number; exportable: number; excluded: number };
   modified_cells?: { item_id: string; filename: string; column: string; note: string }[];
+  /** Included invoices that an earlier export of this batch already held. */
+  already_exported?: AlreadyExported[];
+}
+
+export interface ExportedBy {
+  type: "staff" | "api_key" | null;
+  id: string | null;
+  name: string | null;
+  /** True for a signed-in staff account. */
+  verified: boolean;
+}
+
+export interface AlreadyExported {
+  extraction_id: string;
+  item_id: string | null;
+  filename: string | null;
+  export_id: string;
+  exported_at: string;
+  exported_by: ExportedBy;
+}
+
+/** One batch export in the history (POST /v1/batches/{id}/exports, GET /v1/exports). */
+export interface ExportRecord {
+  object: "export";
+  id: string;
+  batch_id: string | null;
+  batch_name: string;
+  client_name: string | null;
+  profile: string;
+  filename: string;
+  rows: number;
+  excluded: number;
+  sha256: string;
+  size_bytes: number;
+  created_at: string;
+  exported_by: ExportedBy;
+  source: "export" | "download";
+  items: {
+    item_id: string | null;
+    extraction_id: string;
+    filename: string | null;
+    approval_id: number | null;
+  }[];
+  repeated: string[];
+  downloads: number;
+  last_downloaded_at: string | null;
+  last_downloaded_by: string | null;
+  file_available: boolean;
+  file_purged_at: string | null;
+  download_url: string;
+}
+
+/** Who this browser is signed in as (GET /v1/auth/me). */
+export interface Identity {
+  object: "identity";
+  tenant: string;
+  type: "staff" | "api_key" | "local";
+  name: string | null;
+  staff?: { id: string; email: string; display_name: string };
+  session_expires_at?: string;
+  api_key?: { id: string | null; name: string | null };
+}
+
+export interface StaffSession {
+  object: "staff_session";
+  token: string;
+  expires_at: string;
+  staff: { id: string; email: string; display_name: string; tenant: string };
+}
+
+export interface StaffInvitation {
+  object: "staff_invitation";
+  email: string;
+  display_name: string;
+  tenant: string;
+  expires_at: string;
+  password_min_length: number;
 }
 
 export interface ExportProfile {

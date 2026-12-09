@@ -1,9 +1,16 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
-import { api, errorText } from "@/lib/api";
-import type { Batch, BatchExportSummary, ExportProfile } from "@/lib/types";
+import { api, ApiError, errorText, newIdempotencyKey } from "@/lib/api";
+import type {
+  AlreadyExported,
+  Batch,
+  BatchExportSummary,
+  ExportedBy,
+  ExportProfile,
+  ExportRecord,
+} from "@/lib/types";
 
 import { ErrorBox } from "./ui";
 
@@ -13,6 +20,11 @@ const APPROVED = "approved";
  * The batch export: the default approved CSV or an accounting profile. Before the download it
  * shows how many invoices the file holds, which files are left out and why, the columns and,
  * for an accounting profile, the cells written with a leading ' against spreadsheet formulas.
+ *
+ * Every export is recorded (who, when, which invoices) and listed under the button, with an exact
+ * re-download of each past file. Exporting invoices that were exported before asks first: the
+ * same bills imported twice is the mistake this guards against. A retried click reuses its
+ * Idempotency-Key, so a network retry never adds a second record.
  */
 export function BatchExport({ batch }: { batch: Batch }) {
   const [profiles, setProfiles] = useState<ExportProfile[]>([]);
@@ -20,6 +32,11 @@ export function BatchExport({ batch }: { batch: Batch }) {
   const [summary, setSummary] = useState<BatchExportSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [history, setHistory] = useState<ExportRecord[]>([]);
+  const [confirmRepeat, setConfirmRepeat] = useState<AlreadyExported[] | null>(
+    null,
+  );
+  const pendingKey = useRef<string | null>(null);
   const c = batch.counts;
   // Refresh whenever anything that changes the export changes.
   const key = `${batch.id}:${batch.client_id ?? ""}:${c.files}:${c.approved}:${c.not_approved}:${c.failed}:${c.processing}:${c.duplicates}:${batch.updated_at}:${profile}`;
@@ -42,15 +59,56 @@ export function BatchExport({ batch }: { batch: Batch }) {
     };
   }, [batch.id, key, profile]);
 
-  async function download() {
+  const loadHistory = useCallback(() => {
+    api
+      .exports(batch.id)
+      .then(setHistory)
+      .catch(() => setHistory([]));
+  }, [batch.id]);
+  useEffect(loadHistory, [loadHistory, key]);
+
+  async function exportNow(allowRepeat: boolean) {
     setBusy(true);
     setError(null);
+    // One key per intent: a retry after a network error reuses it and gets the same record.
+    pendingKey.current ??= newIdempotencyKey();
     try {
-      await api.downloadBatchCsv(batch.id, profile);
+      const rec = await api.createExport(
+        batch.id,
+        profile,
+        allowRepeat,
+        pendingKey.current,
+      );
+      pendingKey.current = null;
+      setConfirmRepeat(null);
+      await api.downloadExport(rec);
+      loadHistory();
+      api
+        .batchExportSummary(batch.id, profile)
+        .then(setSummary)
+        .catch(() => undefined);
     } catch (e) {
-      setError(errorText(e));
+      if (e instanceof ApiError && e.code === "already_exported") {
+        pendingKey.current = null;
+        const details = e.details as {
+          already_exported?: AlreadyExported[];
+        } | null;
+        setConfirmRepeat(details?.already_exported ?? []);
+      } else {
+        setError(errorText(e));
+      }
     } finally {
       setBusy(false);
+    }
+  }
+
+  async function redownload(rec: ExportRecord) {
+    setError(null);
+    try {
+      await api.downloadExport(rec);
+      loadHistory();
+    } catch (e) {
+      setError(errorText(e));
     }
   }
 
@@ -125,7 +183,7 @@ export function BatchExport({ batch }: { batch: Batch }) {
             </div>
           )}
         </div>
-        <button className="btn-primary" onClick={download} disabled={n === 0 || busy} data-testid="download-batch-csv">
+        <button className="btn-primary" onClick={() => void exportNow(false)} disabled={n === 0 || busy || !!confirmRepeat} data-testid="download-batch-csv">
           {busy ? "Preparing…" : accounting ? (verified ? "Download accounting CSV" : "Download generic CSV") : "Download approved CSV"}
         </button>
       </div>
@@ -147,7 +205,156 @@ export function BatchExport({ batch }: { batch: Batch }) {
           a test company or a copy first, and check a few invoices against the documents.
         </p>
       )}
+      {!confirmRepeat && !!summary.already_exported?.length && (
+        <p
+          className="mt-2 text-xs font-medium text-amber-900"
+          data-testid="export-already"
+        >
+          {summary.already_exported.length} of these invoice
+          {summary.already_exported.length === 1 ? " was" : "s were"} already
+          exported from this batch ({describeExports(summary.already_exported)}
+          ). Exporting asks before including them again.
+        </p>
+      )}
+      {confirmRepeat && (
+        <div
+          className="mt-3 rounded-md border border-amber-300 bg-amber-50 p-3 text-sm text-amber-900"
+          role="alertdialog"
+          data-testid="export-repeat-warning"
+        >
+          <p className="font-medium">
+            {confirmRepeat.length} invoice
+            {confirmRepeat.length === 1 ? " was" : "s were"} already exported
+            from this batch.
+          </p>
+          <ul className="mt-1 list-inside list-disc text-xs">
+            {confirmRepeat.map((r) => (
+              <li key={r.extraction_id}>
+                <span className="font-mono">{r.filename}</span>:{" "}
+                {when(r.exported_at)} by {who(r.exported_by)}
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-xs">
+            Export again only if the earlier file was not imported, or was
+            removed from the accounting system. Otherwise these bills would be
+            entered twice. To fetch the earlier file itself, use Download again
+            in the history below.
+          </p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <button
+              className="btn-secondary"
+              onClick={() => void exportNow(true)}
+              disabled={busy}
+              data-testid="export-repeat-confirm"
+            >
+              Export again anyway
+            </button>
+            <button
+              className="btn-secondary"
+              onClick={() => setConfirmRepeat(null)}
+              data-testid="export-repeat-cancel"
+            >
+              Cancel
+            </button>
+          </div>
+        </div>
+      )}
       <ErrorBox>{error}</ErrorBox>
+      <ExportHistory history={history} onDownload={redownload} />
+    </div>
+  );
+}
+
+function when(iso: string): string {
+  return new Date(iso).toLocaleString(undefined, {
+    dateStyle: "medium",
+    timeStyle: "short",
+  });
+}
+
+function who(by: ExportedBy): string {
+  if (!by.name) return "someone on a server without sign-in";
+  return by.verified ? by.name : `${by.name} (API key)`;
+}
+
+function describeExports(list: AlreadyExported[]): string {
+  const latest = list.reduce((a, b) => (a.exported_at > b.exported_at ? a : b));
+  return `last on ${when(latest.exported_at)} by ${who(latest.exported_by)}`;
+}
+
+/** Who exported what and when, newest first, with an exact re-download of each file. */
+function ExportHistory({
+  history,
+  onDownload,
+}: {
+  history: ExportRecord[];
+  onDownload: (r: ExportRecord) => void;
+}) {
+  if (!history.length) return null;
+  return (
+    <div
+      className="mt-4 border-t border-slate-200 pt-3"
+      data-testid="export-history"
+    >
+      <h3 className="text-sm font-semibold text-slate-800">Export history</h3>
+      <ol className="mt-1 space-y-1.5 text-sm">
+        {history.map((r) => (
+          <li
+            key={r.id}
+            className="flex flex-wrap items-center gap-x-3 gap-y-1"
+            data-testid="export-history-row"
+            data-export-id={r.id}
+          >
+            <span className="text-xs tabular-nums text-slate-500">
+              {when(r.created_at)}
+            </span>
+            <span
+              className="font-medium text-slate-800"
+              data-testid="export-history-who"
+            >
+              {who(r.exported_by)}
+            </span>
+            <span className="text-slate-700">
+              {r.rows} bill{r.rows === 1 ? "" : "s"}
+              {r.profile !== "approved"
+                ? `, ${r.profile} CSV`
+                : ", approved CSV"}
+              {r.repeated.length > 0 && (
+                <span
+                  className="ml-1 pill bg-amber-100 text-amber-900"
+                  data-testid="export-history-repeat"
+                >
+                  {r.repeated.length} exported before
+                </span>
+              )}
+            </span>
+            <details className="text-xs text-slate-500">
+              <summary className="cursor-pointer">Invoices</summary>
+              <ul className="list-inside list-disc">
+                {r.items.map((i) => (
+                  <li key={i.extraction_id} className="font-mono">
+                    {i.filename ?? i.extraction_id}
+                  </li>
+                ))}
+              </ul>
+            </details>
+            {r.file_available ? (
+              <button
+                className="text-xs text-brand-700 underline"
+                onClick={() => onDownload(r)}
+                data-testid="export-history-download"
+              >
+                Download again
+              </button>
+            ) : (
+              <span className="text-xs text-slate-400">
+                file removed (retention)
+              </span>
+            )}
+          </li>
+        ))}
+      </ol>
     </div>
   );
 }

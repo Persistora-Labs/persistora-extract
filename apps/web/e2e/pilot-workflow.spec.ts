@@ -36,6 +36,7 @@ async function freshPage(browser: Browser): Promise<Page> {
 async function signInAt(page: Page, route: string, key: string) {
   await page.goto(route);
   await expect(page.getByTestId("sign-in")).toBeVisible();
+  await page.getByTestId("sign-in-use-key").click();
   await page.getByLabel("Workspace access key").fill(key);
   await page.getByTestId("sign-in-submit").click();
   await expect(page.getByTestId("sign-in")).toHaveCount(0);
@@ -105,7 +106,7 @@ test("pilot: access, client, batch, failed-file retry, evidence, correction, app
   await page.getByLabel("Tax", { exact: true }).fill("52.00");
   await page.getByTestId("save-review").click();
   await expect(page.getByTestId("review-message")).toContainText("Saved 1 correction");
-  await expect(page.getByTestId("review-history")).toContainText(`${REVIEWER}changed Tax: empty → 52.00`);
+  await expect(page.getByTestId("review-history")).toContainText(`${REVIEWER}(name typed)changed Tax: empty → 52.00`);
 
   // 7. Approval, here and on Kestrel's invoice (no currency printed: the client's is used).
   await finishAccounting(page, "6100");

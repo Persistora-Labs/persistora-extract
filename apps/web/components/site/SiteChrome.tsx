@@ -193,13 +193,14 @@ export function SiteFooter() {
 
 // Routes of the self-hosted app that need a running API server: every page under app/ except the
 // home page and /quickstart. e2e-site/site.spec.ts reads app/ and fails if a page is missing here.
-const SERVER_ROUTES = ["/batches", "/clients", "/jobs", "/playground", "/results", "/review", "/schemas", "/settings", "/sign-in", "/templates"];
+const SERVER_ROUTES = ["/batches", "/clients", "/invite", "/jobs", "/playground", "/results", "/review", "/schemas", "/settings", "/sign-in", "/templates"];
 
 // Each of these routes has a layout.tsx that sets its title with appPageMetadata (lib/site.ts),
 // which also keeps the notice out of search results.
 const PAGE_NAMES: Record<string, string> = {
   "/batches": "Batches",
   "/clients": "Clients",
+  "/invite": "The invitation page",
   "/jobs": "Job history",
   "/playground": "The playground",
   "/results": "Results",
@@ -212,7 +213,7 @@ const PAGE_NAMES: Record<string, string> = {
 
 /** App pages added after the release the install commands are pinned to. */
 // Empty while every app page is in the release; add a route here when a page lands on main first.
-const UNRELEASED = new Set<string>([]);
+const UNRELEASED = new Set<string>(["/invite"]);
 
 /** On the public website, pages that need the API explain how to run it instead of calling a backend. */
 export function PublicRouteGuard({ children }: { children: React.ReactNode }) {
@@ -248,7 +249,7 @@ export function PublicRouteGuard({ children }: { children: React.ReactNode }) {
           <a href={`${HOSTED_APP_URL}${route}/`} className="site-focus rounded-sm font-medium text-indigo-700 underline underline-offset-2">
             Open {name.toLowerCase().replace(/^the /, "")} in your workspace
           </a>{" "}
-          and sign in with the access key you were sent.
+          and sign in with the e-mail and password from your invitation, or the access key you were sent.
         </p>
         <p className="mt-6 text-sm text-slate-500">
           Already running it? Open this page on your server, for example{" "}

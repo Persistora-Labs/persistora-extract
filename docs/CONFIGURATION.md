@@ -12,7 +12,9 @@ the defaults from `src/persistora_extract/config.py`.
 | `PERSISTORA_DATABASE_URL` | SQLite in the data dir | SQLAlchemy URL, e.g. `postgresql+psycopg://user:pass@host:5432/db` (needs the `postgres` extra) |
 | `PERSISTORA_WEB_DIR` | none (`/app/web` in Docker) | Directory with the built web UI to serve at `/` |
 | `PERSISTORA_CORS_ORIGINS` | `http://localhost:3000,http://127.0.0.1:3000` | Comma-separated origins allowed to call the API from a browser (empty in Docker) |
-| `PERSISTORA_RETENTION_HOURS` | `0` | Delete documents, previews and results after N hours; `0` keeps them |
+| `PERSISTORA_RETENTION_HOURS` | `0` | Delete documents, previews and results, and the files of past exports, after N hours; `0` keeps them. Export history records stay |
+| `PERSISTORA_STAFF_SESSION_HOURS` | `12` | How long a staff sign-in (e-mail and password) lasts, 1–720 hours |
+| `PERSISTORA_PUBLIC_URL` | none | The workspace address (e.g. `https://pilot.example.com`), for the invitation links `persistora-extract staff invite` prints; empty prints the path only |
 | `PERSISTORA_EXPORT_PROFILES_FILE` | none | JSON file with accounting CSV profiles (column mappings) offered next to the built-in generic one; an invalid file stops the server at start. See [exports/ACCOUNTING_CSV.md](exports/ACCOUNTING_CSV.md) |
 | `PERSISTORA_PILOT_CONTACT` | none | Where the public home page's **Request a pilot** button points: an e-mail address (opened as `mailto:`) or an `https://` URL such as a form or booking page. Empty, or any other value, hides the button (an unusable value logs a warning). Public: `GET /v1/public-info` returns it without an API key, with `auth_enabled`, `retention_hours` and `local_only` |
 

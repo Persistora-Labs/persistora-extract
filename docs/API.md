@@ -57,10 +57,16 @@ Base URL in the examples: `http://localhost:8000`.
 | `PUT /v1/batches/{id}/position` | Remember the item the reviewer opened last `{"item_id": "bit_..."}` |
 | `GET /v1/batches/{id}/export/summary?profile=` | What the batch export would hold: approved rows and every file left out, with the reason; with `profile=accounting` also counts, every reason, the columns and the cells protected against formulas |
 | `GET /v1/batches/{id}/export?profile=` | One CSV row per approved invoice of the batch; `409 nothing_approved` if none. With `profile=accounting` (or a custom profile), the [accounting CSV](exports/ACCOUNTING_CSV.md); `409 nothing_exportable` if no invoice qualifies |
+| `POST /v1/batches/{id}/exports` | Export the batch and record it `{"profile": null, "allow_repeat": false}`: `201` with the export record (who, when, which invoices and approvals, checksum, `download_url`). `409 already_exported` (details: who exported which invoice, when) when an earlier export of the batch held some of these invoices and `allow_repeat` is not set. A retry (same `Idempotency-Key`, or the same caller and file within 10 minutes) returns the existing record with `200` |
+| `GET /v1/exports?batch_id=`, `GET /v1/exports/{id}` | Export history, newest first: `exported_by` (`name`, `type` staff or api_key, `verified`), `items`, `repeated`, `downloads`, `file_available`. `GET .../export` calls are recorded too |
+| `GET /v1/exports/{id}/download` | The exact file of a past export (counted, not a new export); `410 export_file_removed` after retention or batch deletion |
 | `GET /v1/export-profiles` | The batch export formats: the default approved CSV and each accounting profile, with columns and required values. All answer `verified_import: false` |
 | `GET /v1/templates`, `GET /v1/templates/{name}` | Built-in templates with schema and rules |
 | `POST /v1/schemas`, `GET /v1/schemas`, `GET /v1/schemas/{id}`, `DELETE /v1/schemas/{id}` | Saved custom schemas |
 | `GET /v1/settings` | Effective non-secret settings (limits, local-only, OCR engine) |
+| `POST /v1/auth/sign-in` | Staff sign-in `{"email", "password"}`: a session token (`pss_…`) to send as `Authorization: Bearer`, valid `PERSISTORA_STAFF_SESSION_HOURS`. `401` for a wrong pair (same message for an unknown address). No API key needed |
+| `POST /v1/auth/invitation`, `POST /v1/auth/accept-invite` | Show an invitation `{"token"}`, and set the password from it `{"token", "password"}` (once; 12+ characters) and sign in. Invitations are created by an operator with `persistora-extract staff invite` |
+| `POST /v1/auth/sign-out`, `GET /v1/auth/me` | End this staff sign-in; who this request is from (`staff`, `api_key` or `local`) and its tenant |
 | `GET /v1/public-info` | No API key needed: the pilot contact link (`PERSISTORA_PILOT_CONTACT`, or `null`), `auth_enabled`, `retention_hours`, `local_only`. For the public home page |
 | `GET /v1/providers` | Provider status: configured, blocked by local-only, default model. Never keys. |
 | `GET /v1/samples`, `POST /v1/samples/{name}` | Bundled fictional samples; POST creates a document from one |

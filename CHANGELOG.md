@@ -9,6 +9,38 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Phase 2 hosted beta: named staff accounts, attribution and export history.**
+  - Invite-only staff accounts: `persistora-extract staff invite|reinvite|list|disable|enable`
+    prints a one-time invitation link (token after `#`, so it never reaches access logs); the
+    person chooses a password (12+ characters, scrypt-hashed) at `/invite/` and signs in with
+    e-mail and password at `/sign-in/`. New `POST /v1/auth/sign-in`, `/invitation`,
+    `/accept-invite`, `/sign-out` and `GET /v1/auth/me`. The session token is sent like an API key,
+    so every endpoint works the same; API keys keep working for the SDK and scripts.
+    `PERSISTORA_STAFF_SESSION_HOURS` (12) and `PERSISTORA_PUBLIC_URL` (for links).
+  - Approvals, corrections and duplicate decisions by a signed-in account are recorded under its
+    name, whatever name is sent (`reviewer_verified: true`, `actor`). API-key callers must still
+    name the reviewer, shown as a typed name. Earlier records stay readable as typed names.
+  - Export history: `POST /v1/batches/{id}/exports` records who exported which approved invoices
+    (and which approval of each), when, with the file's checksum; `GET /v1/exports`,
+    `GET /v1/exports/{id}` and `/download` (the exact file again). Exporting invoices an earlier
+    export of the batch held is refused with `409 already_exported` (who and when) unless
+    `allow_repeat`; retries and refreshes do not add records. `GET .../export` is recorded too.
+    Export files are removed with the batch and after the retention period; records stay. The
+    batch page shows the history, the warning and **Download again**.
+  - Operations: `offsite.sh` (encrypted off-host copy to an operator's public key),
+    `restore.sh ARCHIVE.gpg`, `healthcheck.sh` (worker, queue age, stuck jobs, disk, backup and
+    off-host copy age; optional dead man's switch ping), `daily-backup.sh` and `install-ops.sh`
+    (systemd timers). `opscheck.py verify` also checks staff accounts, export records and kept
+    export files. Runbook: docs/pilot/HOSTED_BETA.md.
+  - `scripts/beta_rehearsal.py upgrade|restart|restore`: v0.1.0-beta.1 data opened by this
+    version, jobs finishing after the server is killed mid-batch, and a backup restored from an
+    encrypted off-host copy into a fresh instance with approvals and export history intact.
+  - Migration 0006 (additive): `staff_accounts`, `staff_sessions`, `export_records`, and
+    `review_events.actor_type` / `actor_id`.
+  - `python -m benchmarks.gate --plan <json>`: the Phase 2 customer gate from measured timesheets
+    (batch overhead shared over each batch's invoices), reconciliation reports and the operator's
+    import confirmation; it reports **pending** while anything is missing.
+
 - **Phase 1 pilot onboarding.**
   - The hosted home page and the GitHub Pages site lead with the bookkeeping workflow (upload a
     client's batch, check against the source, fix exceptions, approve, export), with

@@ -32,7 +32,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <SignInForm
         next={withQuery(path)}
         title={`Sign in to open ${pageName(path)}`}
-        intro="This page is part of a firm's private workspace on this server. Sign in with the workspace access key your Persistora contact sent you, and you will land back here."
+        intro="This page is part of a firm's private workspace on this server. Sign in with your e-mail address and password, and you will land back here."
       />
     );
   }

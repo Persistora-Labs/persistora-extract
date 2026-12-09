@@ -112,7 +112,7 @@ test("anonymous visitor: branded home page, sample invoice, evidence and no work
     await page.goto(route);
     await expect(page.getByTestId("sign-in")).toBeVisible();
     await expect(page.getByTestId("sign-in").getByRole("heading", { level: 1 })).toContainText("Sign in to open");
-    await expect(page.getByLabel("Workspace access key")).toBeVisible();
+    await expect(page.getByLabel("E-mail address")).toBeVisible();
     await expect(page.getByTestId("sign-in-request-pilot")).toHaveAttribute("href", /^mailto:pilots@example\.test/);
     await expect(page.getByTestId("sign-in-help")).toContainText("persistora-extract keys create");
     await expect(page.locator('input[type="file"]')).toHaveCount(0);
@@ -148,6 +148,9 @@ test("anonymous API requests: no workspace data, no uploads, no sample runs", as
 test("signing in with the operator's key opens the workspace; a wrong key does not", async ({ browser }) => {
   const page = await freshPage(browser);
   await page.goto("/sign-in/?next=/batches/");
+  // Staff sign in with e-mail and password; the operator's key is one click away.
+  await expect(page.getByTestId("sign-in-email")).toBeVisible();
+  await page.getByTestId("sign-in-use-key").click();
   await page.getByTestId("sign-in-key").fill("pex_not_a_real_key");
   await page.getByTestId("sign-in-submit").click();
   await expect(page.getByTestId("sign-in").getByRole("alert")).toContainText("did not accept");
