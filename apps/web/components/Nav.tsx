@@ -23,9 +23,10 @@ const TOOLS = [
 ];
 // A signed-out visitor sees the public home page; none of these call the workspace API.
 const PUBLIC = [
+  { href: "/#workflow", label: "How it works" },
   { href: "/#demo", label: "Sample invoice" },
+  { href: "/#request-pilot", label: "Pilots" },
   { href: "/#run-locally", label: "Run locally" },
-  { href: "/quickstart/", label: "Quickstart" },
   { href: REPO, label: "GitHub" },
 ];
 
@@ -99,7 +100,7 @@ export function Nav() {
         <div className="ml-auto flex items-center gap-2">
           {signedOut ? (
             <Link href="/sign-in/" className="btn-primary" data-testid="nav-sign-in">
-              Sign in
+              Open your workspace
             </Link>
           ) : (
             (access === "workspace" || access === "offline") && (

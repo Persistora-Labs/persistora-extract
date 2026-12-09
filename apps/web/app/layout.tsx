@@ -6,9 +6,9 @@ import { PUBLIC_SITE, SITE_URL, SOCIAL_IMAGE, withBase } from "@/lib/site";
 
 import "./globals.css";
 
-const SITE_TITLE = "Persistora Extract: invoice data you can trace back to the page";
+const SITE_TITLE = "Persistora Extract: supplier invoices to approved bills, checked against the source";
 const SITE_DESCRIPTION =
-  "Open-source, self-hosted extraction for invoices and receipts: validated JSON with the page, text and box behind every value. Try an interactive demo on sample data.";
+  "For bookkeeping firms: upload a client's supplier invoices, check every value against the page it came from, fix exceptions, approve the bills and export them. Try the interactive demo on sample data.";
 
 export const metadata: Metadata = PUBLIC_SITE
   ? {
@@ -30,7 +30,7 @@ export const metadata: Metadata = PUBLIC_SITE
       // The self-hosted app shows signed-out visitors the same home page as the website.
       title: SITE_TITLE,
       description:
-        "Open-source, self-hosted extraction for invoices and receipts: validated JSON with the page, text and box behind every value.",
+        "For bookkeeping firms: upload a client's supplier invoices, check every value against the page, fix exceptions, approve the bills and export them.",
     };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

@@ -8,14 +8,15 @@ description the reviewer typed in. It sits next to the default
 | Download | Endpoint | In the app |
 |---|---|---|
 | Preview | `GET /v1/batches/{id}/export/summary?profile=accounting` | Batch screen → export box → choose **Generic accounting CSV** |
-| File | `GET /v1/batches/{id}/export?profile=accounting` | Same box → **Download accounting CSV** |
+| File | `GET /v1/batches/{id}/export?profile=accounting` | Same box → **Download generic CSV** (named **Download accounting CSV** only for a profile with a recorded `verified_import`) |
 | Profiles | `GET /v1/export-profiles` | The list in the export box |
 
 ## Compatibility: what is and is not claimed
 
 - The built-in profile `accounting` is a **generic** CSV. It is **not** the import format of
   QuickBooks Online, Xero or any other product, and it has **not** been imported into any of
-  them. Every profile in the API answers `"verified_import": false`.
+  them. Every profile in the API answers `"verified_import": false` until its profile file
+  records a checked import (`verified_import`, below).
 - A firm's own import template is mapped with a **profile file** (below). A mapping is
   compatible only after a real import of an exported file into the firm's system (a test
   company or a copy) has been checked invoice by invoice. Until a pilot firm has shared its
@@ -152,6 +153,7 @@ Example: [`accounting-profile.example.json`](accounting-profile.example.json). I
 | `date_format` | `YYYY-MM-DD` (default), `DD/MM/YYYY`, `MM/DD/YYYY`, `DD.MM.YYYY` or `YYYYMMDD`. |
 | `amount_decimals` | `"currency"` (default: the ISO 4217 minor unit) or a fixed number from 0 to 4. Never rounds. |
 | `bom` | `true` writes a UTF-8 byte order mark, for spreadsheet programs that need one. |
+| `verified_import` | Absent or `null` until an exported file was imported into the target system and reconciled; then `{"date": "YYYY-MM-DD", "system": "product, plan, region", "note": "what was checked"}`. A bare `true` is refused. Until it is set, the app labels the download **Download generic CSV** and says the import is not verified; the API answers `"verified_import": false`. |
 
 ## Before a firm relies on an export
 
@@ -159,5 +161,7 @@ Example: [`accounting-profile.example.json`](accounting-profile.example.json). I
 2. Write a profile for it. Keep the compatibility note honest.
 3. Export a small reviewed batch, import it into a **test company or a copy**, and compare a
    few invoices with the documents: supplier, dates, amounts, tax and account.
-4. Only then call that profile compatible with that firm's system, and write down the date and
-   what was checked.
+4. Only then call that profile compatible with that firm's system: add `verified_import` (date,
+   system, what was checked) to the profile file and restart. The full procedure, with the
+   reconciliation and what to ask the firm for, is in
+   [pilot/ACCOUNTING_IMPORT.md](../pilot/ACCOUNTING_IMPORT.md).

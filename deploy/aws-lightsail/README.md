@@ -16,6 +16,12 @@ this repository and serves it over HTTPS (Caddy, Let's Encrypt), with authentica
 Port 8000 is never published: only Caddy reaches the app, which therefore trusts Caddy's
 `X-Forwarded-For` so rate limits count real client addresses.
 
+A dedicated deployment for one pilot firm uses the same files in its own Terraform workspace:
+see [docs/pilot/PILOT_LAUNCH.md](../../docs/pilot/PILOT_LAUNCH.md). `pilot_contact`
+(`PERSISTORA_PILOT_CONTACT`, the **Request a pilot** link) and `retention_hours` are read at
+first boot only; on a running server, edit `/opt/persistora/.env` and run
+`docker compose up -d persistora`.
+
 ## Requirements
 
 - Terraform ≥ 1.6 and the AWS CLI, with a profile (default `persistora`) that may use Lightsail.

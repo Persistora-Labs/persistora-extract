@@ -58,6 +58,26 @@ variable "api_tenant" {
   default     = "admin"
 }
 
+variable "pilot_contact" {
+  description = "PERSISTORA_PILOT_CONTACT: where the home page's 'Request a pilot' button points, an e-mail address or an https:// URL. Empty hides the button. Read at first boot only; on a running server edit /opt/persistora/.env."
+  type        = string
+  default     = ""
+  validation {
+    condition     = can(regex("^[^[:space:]'\"]*$", var.pilot_contact))
+    error_message = "pilot_contact must be one e-mail address or URL, without spaces or quotes."
+  }
+}
+
+variable "retention_hours" {
+  description = "PERSISTORA_RETENTION_HOURS: delete documents, previews and results this many hours after upload (0 = keep until deleted). Read at first boot only."
+  type        = number
+  default     = 0
+  validation {
+    condition     = var.retention_hours >= 0
+    error_message = "retention_hours must be 0 or more."
+  }
+}
+
 variable "ssh_public_key_path" {
   description = "Public half of the SSH key that may log in as ubuntu."
   type        = string

@@ -1,6 +1,6 @@
 "use client";
 
-import type { Batch, BatchExportSummary, BatchItem, BatchSummary, Client, DocumentInfo, DuplicateDecision, ExportProfile, Extraction, ExtractionResult, JsonSchema, Page, ReviewState, RuleResult, Sample, SavedSchema, ServerSettings, TemplateDetail, TemplateSummary } from "./types";
+import type { Batch, BatchExportSummary, BatchItem, BatchSummary, Client, DocumentInfo, DuplicateDecision, ExportProfile, Extraction, ExtractionResult, JsonSchema, Page, PublicInfo, ReviewState, RuleResult, Sample, SavedSchema, ServerSettings, TemplateDetail, TemplateSummary } from "./types";
 
 const BASE_KEY = "persistora.apiBase";
 const KEY_KEY = "persistora.apiKey";
@@ -108,6 +108,7 @@ export interface CorrectionValidation {
 
 export const api = {
   settings: () => json<ServerSettings>("/v1/settings"),
+  publicInfo: () => json<PublicInfo>("/v1/public-info"),
   templates: () => json<{ data: TemplateSummary[] }>("/v1/templates").then((r) => r.data),
   template: (name: string) => json<TemplateDetail>(`/v1/templates/${seg(name)}`),
   samples: () => json<{ data: Sample[] }>("/v1/samples").then((r) => r.data),

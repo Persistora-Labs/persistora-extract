@@ -28,7 +28,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </div>
     );
   } else if (!publicRoute && access === "signed_out") {
-    content = <SignInForm next={withQuery(path)} title="Sign in to open this page" />;
+    content = (
+      <SignInForm
+        next={withQuery(path)}
+        title={`Sign in to open ${pageName(path)}`}
+        intro="This page is part of a firm's private workspace on this server. Sign in with the workspace access key your Persistora contact sent you, and you will land back here."
+      />
+    );
   }
 
   return (
@@ -51,6 +57,24 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </footer>
     </>
   );
+}
+
+const PAGE_NAMES: Record<string, string> = {
+  clients: "your clients",
+  batches: "your batches",
+  review: "this invoice",
+  results: "this result",
+  jobs: "the jobs list",
+  settings: "the settings",
+  playground: "the playground",
+  templates: "the templates",
+  schemas: "the schema builder",
+};
+
+/** What a signed-out visitor was trying to open, in words. */
+function pageName(path: string | null): string {
+  const first = (path ?? "/").split("/").filter(Boolean)[0] ?? "";
+  return PAGE_NAMES[first] ?? "this page";
 }
 
 function withQuery(path: string | null): string {

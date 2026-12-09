@@ -184,6 +184,15 @@ export interface ProviderStatus {
   base_url: string | null;
 }
 
+/** GET /v1/public-info: what the public home page may say without an API key. */
+export interface PublicInfo {
+  /** `mailto:` or `https://` link for "Request a pilot", or null when the operator set none. */
+  pilot_contact: string | null;
+  auth_enabled: boolean;
+  retention_hours: number;
+  local_only: boolean;
+}
+
 export interface ServerSettings {
   version: string;
   local_only: boolean;
@@ -422,7 +431,9 @@ export interface ExportProfile {
   required: string[];
   compatibility_note?: string;
   builtin: boolean;
+  /** True only when the profile file records a checked import (verification). */
   verified_import: boolean;
+  verification?: { date: string; system: string; note: string } | null;
 }
 
 export interface Client {

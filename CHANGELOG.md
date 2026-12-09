@@ -9,6 +9,36 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Phase 1 pilot onboarding.**
+  - The hosted home page and the GitHub Pages site lead with the bookkeeping workflow (upload a
+    client's batch, check against the source, fix exceptions, approve, export), with
+    **Request a pilot**, **Open your workspace** and a note saying where real uploads go (the
+    hosted service; the website uploads nothing). The title is now "Supplier invoices to approved
+    bills, checked against the source".
+  - `PERSISTORA_PILOT_CONTACT` (an e-mail address or `https://` URL) sets where **Request a
+    pilot** points; unset, the button is hidden. New `GET /v1/public-info` (no key needed)
+    returns it with `auth_enabled`, `retention_hours` and `local_only`. The website links to the
+    hosted home page's pilot section, so the contact is set in one place. Terraform variables
+    `pilot_contact` and `retention_hours` set both at a new instance's first boot.
+  - A second interactive demo on the sample invoice: confirm the doubtful supplier, enter the
+    missing currency and the account code, approve with a reviewer name, and download the
+    generic CSV. An edit after approval withdraws it; an unapproved bill is left out.
+  - Sign-in speaks of the **workspace access key** the firm was sent, and says what to do
+    without one: ask your contact, request a pilot, or create a key on your own server. A
+    workspace page opened without a key names the page and returns to it after sign-in. A
+    signed-in user on a server with keys gets a workspace home page with the five steps.
+  - The batch export names a profile without a recorded import **Download generic CSV** and says
+    the import is not verified. A profile file can record a checked import with
+    `verified_import: {date, system, note}`; only then is it named an accounting CSV.
+  - [docs/pilot/PILOT_LAUNCH.md](docs/pilot/PILOT_LAUNCH.md): a dedicated pilot deployment from
+    the Lightsail Terraform (its own workspace), keys per reviewer and how to share them,
+    retention and deletion, the permissioned benchmark, and a launch checklist.
+    [docs/pilot/ACCOUNTING_IMPORT.md](docs/pilot/ACCOUNTING_IMPORT.md): what to ask the firm
+    for, the template mapping worksheet, reconciliation and the test-company import.
+  - ROADMAP.md records the Phase 1–3 gates.
+  - `e2e/pilot-workflow.spec.ts` runs the pilot workflow in a clean browser on a server with keys
+    on, and checks that another firm's key reaches none of its batches, reviews, documents,
+    page previews or exports.
 - `DELETE /v1/batches/{id}` deletes a batch with every file uploaded to it (documents,
   extractions, reviews, approvals); files still processing are stopped. `DELETE /v1/clients/{id}`
   deletes a client without batches and answers `409 client_has_batches` otherwise. The web UI

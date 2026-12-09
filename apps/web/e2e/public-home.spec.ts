@@ -45,11 +45,18 @@ test("anonymous visitor: branded home page, sample invoice, evidence and no work
 
   await page.goto("/");
   expect(await page.evaluate(() => window.localStorage.length)).toBe(0);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Invoice data you can trace back to the page.");
-  await expect(page.getByTestId("cta-try-demo")).toHaveText(/Try a sample invoice/);
-  await expect(page.getByTestId("cta-run-locally")).toHaveText("Run locally");
-  await expect(page.getByTestId("cta-try-demo")).toBeInViewport();
-  await expect(page.getByTestId("cta-run-locally")).toBeInViewport();
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Supplier invoices to approved bills, checked against the source.");
+  // The bookkeeping workflow leads; both ways in are above the fold.
+  await expect(page.getByTestId("cta-request-pilot")).toHaveText("Request a pilot");
+  await expect(page.getByTestId("cta-request-pilot")).toHaveAttribute("href", /^mailto:pilots@example\.test\?subject=Pilot%20request/);
+  await expect(page.getByTestId("cta-open-workspace")).toHaveText("Open your workspace");
+  await expect(page.getByTestId("cta-open-workspace")).toHaveAttribute("href", "/sign-in/");
+  await expect(page.getByTestId("cta-try-demo")).toHaveText(/Try the sample invoice/);
+  for (const id of ["cta-request-pilot", "cta-open-workspace", "cta-try-demo"]) await expect(page.getByTestId(id)).toBeInViewport();
+  await expect(page.getByTestId("workflow-steps").locator("li")).toHaveCount(5);
+  await expect(page.getByTestId("uploads-notice")).toContainText("Real uploads go to this hosted service");
+  await expect(page.getByTestId("uploads-notice")).toContainText("no cloud AI service sees them");
+  await expect(page.getByTestId("pilot-request")).toHaveAttribute("href", /^mailto:pilots@example\.test/);
 
   // Public navigation only: the workspace (clients, batches, jobs, settings) is not offered.
   await expect(page.getByTestId("nav-sign-in")).toBeVisible();
@@ -100,16 +107,23 @@ test("anonymous visitor: branded home page, sample invoice, evidence and no work
   await expect(page.locator('input[type="file"]')).toHaveCount(0);
 
   // Workspace pages ask for a key and load no workspace data.
+  // Each says what it is and how to get in: a key from the firm's contact, a pilot request, or setup.
   for (const route of ["/batches/", "/clients/", "/jobs/", "/settings/", "/playground/", "/review/?id=ext_000000000000000000000000"]) {
     await page.goto(route);
     await expect(page.getByTestId("sign-in")).toBeVisible();
+    await expect(page.getByTestId("sign-in").getByRole("heading", { level: 1 })).toContainText("Sign in to open");
+    await expect(page.getByLabel("Workspace access key")).toBeVisible();
+    await expect(page.getByTestId("sign-in-request-pilot")).toHaveAttribute("href", /^mailto:pilots@example\.test/);
+    await expect(page.getByTestId("sign-in-help")).toContainText("persistora-extract keys create");
     await expect(page.locator('input[type="file"]')).toHaveCount(0);
   }
 
-  // The only API call the UI made is the access check, without a key, and it was refused.
+  // The only API calls the UI made: the access check without a key (refused) and the public
+  // facts for the home page (contact, retention), which need no key and hold no workspace data.
   expect(calls.length).toBeGreaterThan(0);
   for (const c of calls) {
-    expect(c, JSON.stringify(c)).toMatchObject({ method: "GET", path: "/v1/settings", status: 401, auth: false });
+    if (c.path === "/v1/public-info") expect(c, JSON.stringify(c)).toMatchObject({ method: "GET", status: 200, auth: false });
+    else expect(c, JSON.stringify(c)).toMatchObject({ method: "GET", path: "/v1/settings", status: 401, auth: false });
   }
   expect(errors).toEqual([]);
   await page.context().close();
@@ -151,6 +165,8 @@ test("signing in with the operator's key opens the workspace; a wrong key does n
   // The home page is now the workspace's, and signing out returns to the public one.
   await page.goto("/");
   await expect(page.getByTestId("public-home")).toHaveCount(0);
+  await expect(page.getByTestId("workspace-home")).toBeVisible();
+  await expect(page.getByTestId("workspace-steps").locator("li")).toHaveCount(5);
   await page.getByTestId("nav-sign-out").click();
   await expect(page.getByTestId("public-home")).toBeVisible();
   expect(await page.evaluate(() => window.localStorage.getItem("persistora.apiKey"))).toBeNull();

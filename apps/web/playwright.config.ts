@@ -18,6 +18,8 @@ const dataDir = path.join(os.tmpdir(), `persistora-e2e-${process.pid}`);
 const AUTH_PORT = Number(process.env.E2E_AUTH_PORT ?? PORT + 1);
 process.env.E2E_AUTH_URL = `http://127.0.0.1:${AUTH_PORT}`;
 process.env.E2E_AUTH_KEY ??= `pex_e2e_${crypto.randomBytes(24).toString("hex")}`;
+// A second firm's workspace on the same server (e2e/pilot-workflow.spec.ts checks the boundary).
+process.env.E2E_AUTH_KEY_OTHER ??= `pex_e2e_${crypto.randomBytes(24).toString("hex")}`;
 
 export default defineConfig({
   testDir: "./e2e",
@@ -55,7 +57,8 @@ export default defineConfig({
       env: {
         PERSISTORA_DATA_DIR: `${dataDir}-auth`,
         PERSISTORA_RATE_LIMIT_PER_MINUTE: "100000",
-        PERSISTORA_API_KEYS: `e2e:${process.env.E2E_AUTH_KEY}`,
+        PERSISTORA_API_KEYS: `e2e:${process.env.E2E_AUTH_KEY},e2e-other:${process.env.E2E_AUTH_KEY_OTHER}`,
+        PERSISTORA_PILOT_CONTACT: "pilots@example.test",
       },
     },
   ],

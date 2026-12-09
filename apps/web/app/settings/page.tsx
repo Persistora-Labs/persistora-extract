@@ -68,14 +68,14 @@ export default function SettingsPage() {
           </div>
           <div>
             <label className="label" htmlFor="api-key">
-              API key
+              Workspace access key (API key)
             </label>
             <input
               id="api-key"
               type="password"
               autoComplete="off"
               className="input"
-              placeholder="Only needed when the server has authentication enabled"
+              placeholder="The key your Persistora contact sent you; not needed on a local install"
               value={key}
               onChange={(e) => setKey(e.target.value)}
             />

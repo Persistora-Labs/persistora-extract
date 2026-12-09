@@ -61,6 +61,8 @@ function watch(page: Page, allow: (url: string, status: number) => boolean = () 
 
 /** The box must sit on the page image exactly where the bounding box says (page units → pixels). */
 async function expectAligned(box: Locator, image: Locator, bbox: Bbox, page: { width: number; height: number }) {
+  // Measure only once the picture has loaded: before that it has no height to scale by.
+  await expect.poll(() => image.evaluate((img) => img instanceof HTMLImageElement && img.complete && img.naturalWidth > 0 && img.getBoundingClientRect().height > 0)).toBe(true);
   const b = await box.boundingBox();
   const i = await image.boundingBox();
   expect(b, "box is rendered").not.toBeNull();
@@ -94,12 +96,14 @@ test("first visit: try the demo, trace the total, download the JSON, open the qu
   const problems = watch(page);
 
   await page.goto(`${BASE}/`);
-  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Invoice data you can trace back to the page.");
-  // Both calls to action are above the fold.
-  await expect(page.getByTestId("cta-try-demo")).toBeInViewport();
-  await expect(page.getByTestId("cta-run-locally")).toBeInViewport();
-  await expect(page.getByTestId("cta-try-demo")).toHaveText(/Try a sample invoice/);
-  await expect(page.getByTestId("cta-run-locally")).toHaveText("Run locally");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveText("Supplier invoices to approved bills, checked against the source.");
+  // The calls to action are above the fold: a pilot request and the workspace go to the hosted service.
+  for (const id of ["cta-request-pilot", "cta-open-workspace", "cta-try-demo"]) await expect(page.getByTestId(id)).toBeInViewport();
+  await expect(page.getByTestId("cta-request-pilot")).toHaveAttribute("href", "https://extract.persistoralab.com/#request-pilot");
+  await expect(page.getByTestId("cta-open-workspace")).toHaveAttribute("href", "https://extract.persistoralab.com/sign-in/");
+  await expect(page.getByTestId("cta-try-demo")).toHaveText(/Try the sample invoice/);
+  await expect(page.getByTestId("uploads-notice")).toContainText("uploads nothing");
+  await expect(page.getByTestId("uploads-notice")).toContainText("extract.persistoralab.com");
 
   await page.getByTestId("cta-try-demo").click();
   await expect(page).toHaveURL(`${ORIGIN}${BASE}/#demo`);
@@ -124,7 +128,7 @@ test("first visit: try the demo, trace the total, download the JSON, open the qu
   expect(exported.fields.find((f: Field) => f.path === "total_amount").evidence).toEqual(evidence);
   expect(exported.validation.schema_valid).toBe(true);
 
-  await page.getByTestId("cta-run-locally").click();
+  await page.getByTestId("uploads-notice").getByRole("link", { name: "run it on their own machine" }).click();
   const runLocally = page.locator("#run-locally");
   await expect(runLocally.getByRole("heading", { level: 2 })).toBeInViewport();
   await expect(runLocally).toContainText("docker compose up -d");
@@ -135,6 +139,55 @@ test("first visit: try the demo, trace the total, download the JSON, open the qu
   await expect(page.locator("pre").first()).toContainText("docker compose up -d");
   await expect(page.locator("pre").first()).toContainText(`git clone --branch ${RELEASE} `);
 
+  expect(problems).toEqual([]);
+});
+
+test("review demo: check the supplier, fix the currency, approve, export; unapproved stays out", async ({ page }) => {
+  const invoice = sample("invoice-classic");
+  const problems = watch(page);
+  await page.goto(`${BASE}/#review-demo`);
+  const demo = page.getByTestId("review-demo");
+  await expect(demo).toBeVisible();
+
+  // Three exceptions: the low-quality supplier, the currency the invoice does not print, the account code.
+  await expect(page.getByTestId("review-demo-status")).toHaveText("3 items need attention");
+  await expect(page.getByTestId("review-demo-approve")).toBeDisabled();
+  await expect(page.getByTestId("review-demo-export-summary")).toContainText("Left out: this invoice, because it is not approved");
+  await expect(page.getByTestId("review-demo-csv")).toHaveText(/^supplier_name,invoice_number,.*extraction_id\s*$/);
+  await expect(page.getByTestId("review-demo-download")).toHaveAttribute("aria-disabled", "true");
+  await expect(page.getByTestId("review-demo-origin-currency")).toHaveText("not found");
+
+  // Evidence for the doubtful value, then the fixes. The original of a corrected value is kept.
+  await expect(page.getByTestId("review-demo-field-vendor_name")).toContainText(invoice.fields.find((f) => f.path === "vendor_name")!.evidence!.text);
+  await page.getByTestId("review-demo-check-supplier").check();
+  await page.getByTestId("review-demo-input-currency").fill("usd");
+  await expect(page.getByTestId("review-demo-input-currency")).toHaveValue("USD");
+  await expect(page.getByTestId("review-demo-origin-currency")).toHaveText("entered");
+  await page.getByTestId("review-demo-input-account_code").fill("6100");
+  await page.getByTestId("review-demo-input-invoice_number").fill("A70786-1");
+  await expect(page.getByTestId("review-demo-origin-invoice_number")).toHaveText("corrected");
+  await expect(page.getByTestId("review-demo-field-invoice_number")).toContainText("Original kept: A70786");
+  await page.getByTestId("review-demo-input-invoice_number").fill(String(invoice.data.invoice_number));
+  await expect(page.getByTestId("review-demo-status")).toHaveText("Ready to approve");
+
+  await page.getByTestId("review-demo-reviewer").fill("Sam Rivera");
+  await page.getByTestId("review-demo-approve").click();
+  await expect(page.getByTestId("review-demo-status")).toContainText("Approved by Sam Rivera");
+  await expect(page.getByTestId("review-demo-export-summary")).toHaveText("1 approved bill in the export, 0 left out.");
+
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByTestId("review-demo-download").click()]);
+  expect(download.suggestedFilename()).toBe("sample-generic.csv");
+  const lines = fs.readFileSync((await download.path())!, "utf8").trim().split(/\r?\n/);
+  expect(lines[0]).toBe("supplier_name,invoice_number,invoice_date,due_date,currency,subtotal,tax_amount,total_amount,account_code,tax_code,description,source_document,extraction_id");
+  expect(lines[1]).toBe(
+    `${invoice.data.vendor_name},${invoice.data.invoice_number},${invoice.data.invoice_date},${invoice.data.due_date},USD,2727.98,545.60,3273.58,6100,,,invoice-classic.pdf,sample`,
+  );
+
+  // An edit after approval withdraws it, and the export is empty again.
+  await page.getByTestId("review-demo-input-account_code").fill("6200");
+  await expect(page.getByTestId("review-demo-notice")).toContainText("approval was withdrawn");
+  await expect(page.getByTestId("review-demo-export-summary")).toContainText("not approved");
+  await expect(page.getByTestId("review-demo-download")).toHaveAttribute("aria-disabled", "true");
   expect(problems).toEqual([]);
 });
 
@@ -274,6 +327,8 @@ test("server-only pages, opened directly, explain how to run the app instead of 
     await expect(page.locator('link[rel="canonical"]'), route).toHaveCount(0);
     const content = page.locator("#content");
     await expect(content.getByRole("link", { name: "Run locally" })).toHaveAttribute("href", `${BASE}/#run-locally`);
+    // An invited bookkeeper who lands here is sent to the hosted workspace instead.
+    await expect(page.getByTestId("hosted-workspace-path").getByRole("link")).toHaveAttribute("href", /^https:\/\/extract\.persistoralab\.com\/[a-z-]+\/$/);
     // Let link prefetches finish: leaving mid-request would abort them and count as a failure.
     await page.waitForLoadState("networkidle");
   }
@@ -290,7 +345,7 @@ test("server-only pages, opened directly, explain how to run the app instead of 
 test("each public page has its own title, description, canonical URL and social preview", async ({ page, request }) => {
   const SITE = "https://persistora-labs.github.io/persistora-extract/";
   const pages = [
-    { route: "/", title: /trace back to the page/, canonical: SITE },
+    { route: "/", title: /approved bills, checked against the source/, canonical: SITE },
     { route: "/quickstart/", title: /^Quickstart · Persistora Extract$/, canonical: `${SITE}quickstart/` },
   ];
   const titles = new Set<string>();

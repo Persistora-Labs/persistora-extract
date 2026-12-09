@@ -170,6 +170,13 @@ def test_profile_file_maps_columns_dates_and_constants(tmp_path):
         ({"amount_decimals": 7}, "amount_decimals"),
         ({"bom": "yes"}, "bom"),
         ({"posting": "auto"}, "unknown keys"),
+        ({"verified_import": True}, "verified_import"),
+        ({"verified_import": {"date": "2027-01-15", "system": "Xero"}}, "non-empty"),
+        ({"verified_import": {"date": "15/01/2027", "system": "Xero", "note": "x"}}, "YYYY-MM-DD"),
+        (
+            {"verified_import": {"date": "2027-01-15", "system": "Xero", "note": "x", "by": "me"}},
+            "verified_import",
+        ),
     ],
 )
 def test_invalid_profiles_are_refused(change, message):
@@ -194,3 +201,16 @@ def test_the_documented_example_profile_file_is_valid():
     p = profiles["firm-bills"]
     assert p.header[0] == "Supplier" and p.date_format == "DD/MM/YYYY"
     assert p.to_dict()["verified_import"] is False
+
+
+def test_a_profile_is_verified_only_with_a_dated_record_of_the_import():
+    """The app labels an export "generic CSV" until its profile records a checked import."""
+    assert acc.parse_profile({**PROFILE, "verified_import": None}).to_dict()["verified_import"] is False
+    record = {
+        "date": "2027-01-15",
+        "system": "Xero Standard (AU)",
+        "note": "30 bills into a test company; reconciled",
+    }
+    d = acc.parse_profile({**PROFILE, "verified_import": record}).to_dict()
+    assert d["verified_import"] is True and d["verification"] == record
+    assert acc.GENERIC.to_dict()["verified_import"] is False and acc.GENERIC.to_dict()["verification"] is None

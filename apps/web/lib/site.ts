@@ -17,6 +17,13 @@ export const REPO = "https://github.com/Persistora-Labs/persistora-extract";
 export const SITE_URL = "https://persistora-labs.github.io/persistora-extract/";
 export const DB_SITE_URL = "https://persistora-labs.github.io/persistora-db/";
 
+/**
+ * The hosted service where invited firms upload real invoices. The public website links its
+ * "Open your workspace" and "Request a pilot" buttons there; override at build time with
+ * NEXT_PUBLIC_HOSTED_APP_URL (no trailing slash).
+ */
+export const HOSTED_APP_URL = (process.env.NEXT_PUBLIC_HOSTED_APP_URL ?? "https://extract.persistoralab.com").replace(/\/+$/, "");
+
 /** The release the website's install commands are pinned to. */
 export const RELEASE = "v0.1.0-beta.1";
 
@@ -38,6 +45,12 @@ export const LINKS = {
   roadmap: `${REPO}/blob/main/ROADMAP.md`,
   license: `${REPO}/blob/main/LICENSE`,
   sampleGenerator: `${REPO}/blob/main/scripts/build_site_sample.py`,
+  pilotLaunch: `${REPO}/blob/main/docs/pilot/PILOT_LAUNCH.md`,
+  accountingImport: `${REPO}/blob/main/docs/pilot/ACCOUNTING_IMPORT.md`,
+  selfHostKeys: `${REPO}/blob/main/docs/pilot/BOOKKEEPING_QUICKSTART.md#privacy-and-access`,
+  hostedSignIn: `${HOSTED_APP_URL}/sign-in/`,
+  /** The hosted home page's pilot section, which carries the operator's contact (PERSISTORA_PILOT_CONTACT). */
+  hostedPilot: `${HOSTED_APP_URL}/#request-pilot`,
 };
 
 /**

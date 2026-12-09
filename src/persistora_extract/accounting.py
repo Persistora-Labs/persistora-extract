@@ -143,6 +143,9 @@ class Profile:
     bom: bool = False
     compatibility_note: str = ""
     builtin: bool = False
+    # Set only from a profile file, after an exported file was imported into the target system
+    # (a test company) and reconciled: {"date": "YYYY-MM-DD", "system": "...", "note": "..."}.
+    verification: tuple[tuple[str, str], ...] = ()
 
     @property
     def header(self) -> list[str]:
@@ -166,7 +169,8 @@ class Profile:
             "bom": self.bom,
             "compatibility_note": self.compatibility_note,
             "builtin": self.builtin,
-            "verified_import": False,
+            "verified_import": bool(self.verification),
+            "verification": dict(self.verification) or None,
         }
 
 
@@ -225,6 +229,7 @@ def parse_profile(raw: Any) -> Profile:
         "amount_decimals",
         "bom",
         "compatibility_note",
+        "verified_import",
     }
     if unknown:
         raise ProfileError(f"{where}: unknown keys {sorted(unknown)}")
@@ -263,6 +268,7 @@ def parse_profile(raw: Any) -> Profile:
     bom = raw.get("bom", False)
     if not isinstance(bom, bool):
         raise ProfileError(f"{where}: 'bom' must be true or false")
+    verification = _parse_verification(raw.get("verified_import"), where)
     texts = {k: raw.get(k, "") for k in ("label", "description", "compatibility_note")}
     if any(not isinstance(v, str) for v in texts.values()):
         raise ProfileError(f"{where}: 'label', 'description' and 'compatibility_note' must be text")
@@ -277,7 +283,28 @@ def parse_profile(raw: Any) -> Profile:
         bom=bom,
         compatibility_note=texts["compatibility_note"]
         or "Custom mapping. Compatible only once a real import into the target system has been checked.",
+        verification=verification,
     )
+
+
+def _parse_verification(raw: Any, where: str) -> tuple[tuple[str, str], ...]:
+    """``verified_import`` of a profile file: absent or null (not verified), or the record of the
+    checked import, with the date, the accounting system (product, plan, region) and what was
+    checked. A bare ``true`` is refused: a verified import is a dated, described event."""
+    if raw is None:
+        return ()
+    if not isinstance(raw, dict) or set(raw) - {"date", "system", "note"}:
+        raise ProfileError(
+            f"{where}: 'verified_import' must be an object with 'date', 'system' and 'note', or null"
+        )
+    values = {k: raw.get(k) for k in ("date", "system", "note")}
+    if any(not isinstance(v, str) or not v.strip() for v in values.values()):
+        raise ProfileError(f"{where}: 'verified_import' needs non-empty 'date', 'system' and 'note'")
+    try:
+        date.fromisoformat(values["date"])  # type: ignore[arg-type]
+    except ValueError:
+        raise ProfileError(f"{where}: 'verified_import.date' must be YYYY-MM-DD") from None
+    return tuple((k, values[k].strip()) for k in ("date", "system", "note"))  # type: ignore[union-attr]
 
 
 def load_profiles(path: Path | None) -> dict[str, Profile]:
