@@ -8,6 +8,11 @@
 #       readable (opscheck.py verify), against the counts recorded at backup time. Removed
 #       afterwards unless --keep.
 #
+#   sudo bash restore.sh ARCHIVE.gpg ...
+#       An encrypted copy made by offsite.sh: checked against ARCHIVE.gpg.sha256 and decrypted
+#       first with the private key in this user's GnuPG keyring (or GNUPGHOME), into a temporary
+#       directory that is removed afterwards. Then as above.
+#
 #   sudo bash restore.sh ARCHIVE --live --yes-replace-live-data [--image IMAGE]
 #       Replace the live data with the archive (recovery). The current data is backed up first
 #       (label pre-restore). --image picks the image to run on it, e.g. persistora-extract:previous
@@ -44,6 +49,21 @@ compose() { (cd "$ROOT" && "$DOCKER" compose "$@"); }
 
 ARCHIVE="$(cd "$(dirname "$ARCHIVE")" && pwd)/$(basename "$ARCHIVE")"
 [ -f "$ARCHIVE" ] || die "no archive $ARCHIVE"
+case "$ARCHIVE" in
+  *.gpg)
+    src="$(dirname "$ARCHIVE")"; enc="$(basename "$ARCHIVE")"; plain="${enc%.gpg}"
+    if [ -f "$ARCHIVE.sha256" ]; then
+      (cd "$src" && sha256sum -c --quiet "$enc.sha256") || die "checksum does not match: the encrypted copy is damaged"
+    fi
+    decrypted="$(mktemp -d)"
+    chmod 0700 "$decrypted"
+    trap 'rm -rf "$decrypted"' EXIT
+    "${GPG:-gpg}" --batch --quiet --yes --output "$decrypted/$plain" --decrypt "$ARCHIVE"       || die "cannot decrypt $enc: is the private key in this user's keyring (or GNUPGHOME)?"
+    for f in "$plain.sha256" "$plain.inventory"; do [ -f "$src/$f" ] && cp "$src/$f" "$decrypted/"; done
+    log "decrypted $enc"
+    ARCHIVE="$decrypted/$plain"
+    ;;
+esac
 if [ -f "$ARCHIVE.sha256" ]; then
   (cd "$(dirname "$ARCHIVE")" && sha256sum -c --quiet "$(basename "$ARCHIVE").sha256") || die "checksum does not match: the archive is damaged"
   log "checksum ok"
@@ -69,8 +89,10 @@ if not got["ok"]:
     sys.exit("verify failed: missing or changed source files, or unreadable results or approvals")
 if sys.argv[2]:
     want = json.loads(sys.argv[2])["counts"]
-    keys = ("documents", "approvals", "review_events", "clients", "batches", "extractions")
-    diff = {k: (want.get(k), got["counts"].get(k)) for k in keys if want.get(k) != got["counts"].get(k)}
+    keys = ("documents", "approvals", "review_events", "clients", "batches", "extractions",
+            "staff_accounts", "exports", "export_files")
+    # A backup from before a count existed has no value for it: nothing to compare.
+    diff = {k: (want.get(k), got["counts"].get(k)) for k in keys if k in want and want.get(k) != got["counts"].get(k)}
     if diff:
         sys.exit(f"counts differ from the backup (backup, restored): {diff}")
     print("counts equal the backup's")
@@ -85,6 +107,7 @@ extract_into() {  # $1 = volume
 if [ "$live" = 0 ]; then
   test_name="persistora-restore-test-$(date -u +%Y%m%d%H%M%S)"
   cleanup() {
+    [ -n "${decrypted:-}" ] && rm -rf "$decrypted"
     if [ "$keep" = 0 ]; then
       "$DOCKER" rm -f "$test_name" >/dev/null 2>&1 || true
       "$DOCKER" volume rm "$test_name" >/dev/null 2>&1 || true

@@ -6,8 +6,10 @@ download one CSV for the accounting system without typing the invoices in again.
 runs locally: no document leaves the machine, and nothing is sent to an AI service.
 
 **In a hosted pilot?** You do not install anything. Open the address your Persistora contact
-sent you, choose **Open your workspace**, and paste the workspace access key you were given
-(once; the browser keeps it until you sign out). Then follow steps 2 to 7 below in the browser.
+sent you in your invitation, choose a password, and you are signed in; later, choose **Open
+your workspace** and sign in with your e-mail address and password. Your approvals and exports are
+recorded under your name, and the batch page lists every export with who made it and when (with
+a warning before the same bills are exported twice). Then follow steps 2 to 7 below in the browser.
 Your uploads are stored and processed on that hosted server, not on your computer. How pilots
 are set up: [PILOT_LAUNCH.md](PILOT_LAUNCH.md).
 

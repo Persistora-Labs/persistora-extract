@@ -31,9 +31,14 @@ app = typer.Typer(
 templates_app = typer.Typer(help="List and inspect built-in templates.", no_args_is_help=True)
 keys_app = typer.Typer(help="Manage API keys for server deployments.", no_args_is_help=True)
 db_app = typer.Typer(help="Database maintenance.", no_args_is_help=True)
+staff_app = typer.Typer(
+    help="Invite and manage staff accounts (people who sign in with e-mail and password).",
+    no_args_is_help=True,
+)
 app.add_typer(templates_app, name="templates")
 app.add_typer(keys_app, name="keys")
 app.add_typer(db_app, name="db")
+app.add_typer(staff_app, name="staff")
 
 EXIT_FAILED = 1
 EXIT_USAGE = 2
@@ -319,6 +324,114 @@ def keys_revoke(key_id: str = typer.Argument(..., help="Key id from 'keys list'"
             rec.revoked_at = utcnow()
             s.commit()
         typer.echo(f"revoked {key_id} (tenant '{rec.tenant_id}')")
+
+
+def _invite_link(token: str, base_url: str | None) -> str:
+    base = (base_url if base_url is not None else get_settings().public_url).strip().rstrip("/")
+    # The token goes after '#': browsers never send that part to the server, so it stays out of
+    # access logs. The page reads it and posts it to /v1/auth/invitation.
+    return f"{base}/invite/#token={token}"
+
+
+def _print_invitation(inv, base_url: str | None) -> None:
+    typer.echo(_invite_link(inv.token, base_url))
+    typer.secho(
+        f"invitation for {inv.staff.email} ({inv.staff.display_name}, tenant '{inv.staff.tenant_id}'), "
+        f"valid until {inv.expires_at.isoformat(timespec='minutes')}. Send the link to that person "
+        "only (a password manager share or a one-time link); anyone with it can set the password.",
+        err=True,
+    )
+
+
+BASE_URL_OPTION = typer.Option(
+    None, "--base-url", help="Workspace address for the link (default PERSISTORA_PUBLIC_URL)"
+)
+
+
+@staff_app.command("invite")
+def staff_invite(
+    email: str = typer.Option(..., "--email", help="The person's e-mail address (their sign-in name)"),
+    name: str = typer.Option(..., "--name", help="Name shown on approvals and exports"),
+    tenant: str = typer.Option(..., "--tenant", help="The firm's tenant (as for 'keys create')"),
+    days: int = typer.Option(7, "--days", min=1, max=30, help="Days the invitation link works"),
+    base_url: str | None = BASE_URL_OPTION,
+) -> None:
+    """Create a staff account and print its one-time invitation link (stdout)."""
+    from . import staff
+
+    with _key_store() as Session:
+        try:
+            inv = staff.invite(Session, tenant, email, name, days)
+        except PersistoraError as exc:
+            _fail(exc)
+    _print_invitation(inv, base_url)
+
+
+@staff_app.command("reinvite")
+def staff_reinvite(
+    account: str = typer.Argument(..., help="Staff id or e-mail"),
+    days: int = typer.Option(7, "--days", min=1, max=30),
+    base_url: str | None = BASE_URL_OPTION,
+) -> None:
+    """Print a new invitation link (the previous link stops working). Use it for a forgotten
+    password: the current password works until the person uses the new link."""
+    from . import staff
+
+    with _key_store() as Session:
+        try:
+            inv = staff.reinvite(Session, account, days)
+        except PersistoraError as exc:
+            _fail(exc)
+    _print_invitation(inv, base_url)
+
+
+@staff_app.command("list")
+def staff_list(tenant: str | None = typer.Option(None, help="Only accounts of this tenant")) -> None:
+    """List staff accounts: id, tenant, e-mail, name, state, last sign-in. Never passwords."""
+    from . import staff
+    from .db import as_utc, utcnow
+
+    with _key_store() as Session:
+        rows = staff.list_staff(Session, tenant)
+    now = utcnow()
+    for a in rows:
+        if a.disabled_at:
+            st = "disabled"
+        elif a.password_hash:
+            st = "active"
+        elif a.invite_expires_at and as_utc(a.invite_expires_at) > now:
+            st = "invited"
+        else:
+            st = "invitation expired"
+        last = a.last_sign_in_at.isoformat(timespec="minutes") if a.last_sign_in_at else "-"
+        typer.echo(f"{a.id}	{a.tenant_id}	{a.email}	{a.display_name}	{st}	{last}")
+
+
+@staff_app.command("disable")
+def staff_disable(account: str = typer.Argument(..., help="Staff id or e-mail")) -> None:
+    """Disable an account: its sign-ins end now and it cannot sign in or use an invitation.
+    Its approvals and exports stay in the history under its name."""
+    from . import staff
+
+    with _key_store() as Session:
+        try:
+            acct = staff.set_disabled(Session, account, True)
+        except PersistoraError as exc:
+            _fail(exc)
+    typer.echo(f"disabled {acct.email} (tenant '{acct.tenant_id}')")
+
+
+@staff_app.command("enable")
+def staff_enable(account: str = typer.Argument(..., help="Staff id or e-mail")) -> None:
+    """Enable a disabled account again (send a new invitation if it needs a password)."""
+    from . import staff
+
+    with _key_store() as Session:
+        try:
+            acct = staff.set_disabled(Session, account, False)
+        except PersistoraError as exc:
+            _fail(exc)
+    typer.echo(f"enabled {acct.email} (tenant '{acct.tenant_id}')")
 
 
 @db_app.command("upgrade")

@@ -15,6 +15,7 @@ from fastapi import Request
 from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
+from .. import staff as staff_accounts
 from ..config import Settings
 from ..db import ApiKey, IdempotencyRecord
 from ..errors import Conflict, InvalidRequest, RateLimited, Unauthorized
@@ -118,14 +119,57 @@ class FailedAuthLimiter:
             self._buckets[client] = (self._tokens(client, now) - 1, now)
 
 
+@dataclass(frozen=True)
+class Actor:
+    """Who is making a request, for attribution of approvals, corrections and exports.
+
+    ``type`` is "staff" (a signed-in staff account: ``id`` its id, ``name`` its display name,
+    ``email`` its address), "api_key" (``id`` the key record, or None for a key from
+    PERSISTORA_API_KEYS; ``name`` the key's label) or "local" (authentication is off).
+    ``session_id`` is the staff session, for signing out.
+    """
+
+    type: str
+    id: str | None = None
+    name: str | None = None
+    email: str | None = None
+    session_id: str | None = None
+    session_expires_at: datetime | None = None
+
+    @property
+    def is_staff(self) -> bool:
+        return self.type == "staff"
+
+    def event_fields(self) -> dict[str, str | None]:
+        """actor_type and actor_id for a review event or export record (None when local)."""
+        if self.type == "local":
+            return {"actor_type": None, "actor_id": None}
+        return {"actor_type": self.type, "actor_id": self.id}
+
+
+LOCAL_ACTOR = Actor("local")
+
+
+def actor(request: Request) -> Actor:
+    """The caller of a request that went through get_tenant."""
+    return getattr(request.state, "actor", LOCAL_ACTOR)
+
+
 def state(request: Request) -> AppState:
     return request.app.state.persistora
 
 
-def _extract_key(request: Request) -> str | None:
+def _bearer(request: Request) -> str | None:
     auth = request.headers.get("authorization", "")
     if auth.lower().startswith("bearer "):
         return auth[7:].strip()
+    return None
+
+
+def _extract_key(request: Request) -> str | None:
+    bearer = _bearer(request)
+    if bearer:
+        return bearer
     return request.headers.get("x-api-key")
 
 
@@ -136,21 +180,32 @@ def get_tenant(request: Request) -> str:
         tenant = "default"
         st.rate_limiter.check(f"ip:{client}")
         request.state.tenant = tenant
+        request.state.actor = LOCAL_ACTOR
         return tenant
     key = _extract_key(request)
+    # A staff session token is read from the Authorization header only; an API key from either.
+    bearer = _bearer(request)
     if not key:
-        raise Unauthorized("Missing API key. Send 'Authorization: Bearer <key>' or 'X-API-Key'.")
+        raise Unauthorized(
+            "Missing API key or sign-in. Send 'Authorization: Bearer <key or session token>' or 'X-API-Key'."
+        )
     failures = st.auth_failures
     if failures is not None:
         failures.check(f"ip:{client}")
     try:
-        tenant = _tenant_for_key(st, key)
-    except Unauthorized:
-        if failures is not None:
+        if bearer and bearer.startswith(staff_accounts.SESSION_PREFIX):
+            tenant, who = _tenant_for_session(st, bearer)
+        else:
+            tenant, who = _tenant_for_key(st, key)
+    except Unauthorized as exc:
+        # An ended sign-in is not a guess (session tokens carry 256 random bits): a stale browser
+        # tab polling with one must not use up the wrong-key budget of a shared office address.
+        if failures is not None and exc.code != "session_expired":
             failures.record_failure(f"ip:{client}")
         raise
     st.rate_limiter.check(f"tenant:{tenant}")
     request.state.tenant = tenant
+    request.state.actor = who
     return tenant
 
 
@@ -160,19 +215,36 @@ def require_auth_if_enabled(request: Request) -> None:
         get_tenant(request)
 
 
-def _tenant_for_key(st: AppState, key: str) -> str:
+def _tenant_for_session(st: AppState, token: str) -> tuple[str, Actor]:
+    """The tenant and caller for a staff session token (sent as Authorization: Bearer)."""
+    found = staff_accounts.session_for(st.Session, token)
+    if found is not None:
+        acct, sess = found
+        return acct.tenant_id, Actor(
+            "staff",
+            acct.id,
+            acct.display_name,
+            acct.email,
+            session_id=sess.id,
+            session_expires_at=sess.expires_at,
+        )
+    raise Unauthorized("Your sign-in has ended. Sign in again.", code="session_expired")
+
+
+def _tenant_for_key(st: AppState, key: str) -> tuple[str, Actor]:
+    """The tenant and caller for an API key (PERSISTORA_API_KEYS or a created key)."""
     digest = hash_key(key)
     tenant = None
     for known, t in st.bootstrap_hashes.items():
         if hmac.compare_digest(known, digest):
             tenant = t
-    if tenant is None:
-        with st.Session() as s:
-            rec = s.scalar(select(ApiKey).where(ApiKey.key_hash == digest, ApiKey.revoked_at.is_(None)))
-            tenant = rec.tenant_id if rec else None
-    if tenant is None:
+    if tenant is not None:
+        return tenant, Actor("api_key", None, f"API key of {tenant}")
+    with st.Session() as s:
+        rec = s.scalar(select(ApiKey).where(ApiKey.key_hash == digest, ApiKey.revoked_at.is_(None)))
+    if rec is None:
         raise Unauthorized("Invalid API key")
-    return tenant
+    return rec.tenant_id, Actor("api_key", rec.id, rec.name or f"API key {rec.prefix}…")
 
 
 # --- idempotency ---------------------------------------------------------------------------

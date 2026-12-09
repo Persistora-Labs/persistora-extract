@@ -1,6 +1,6 @@
 "use client";
 
-import type { Batch, BatchExportSummary, BatchItem, BatchSummary, Client, DocumentInfo, DuplicateDecision, ExportProfile, Extraction, ExtractionResult, JsonSchema, Page, PublicInfo, ReviewState, RuleResult, Sample, SavedSchema, ServerSettings, TemplateDetail, TemplateSummary } from "./types";
+import type { Batch, BatchExportSummary, BatchItem, BatchSummary, Client, DocumentInfo, DuplicateDecision, ExportProfile, ExportRecord, Extraction, ExtractionResult, Identity, JsonSchema, Page, PublicInfo, ReviewState, RuleResult, Sample, SavedSchema, ServerSettings, StaffInvitation, StaffSession, TemplateDetail, TemplateSummary } from "./types";
 
 const BASE_KEY = "persistora.apiBase";
 const KEY_KEY = "persistora.apiKey";
@@ -109,6 +109,14 @@ export interface CorrectionValidation {
 export const api = {
   settings: () => json<ServerSettings>("/v1/settings"),
   publicInfo: () => json<PublicInfo>("/v1/public-info"),
+  me: () => json<Identity>("/v1/auth/me"),
+  signIn: (email: string, password: string) =>
+    json<StaffSession>("/v1/auth/sign-in", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ email, password }) }),
+  signOut: () => json<void>("/v1/auth/sign-out", { method: "POST" }),
+  invitation: (token: string) =>
+    json<StaffInvitation>("/v1/auth/invitation", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token }) }),
+  acceptInvite: (token: string, password: string) =>
+    json<StaffSession>("/v1/auth/accept-invite", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ token, password }) }),
   templates: () => json<{ data: TemplateSummary[] }>("/v1/templates").then((r) => r.data),
   template: (name: string) => json<TemplateDetail>(`/v1/templates/${seg(name)}`),
   samples: () => json<{ data: Sample[] }>("/v1/samples").then((r) => r.data),
@@ -195,6 +203,16 @@ export const api = {
     json<BatchExportSummary>(`/v1/batches/${seg(id)}/export/summary${profileQuery(profile)}`),
   downloadBatchCsv: (id: string, profile?: string) =>
     saveFile(`/v1/batches/${seg(id)}/export${profileQuery(profile)}`, `${id}-${profile && profile !== "approved" ? profile : "approved"}.csv`),
+  /** Record an export of the batch (409 already_exported unless allowRepeat); download it with downloadExport. */
+  createExport: (id: string, profile: string | undefined, allowRepeat: boolean, idempotencyKey: string) =>
+    json<ExportRecord>(`/v1/batches/${seg(id)}/exports`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "Idempotency-Key": idempotencyKey },
+      body: JSON.stringify({ profile: profile && profile !== "approved" ? profile : null, allow_repeat: allowRepeat }),
+    }),
+  exports: (batchId: string) => json<Page<ExportRecord>>(`/v1/exports?batch_id=${encodeURIComponent(batchId)}&limit=50`).then((r) => r.data),
+  /** The exact file of a past export (a re-download: it does not make a new export). */
+  downloadExport: (rec: ExportRecord) => saveFile(`/v1/exports/${seg(rec.id)}/download`, rec.filename),
   exportProfiles: () => json<{ data: ExportProfile[] }>("/v1/export-profiles").then((r) => r.data),
 
   /** Every client of the firm (all pages, not only the first 100). */

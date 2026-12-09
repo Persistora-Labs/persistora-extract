@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
+import { useAccess } from "@/lib/access";
 import { api, ApiError, errorText } from "@/lib/api";
 import { formatAmount, formatValue, humanize, useLeaveGuard } from "@/lib/hooks";
 import type { DuplicateDecision, DuplicateMatch, ExtractionResult, ReviewEvent, ReviewField, ReviewState, ReviewStatus } from "@/lib/types";
@@ -99,7 +100,11 @@ export function ReviewScreen({ result, onChange }: { result: ExtractionResult; o
   // Set when an approval was refused because the invoice changed after this screen loaded it.
   const [changedSinceOpened, setChangedSinceOpened] = useState(false);
 
-  useEffect(() => setReviewer(window.localStorage.getItem(REVIEWER_KEY) ?? ""), []);
+  // A signed-in staff account approves under its own name (the server records that name, not a
+  // typed one); with an API key or a local install the reviewer types a name.
+  const { identity } = useAccess();
+  const staffName = identity?.type === "staff" ? (identity.staff?.display_name ?? null) : null;
+  useEffect(() => setReviewer(staffName ?? window.localStorage.getItem(REVIEWER_KEY) ?? ""), [staffName]);
 
   const apply = useCallback((r: ReviewState) => {
     setReview(r);
@@ -241,17 +246,28 @@ export function ReviewScreen({ result, onChange }: { result: ExtractionResult; o
             )}
             {review.document && <span className="ml-auto truncate text-xs text-slate-500">{review.document.filename}</span>}
           </div>
-          <label className="mt-3 block">
-            <span className="label">Reviewer</span>
-            <input
-              className="input"
-              value={reviewer}
-              onChange={(e) => rememberReviewer(e.target.value)}
-              placeholder="Your name: recorded with each correction and approval"
-              maxLength={100}
-              data-testid="reviewer"
-            />
-          </label>
+          {staffName ? (
+            <p
+              className="mt-3 text-sm text-slate-600"
+              data-testid="reviewer-identity"
+            >
+              Reviewing as{" "}
+              <span className="font-medium text-slate-900">{staffName}</span>:
+              your corrections and approval are recorded under your sign-in.
+            </p>
+          ) : (
+            <label className="mt-3 block">
+              <span className="label">Reviewer</span>
+              <input
+                className="input"
+                value={reviewer}
+                onChange={(e) => rememberReviewer(e.target.value)}
+                placeholder="Your name: recorded with each correction and approval"
+                maxLength={100}
+                data-testid="reviewer"
+              />
+            </label>
+          )}
           <div className="mt-3 flex flex-wrap gap-2">
             <button
               className="btn-primary"
@@ -618,6 +634,8 @@ function ReviewRow({
 
 function History({ events, fields }: { events: ReviewEvent[]; fields: Record<string, ReviewField> }) {
   const fmt = (path: string | undefined, v: unknown) => (v == null ? "empty" : display(path ? fields[path]?.kind : undefined, v));
+  // Only where people sign in does "typed, not a sign-in" tell the reader something.
+  const signInServer = !!useAccess().settings?.auth_enabled;
   return (
     <div className="card p-4" data-testid="review-history">
       <h2 className="mb-2 text-sm font-semibold text-slate-700">Review history</h2>
@@ -628,7 +646,10 @@ function History({ events, fields }: { events: ReviewEvent[]; fields: Record<str
           {events.map((e) => (
             <li key={e.id} className="flex flex-wrap gap-x-2" data-testid="history-entry">
               <span className="text-xs text-slate-500 tabular-nums">{when(e.created_at)}</span>
-              <span className="font-medium text-slate-700">{e.reviewer ?? (e.source === "corrections_api" ? "corrections API" : "unnamed")}</span>
+              <span className="font-medium text-slate-700" title={e.reviewer_verified ? "Signed-in account" : "Name typed in, not a sign-in"}>
+                {e.reviewer ?? (e.source === "corrections_api" ? "corrections API" : "unnamed")}
+                {e.reviewer && !e.reviewer_verified && signInServer && <span className="ml-1 text-xs font-normal text-slate-400">(name typed)</span>}
+              </span>
               {e.kind === "correction" ? (
                 <span className="text-slate-700">
                   {e.previous_value == null && fields[e.field ?? ""]?.origin === "entered" ? "entered" : "changed"} {label(e.field ?? "")}:{" "}

@@ -28,9 +28,11 @@ from ..metrics import HTTP_LATENCY, HTTP_REQUESTS
 from ..security.http_guard import RequestGuardMiddleware
 from ..security.redact import install_log_redaction
 from ..storage import LocalStorage
+from .auth_routes import router as auth_router
 from .batch_routes import router as batch_router
 from .client_routes import router as client_router
 from .deps import AppState, FailedAuthLimiter, RateLimiter, hash_key, require_auth_if_enabled
+from .export_routes import router as export_router
 from .routes import router
 
 log = logging.getLogger("persistora_extract.api")
@@ -246,6 +248,8 @@ def create_app(settings: Settings | None = None, *, start_worker: bool | None = 
     app.include_router(router)
     app.include_router(batch_router)
     app.include_router(client_router)
+    app.include_router(auth_router)
+    app.include_router(export_router)
 
     web_dir = settings.web_dir or bundled_web_dir()
     if web_dir and Path(web_dir).is_dir():

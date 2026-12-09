@@ -25,7 +25,7 @@ passes.
 | Phase | Gate (exit criterion) | Engineering in the phase |
 |---|---|---|
 | **Phase 1** | One invited firm processes 30 permissioned invoices and imports the approved bills into a test company without retyping. Bill counts, amounts, and currencies reconcile. | Hosted home page that leads with the bookkeeping workflow, with **Request a pilot** and a way into the workspace; a sample demo of evidence, correction, approval and export; workspace access by key explained for bookkeepers; the export labelled **generic CSV** until an import is verified; a dedicated pilot deployment, secure key sharing, retention and deletion, and the permissioned benchmark documented ([PILOT_LAUNCH.md](docs/pilot/PILOT_LAUNCH.md), [ACCOUNTING_IMPORT.md](docs/pilot/ACCOUNTING_IMPORT.md)). |
-| **Phase 2** | Two firms complete two reconciled batches each. Target at least 30% less hands-on time. | Named accounts, reviewer attribution, export history, monitoring, and a verified backup restore. |
+| **Phase 2** | Two firms complete two reconciled batches each. Target at least 30% less hands-on time. | Named accounts, reviewer attribution, export history, monitoring, and a verified backup restore ([HOSTED_BETA.md](docs/pilot/HOSTED_BETA.md)). |
 | **Phase 3** | A firm onboards using the docs, invites a reviewer, and imports its first batch. Target two pilot renewals. | Staff roles, client-level permissions, tested batch limits, pricing, and support. |
 
 **Where Phase 1 stands:** the engineering is built and tested on fictional invoices (a browser
@@ -33,6 +33,23 @@ test runs access, client, batch, upload, failed-file retry, evidence, correction
 export on a server with keys on, and checks that a second firm's key reaches none of it). The
 gate is **not met**: no firm has been invited, no permissioned invoice processed and no import
 template received. The real accounting import is the customer acceptance gate.
+
+**Where Phase 2 stands:** engineering built and tested on fictional invoices; customer acceptance
+**pending**.
+
+- *Engineering (local):* invite-only staff accounts (e-mail and password, sessions sent like API
+  keys, which keep working for scripts), approvals, corrections and exports attributed to the
+  signed-in account, export history with a warning before the same bills are exported again and an
+  exact re-download, firm isolation tested with two firms and three staff accounts, health checks
+  (worker, queue age, disk, backup and off-host copy age), daily encrypted off-host backups, and
+  rehearsals of the upgrade from v0.1.0-beta.1, job recovery after a crash and a restore into a
+  fresh instance (`scripts/beta_rehearsal.py`). Not yet done on a real hosted deployment: no
+  dedicated firm server has been provisioned, and the timers and a restore drill have not run on
+  Lightsail.
+- *Customer (pending):* two firms each complete two reconciled batches, with median hands-on time
+  at least 30% below their manual baseline (measured as in HOSTED_BETA.md §7; decided with
+  `python -m benchmarks.gate`). Not measured. The real accounting import (Phase 1's customer gate)
+  is also still pending: no firm template or test-company import has been received.
 
 ## Beta readiness: what is tested, and what is not
 

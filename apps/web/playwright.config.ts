@@ -20,6 +20,9 @@ process.env.E2E_AUTH_URL = `http://127.0.0.1:${AUTH_PORT}`;
 process.env.E2E_AUTH_KEY ??= `pex_e2e_${crypto.randomBytes(24).toString("hex")}`;
 // A second firm's workspace on the same server (e2e/pilot-workflow.spec.ts checks the boundary).
 process.env.E2E_AUTH_KEY_OTHER ??= `pex_e2e_${crypto.randomBytes(24).toString("hex")}`;
+// e2e/staff-beta.spec.ts invites staff accounts with the CLI, on this server's database.
+process.env.E2E_AUTH_DATA_DIR ??= `${dataDir}-auth`;
+process.env.E2E_PYTHON = python;
 
 export default defineConfig({
   testDir: "./e2e",

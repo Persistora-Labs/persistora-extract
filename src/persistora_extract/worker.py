@@ -23,7 +23,7 @@ from sqlalchemy import or_, select, update
 from sqlalchemy.orm import sessionmaker
 
 from .config import Settings
-from .db import Document, Extraction, as_utc, utcnow
+from .db import Document, ExportRecord, Extraction, as_utc, utcnow
 from .errors import Cancelled, PersistoraError, ProcessingTimeout
 from .metrics import EXTRACTION_DURATION, EXTRACTIONS_TOTAL
 from .pipeline import ExtractionSpec, run_extraction
@@ -288,6 +288,16 @@ class JobWorker:
                 s.flush()  # delete children first; the FK cascade would otherwise race the ORM
                 self.storage.delete_prefix(document_prefix(doc.tenant_id, doc.id))
                 s.delete(doc)
+            # Export files hold the same values: removed after the same time. The export
+            # history (who exported which invoices, when) stays.
+            from .api.export_routes import purge_files
+
+            exports = s.scalars(
+                select(ExportRecord).where(
+                    ExportRecord.created_at < cutoff, ExportRecord.storage_key.is_not(None)
+                )
+            ).all()
+            purge_files(self.storage, list(exports))
             s.commit()
             return len(docs)
 

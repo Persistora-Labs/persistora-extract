@@ -25,6 +25,8 @@ from ..templates import get_template, list_templates
 from ..validation import check_user_schema, run_rules, validate_instance
 from . import workspace
 from .deps import (
+    Actor,
+    actor,
     decode_cursor,
     encode_cursor,
     find_idempotent,
@@ -540,6 +542,7 @@ def put_corrections(
                     new_value=new,
                     source="corrections_api",
                     created_at=now,
+                    **_attribution(request, None),
                 )
             )
         e.corrected_data = body.data
@@ -628,11 +631,27 @@ def _events(s, extraction_id: str) -> list[ReviewEvent]:
     )
 
 
+def _attribution(request: Request, typed: str | None, *, required: bool = False) -> dict[str, Any]:
+    """reviewer, actor_type and actor_id for a review event. A signed-in staff account is recorded
+    under its own name whatever name was sent; an API-key caller's name is the one it sent
+    (required for approvals and duplicate decisions), recorded as not verified."""
+    who: Actor = actor(request)
+    if who.is_staff:
+        return {"reviewer": (who.name or "")[:100], **who.event_fields()}
+    name = (typed or "").strip() or None
+    if required and name is None:
+        raise InvalidRequest("A reviewer name is required", code="reviewer_required")
+    return {"reviewer": name, **who.event_fields()}
+
+
 def _event_out(ev: ReviewEvent) -> dict[str, Any]:
     out: dict[str, Any] = {
         "id": ev.id,
         "kind": ev.kind,
         "reviewer": ev.reviewer,
+        # True only for a signed-in staff account; otherwise the name is what was typed in.
+        "reviewer_verified": ev.actor_type == "staff",
+        "actor": {"type": ev.actor_type, "id": ev.actor_id} if ev.actor_type else None,
         "source": ev.source,
         "created_at": as_utc(ev.created_at).isoformat(),  # type: ignore[union-attr]
     }
@@ -794,7 +813,7 @@ def post_review_corrections(
             raise InvalidRequest(str(exc), code="invalid_value", details={"field": exc.field}) from exc
         data, entered = _current(e, result)
         now = utcnow()
-        reviewer = (body.reviewer or "").strip() or None
+        who = _attribution(request, body.reviewer)
         changed_data = changed_entered = False
         for field, value in changes.items():
             target = entered if field in entered_names else data
@@ -808,9 +827,9 @@ def post_review_corrections(
                     field=field,
                     previous_value=target.get(field),
                     new_value=value,
-                    reviewer=reviewer,
                     source="review",
                     created_at=now,
+                    **who,
                 )
             )
             target[field] = value
@@ -842,6 +861,7 @@ def approve_review(
     With ``expected_version`` (the review ``version`` the reviewer saw), a review that changed since
     is not approved: 409 review_changed. The approval is atomic: it records the values current
     when it commits, and a change that slipped in between makes it fail with review_changed."""
+    who = _attribution(request, body.reviewer, required=True)
     with state(request).Session() as s:
         _lock_review(s, tenant, extraction_id)
         e, result, fields = _review_context(s, tenant, extraction_id)
@@ -875,9 +895,9 @@ def approve_review(
                     "values": review.snapshot({**data, **entered}, review.all_fields(e.template)),
                     "acknowledged_issues": warnings,
                 },
-                reviewer=body.reviewer.strip(),
                 source="review",
                 created_at=utcnow(),
+                **who,
             )
         )
         s.flush()
@@ -911,6 +931,7 @@ def decide_duplicate(
     ``duplicate`` (this invoice repeats the other one: it is left out of accounting exports;
     nothing is deleted). The decision, the reason and the reviewer are kept in the history; a
     later decision on the same pair replaces it. The other invoice must be a current match."""
+    who = _attribution(request, body.reviewer, required=True)
     with state(request).Session() as s:
         _lock_review(s, tenant, extraction_id)
         e, result, fields = _review_context(s, tenant, extraction_id)
@@ -939,9 +960,9 @@ def decide_duplicate(
                     "level": match["level"],
                     "signals": match["signals"],
                 },
-                reviewer=body.reviewer.strip(),
                 source="review",
                 created_at=utcnow(),
+                **who,
             )
         )
         s.commit()

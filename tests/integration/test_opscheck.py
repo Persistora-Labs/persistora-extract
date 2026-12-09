@@ -70,7 +70,7 @@ def test_opscheck_on_a_real_server(tmp_path):
             raise AssertionError("server did not become ready")
 
         code, text = opscheck("revision", env)
-        assert code == 0 and text.strip().startswith("0005"), text
+        assert code == 0 and text.strip().startswith("0006"), text
 
         # The sample extraction leaves nothing behind: no document, a revoked key.
         code, text = opscheck("smoke", env)

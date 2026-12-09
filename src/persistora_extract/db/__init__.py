@@ -66,6 +66,45 @@ class ApiKey(Base):
     revoked_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
 
 
+class StaffAccount(Base):
+    """A named person at a firm who signs in with an e-mail address and a password.
+
+    Accounts are invite-only: an operator creates one (``persistora-extract staff invite``) and
+    the person sets a password through a one-time invitation link. The account belongs to one
+    tenant (the firm) and sees exactly what that tenant's API keys see. ``invite_hash`` holds the
+    SHA-256 of the pending invitation token (never the token); reissuing an invitation replaces it.
+    """
+
+    __tablename__ = "staff_accounts"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("stf"))
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    email: Mapped[str] = mapped_column(String(254), unique=True)
+    display_name: Mapped[str] = mapped_column(String(100))
+    password_hash: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    invite_hash: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
+    invite_expires_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+    activated_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    last_sign_in_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    disabled_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+
+
+class StaffSession(Base):
+    """A signed-in browser of a staff account. Only the token's SHA-256 is stored."""
+
+    __tablename__ = "staff_sessions"
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("ses"))
+    staff_id: Mapped[str] = mapped_column(
+        String(40), ForeignKey("staff_accounts.id", ondelete="CASCADE"), index=True
+    )
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    token_hash: Mapped[str] = mapped_column(String(64), unique=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+    expires_at: Mapped[datetime] = mapped_column(UTCDateTime())
+    last_seen_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    revoked_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+
+
 class Document(Base):
     __tablename__ = "documents"
     id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("doc"))
@@ -137,7 +176,11 @@ class ReviewEvent(Base):
     ``kind`` is "correction" (``field``, ``previous_value``, ``new_value``), "approval"
     (``new_value`` holds the approved values and any issues the reviewer acknowledged) or
     "duplicate_decision" (``field`` is the other extraction; ``new_value`` the decision and reason).
-    ``reviewer`` is the name the reviewer typed in; it is not an authenticated identity.
+    ``reviewer`` is the name recorded with the event. ``actor_type`` says who made the change:
+    "staff" (a signed-in staff account, ``actor_id`` its id, and ``reviewer`` its name, not a name
+    typed in), "api_key" (``actor_id`` the key's id, or None for a key from PERSISTORA_API_KEYS;
+    ``reviewer`` is then whatever the caller sent) or None (events from before migration 0006, and
+    servers without authentication: ``reviewer`` is a name typed in, not an identity).
     """
 
     __tablename__ = "review_events"
@@ -152,6 +195,8 @@ class ReviewEvent(Base):
     reviewer: Mapped[str | None] = mapped_column(String(100), nullable=True)
     source: Mapped[str] = mapped_column(String(32))
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+    actor_type: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    actor_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
 
 
 class Client(Base):
@@ -225,6 +270,48 @@ class BatchItem(Base):
     upload_error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
     updated_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
+
+
+class ExportRecord(Base):
+    """One batch export: who exported which approved invoices, when, and the file they got.
+
+    ``items`` lists every invoice in the file (item id, extraction id, file name and the id of
+    the approval whose values were written). ``repeated`` lists the extraction ids that an earlier
+    export of the batch already held. The file itself is kept for an exact re-download under
+    ``storage_key`` until retention removes it (``file_purged_at``); the record stays, so the
+    history is readable after the file, the documents or the batch are gone (``batch_name`` and
+    ``client_name`` are copies). ``actor_*`` as on ReviewEvent.
+    """
+
+    __tablename__ = "export_records"
+    __table_args__ = (Index("ix_export_records_batch", "tenant_id", "batch_id", "created_at"),)
+    id: Mapped[str] = mapped_column(String(40), primary_key=True, default=lambda: new_id("exp"))
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    batch_id: Mapped[str | None] = mapped_column(
+        String(40),
+        ForeignKey("batches.id", name="fk_export_records_batch_id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    batch_name: Mapped[str] = mapped_column(String(200))
+    client_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    profile: Mapped[str] = mapped_column(String(64))
+    filename: Mapped[str] = mapped_column(String(255))
+    rows: Mapped[int] = mapped_column(Integer)
+    excluded: Mapped[int] = mapped_column(Integer, default=0)
+    sha256: Mapped[str] = mapped_column(String(64))
+    size_bytes: Mapped[int] = mapped_column(Integer)
+    storage_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    items: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    repeated: Mapped[list[Any]] = mapped_column(JSON, default=list)
+    actor_type: Mapped[str | None] = mapped_column(String(16), nullable=True)
+    actor_id: Mapped[str | None] = mapped_column(String(40), nullable=True)
+    actor_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    source: Mapped[str] = mapped_column(String(16), default="api")
+    downloads: Mapped[int] = mapped_column(Integer, default=1)
+    last_downloaded_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    last_downloaded_by: Mapped[str | None] = mapped_column(String(200), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow, index=True)
+    file_purged_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
 
 
 class IdempotencyRecord(Base):

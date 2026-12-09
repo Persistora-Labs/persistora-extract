@@ -17,7 +17,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 
 from .. import accounting, batches, review
-from ..db import Batch, BatchItem, Client, Document, Extraction, ReviewEvent, as_utc, utcnow
+from ..db import Batch, BatchItem, Client, Document, ExportRecord, Extraction, ReviewEvent, as_utc, utcnow
 from ..errors import Conflict, InvalidRequest, NotFound, PersistoraError
 from ..pipeline import ExtractionSpec
 from ..security.filetype import detect_file_type
@@ -240,7 +240,10 @@ def update_batch(request: Request, batch_id: str, body: BatchUpdate, tenant: str
 def delete_batch(request: Request, batch_id: str, tenant: str = Depends(get_tenant)):
     """Delete a batch with every file uploaded to it: the stored documents, their extractions,
     reviews and approvals. Files still processing are stopped. Other batches are not touched;
-    an invoice that was flagged as a duplicate of one of these files no longer is."""
+    an invoice that was flagged as a duplicate of one of these files no longer is. The files of
+    its past exports are removed; the export history keeps their records."""
+    from .export_routes import purge_files
+
     st = state(request)
     with st.Session() as s:
         b = _batch(s, tenant, batch_id)
@@ -263,6 +266,17 @@ def delete_batch(request: Request, batch_id: str, tenant: str = Depends(get_tena
             s.delete(it)
         s.flush()
         remove_documents(st, s, tenant, docs)
+        # The export files hold the invoices' values: remove them too. Their records stay in the
+        # export history (batch_id becomes empty; the batch name is kept).
+        exports = list(
+            s.scalars(
+                select(ExportRecord).where(ExportRecord.tenant_id == tenant, ExportRecord.batch_id == b.id)
+            ).all()
+        )
+        purge_files(st.storage, exports)
+        for rec in exports:
+            rec.batch_id = None
+        s.flush()
         s.delete(b)
         s.commit()
     return Response(status_code=204)
@@ -498,21 +512,27 @@ def batch_export_summary(
     request: Request, batch_id: str, profile: str | None = PROFILE_QUERY, tenant: str = Depends(get_tenant)
 ):
     """What the batch export would hold now: the approved invoices (one row each, in upload
-    order) and every file left out, with the reason. Nothing is recorded.
+    order) and every file left out, with the reason. Nothing is recorded. ``already_exported``
+    lists the included invoices that an earlier export of this batch held (who and when).
 
     With an accounting ``profile``: the counts (total, approved, exportable, excluded), the
     profile and its columns, every reason a file is left out (``reasons``), and every cell
     written with a leading ' against formula injection (``modified_cells``)."""
+    from .export_routes import already_exported
+
     prof = _profile(request, profile)
     with state(request).Session() as s:
         b = _batch(s, tenant, batch_id)
         if prof is None:
-            return _summary_out(b, _export_plan(s, tenant, b))
-        return {
-            "object": "batch_export_summary",
-            "batch_id": b.id,
-            **_accounting_plan(s, tenant, b, prof).summary(),
-        }
+            out = _summary_out(b, _export_plan(s, tenant, b))
+        else:
+            out = {
+                "object": "batch_export_summary",
+                "batch_id": b.id,
+                **_accounting_plan(s, tenant, b, prof).summary(),
+            }
+        out["already_exported"] = already_exported(s, tenant, b.id, out["included"])
+        return out
 
 
 @router.get(
@@ -533,43 +553,25 @@ def export_batch(
 
     With an accounting ``profile`` (docs/exports/ACCOUNTING_CSV.md), approved invoices are also
     left out when a value the profile requires is empty, an amount has more decimals than the
-    profile allows, or a likely duplicate is unresolved; 409 nothing_exportable if none is left."""
-    prof = _profile(request, profile)
-    if prof is not None:
-        with state(request).Session() as s:
-            b = _batch(s, tenant, batch_id)
-            aplan = _accounting_plan(s, tenant, b, prof)
-        if not aplan.rows:
-            raise Conflict(
-                "No invoice in this batch can be exported with this profile yet",
-                code="nothing_exportable",
-                details={"counts": aplan.summary()["counts"], "excluded": aplan.excluded},
-            )
-        return Response(
-            content=aplan.csv(),
-            media_type="text/csv; charset=utf-8",
-            headers={
-                "Content-Disposition": f'attachment; filename="{b.id}-{prof.name}.csv"',
-                "Batch-Export-Rows": str(len(aplan.rows)),
-                "Batch-Export-Excluded": str(len(aplan.excluded)),
-                "Export-Profile": prof.name,
-            },
-        )
+    profile allows, or a likely duplicate is unresolved; 409 nothing_exportable if none is left.
+
+    Every export is recorded in the export history (GET /v1/exports) under the caller's name;
+    ``Export-Id`` names the record. This endpoint does not warn about invoices exported before:
+    POST /v1/batches/{id}/exports does."""
+    from .export_routes import build, record
+
     with state(request).Session() as s:
         b = _batch(s, tenant, batch_id)
-        plan = _export_plan(s, tenant, b)
-    if not plan.rows:
-        raise Conflict(
-            "No invoice in this batch is approved yet",
-            code="nothing_approved",
-            details={"excluded": len(plan.excluded)},
+        built = build(request, s, tenant, b, profile)
+        rec, _ = record(request, s, tenant, b, built, source="download", allow_repeat=True, downloaded=True)
+        return Response(
+            content=built.content,
+            media_type="text/csv; charset=utf-8",
+            headers={
+                "Content-Disposition": f'attachment; filename="{built.filename}"',
+                "Batch-Export-Rows": str(built.rows),
+                "Batch-Export-Excluded": str(built.excluded),
+                "Export-Id": rec.id,
+                **built.headers,
+            },
         )
-    return Response(
-        content=review.csv_document(plan.header, plan.rows),
-        media_type="text/csv; charset=utf-8",
-        headers={
-            "Content-Disposition": f'attachment; filename="{b.id}-approved.csv"',
-            "Batch-Export-Rows": str(len(plan.rows)),
-            "Batch-Export-Excluded": str(len(plan.excluded)),
-        },
-    )
