@@ -166,6 +166,13 @@ def _bearer(request: Request) -> str | None:
     return None
 
 
+def _extract_key(request: Request) -> str | None:
+    bearer = _bearer(request)
+    if bearer:
+        return bearer
+    return request.headers.get("x-api-key")
+
+
 def get_tenant(request: Request) -> str:
     st = state(request)
     client = request.client.host if request.client else "local"
@@ -175,9 +182,9 @@ def get_tenant(request: Request) -> str:
         request.state.tenant = tenant
         request.state.actor = LOCAL_ACTOR
         return tenant
+    key = _extract_key(request)
     # A staff session token is read from the Authorization header only; an API key from either.
     bearer = _bearer(request)
-    key = bearer or request.headers.get("x-api-key")
     if not key:
         raise Unauthorized(
             "Missing API key or sign-in. Send 'Authorization: Bearer <key or session token>' or 'X-API-Key'."
