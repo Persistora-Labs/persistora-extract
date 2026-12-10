@@ -68,6 +68,13 @@ acceptance **pending**. Statuses and measurements: [RELEASE_CHECKLIST.md](docs/p
   and two paid pilot firms renew. No firm has been invited, and no accounting product's import is
   verified.
 
+**Release candidate v0.1.0-rc.1 (prepared, not tagged):** the candidate wheel installs clean,
+upgrades v0.1.0-beta.1 data with users, invoices, approvals and exports, and rolls back by
+restoring the pre-deploy backup in seconds; a first batch run in a clean browser from the guide
+alone exports exactly the approved bills. Engineering: go for tagging and a supervised hosted
+pilot once the operator deploys it. Customer launch: no-go until an import is verified and a
+firm completes a batch. Decision and blockers: [RELEASE_CHECKLIST.md](docs/pilot/RELEASE_CHECKLIST.md).
+
 ## Beta readiness: what is tested, and what is not
 
 Status after the beta stabilisation (released in v0.1.0-beta.1). The evidence and the score are in

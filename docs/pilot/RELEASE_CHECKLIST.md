@@ -1,11 +1,14 @@
-# Phase 3 release checklist
+# Release checklist: v0.1.0-rc.1 (Phases 1–3)
 
 Two statuses, kept apart. **Engineering** is verified by tests and rehearsals on fictional
 invoices, locally. **Customer** is verified only by a real firm's measured result; nothing here
 is filled from estimates. Status words: **verified** (evidence below), **pending** (no evidence
 yet), **blocked** (waits on something outside the repository).
 
-Measured on 2026-12-09 on the `feat/phase3-release` working tree.
+Measured on 2026-12-09 on the `feat/phase3-release` working tree, then again on the release
+candidate's own wheel (§ Release candidate rehearsal). The operator's deploy steps are in
+[OPERATOR_CHECKLIST.md](OPERATOR_CHECKLIST.md); the draft release notes in
+[docs/releases/v0.1.0-rc.1.md](../releases/v0.1.0-rc.1.md).
 
 ## Engineering
 
@@ -20,6 +23,8 @@ Measured on 2026-12-09 on the `feat/phase3-release` working tree.
 | Worker restart during a batch, recovery time measured | verified (local) | `beta_rehearsal.py restart` |
 | Backup restore from the encrypted off-host copy, recovery time measured | verified (local) | `beta_rehearsal.py restore` |
 | Load test at 2× the largest pilot batch, initial limit set | verified (local) | `beta_rehearsal.py load --files 200` |
+| Release artifact: the candidate wheel installs clean, upgrades v0.1.0-beta.1 data, and rolls back by restoring the pre-deploy backup | verified (local) | `scripts/release_rehearsal.py` and `clean_install_acceptance.py --wheel` on the same wheel (§ Release candidate rehearsal) |
+| Customer's first batch on the candidate, guide only, with a failed-file retry and export history across refresh and restart | verified (local) | § Release candidate rehearsal |
 | Clean install from the wheel | verified (local) | `scripts/clean_install_acceptance.py` (§ Clean install; pip fallback added for machines without uv) |
 | PostgreSQL | pending | CI only; every run here used SQLite |
 | Hosted server on this release | **blocked** | https://extract.persistoralab.com still runs 0.1.0b1 (`/sign-in/`, `/invite/`, `/v1/public-info` answer 404). Needs a release tag and `update.sh` by the owner (migrations 0006 and 0007), then `staff set-role <email> owner` |
@@ -33,6 +38,42 @@ Measured on 2026-12-09 on the `feat/phase3-release` working tree.
 | A new firm completes its first reconciled import using only the docs | **pending** | The firm's import into a test company reconciles (bill count, totals, currencies), with the operator interventions logged. No firm invited yet |
 | An accounting product's import verified | **pending** | A firm's import template and a checked test-company import ([ACCOUNTING_IMPORT.md](ACCOUNTING_IMPORT.md)). The guide says "None verified yet" |
 | Two paid pilot firms renew | **pending** | Signed renewals. No paid pilot yet; pricing is "Contact us" |
+
+## Launch decision (2026-12-09)
+
+**Engineering readiness: GO** for tagging `v0.1.0-rc.1` and deploying it to the hosted pilot
+server, under the conditions below. Evidence: CI green on every job for the Phase 3 commit (PR
+#26); `pytest -m "not ocr"` 648 passed (slow tests included); app browser tests 34 passed, 2 skipped; website browser tests 20 passed, 2 skipped (desktop and mobile); ruff and `tsc` clean; the candidate wheel's clean install, upgrade from
+v0.1.0-beta.1 and timed rollback (§ Release candidate rehearsal); restart, encrypted-backup
+restore and 200-file load rehearsals (§ Measurements); the first customer batch in a clean
+browser from the guide alone. Conditions: the Release workflow passes on the tag; the operator
+follows [OPERATOR_CHECKLIST.md](OPERATOR_CHECKLIST.md), including the one-time `update.sh`
+install and `staff set-role`, and its smoke checks pass; a restore drill on the Lightsail server
+follows within the first week.
+
+**Customer launch readiness: NO-GO.** Nothing here comes from a customer:
+
+| Gate | Status |
+|---|---|
+| Verified accounting import | **pending**: no firm template, test company or reconciled import |
+| Pilot results (a firm's first batch, its review time, accuracy on its invoices) | **pending**: no firm invited |
+| Two paid pilot firms renew | **pending**: no paid pilot |
+
+## Remaining blockers
+
+| Blocker | Owner | Action to close it |
+|---|---|---|
+| Phase 3 not on `main` | Repository owner | Review and squash-merge PR #26, then the release-candidate branch's PR |
+| No release tag or artifact | Repository owner | Tag `v0.1.0-rc.1` on `main` right after merging the release-candidate PR (GitHub Pages then shows `git clone --branch v0.1.0-rc.1`, which fails until the tag exists); check the Release workflow's draft (wheel, sdist, notes) before publishing it |
+| Hosted server on 0.1.0b1 (sign-in, invitations, guide all 404) | Operator | [OPERATOR_CHECKLIST.md](OPERATOR_CHECKLIST.md): install the new `update.sh`, `update.sh v0.1.0-rc.1`, `staff set-role`, smoke checks |
+| Docker image not built outside CI; no Lightsail restore drill | Operator | The deploy above builds the image on the server; then `restore.sh <latest backup>` into a test instance (HOSTED_BETA.md §5) and record the time |
+| GitHub Pages: `/guide/` 404, Open your workspace → hosted `/sign-in/` 404 | Repository owner / operator | Fixed by the merge (Pages publishes `main`) and the hosted deploy; re-check both links |
+| Support contact and commitments unconfirmed | Owner | Set `PERSISTORA_SUPPORT_CONTACT`; confirm the response and data-copy wording and the 30-day backup expiry ([SUPPORT_AND_DATA.md](SUPPORT_AND_DATA.md)) |
+| Tested limits measured on a laptop, digital PDFs only | Operator | `beta_rehearsal.py load --files 200` on the hosted plan, plus scanned invoices once Tesseract is in the image; update `TESTED_LIMITS` |
+| PostgreSQL tested only in CI | Engineering | Only if a firm needs PostgreSQL; pilots run SQLite |
+| No verified accounting import | Owner with a pilot firm | Get the firm's blank bill-import template and a test company; map, import and reconcile the CSV ([ACCOUNTING_IMPORT.md](ACCOUNTING_IMPORT.md)) |
+| No pilot firm or results | Owner | Invite the first firm; log its first batch, interventions and review time ([FIRM_ONBOARDING.md](FIRM_ONBOARDING.md)) |
+| No renewals | Owner | Two paid pilot firms renew |
 
 ## Measurements
 
@@ -150,6 +191,82 @@ Interventions and findings, fixed or documented:
 - *Open (cosmetic, existing):* signed-out pages log two `401` responses in the browser console:
   the app asks `/v1/settings` to tell "signed out" from "offline".
 
+## Release candidate rehearsal (v0.1.0-rc.1)
+
+Run on 2026-12-09, on the test machine above.
+
+### Baseline
+
+| | |
+|---|---|
+| Supported release | `v0.1.0-beta.1` (tag on e21ddf1). Its GitHub release is still a **draft**, so its wheel was never public; the hosted server runs it (`/health` → `0.1.0b1`) |
+| Phase 1 | a8d90b6, merged (#24) |
+| Phase 2 | 47c90dd, merged (#25); `origin/main` |
+| Phase 3 | 9ed798e + 7ce22fe (CI fix: the slow opscheck test expected revision 0006; Typer's coloured usage text; the PostgreSQL worker test reset its database). PR #26: every CI job passes (tests on Linux 3.11–3.13, macOS, Windows; PostgreSQL; web; clean-install acceptance; Docker; website; CodeQL) |
+| Candidate | branch `release/v0.1.0-rc.1` on 7ce22fe: versions `0.1.0rc1` / `v0.1.0-rc.1`, these docs, the release rehearsal script, `clean_install_acceptance.py --wheel` |
+| Live sites (read-only) | Hosted: `/`, `/health`, `/ready` 200; `/sign-in/`, `/guide/`, `/invite/`, `/v1/public-info` 404 (Phases 1–3 not deployed). GitHub Pages: home and quickstart 200, all 38 links and assets on them answer 200 except the hosted `/sign-in/` (404 until the hosted upgrade); `/guide/` 404 (published from `main`, which does not have Phase 3 yet) |
+
+### The artifact
+
+The wheel built the way `release.yml` builds it (web UI built and bundled, then the wheel from
+the source tree; `pip wheel` here, `uv build` in the workflow), from the candidate branch:
+`persistora_extract-0.1.0rc1-py3-none-any.whl`, sha256
+`12598476ddd0a59b8d79c9379a518cb098bd995a856eedea120667244bb45894` (987,333 bytes).
+An earlier build before the last text fix (`f7eb6421…`) passed the same two rehearsals. The Docker image the Lightsail
+deploy builds was not built here (no Docker on this machine); CI builds and smoke-tests it on
+every push (`docker` job: read-only root filesystem, no capabilities, non-root).
+
+### Clean install of that wheel
+
+`python scripts/clean_install_acceptance.py --wheel <wheel> --python <system Python 3.12>`: new
+virtual environment, dependencies from the index, the acceptance spec against an empty data
+directory: **passed**. Install 132.2 s, acceptance 106.5 s, 240.9 s in all.
+
+### Upgrade from v0.1.0-beta.1 and rollback
+
+`python scripts/release_rehearsal.py --wheel <wheel> --python <system Python 3.12>`: each
+version from its own installed wheel in its own virtual environment (the release's wheel built
+from its tag, sha256 `03081e45…`). All checks passed:
+
+| Step | Result |
+|---|---|
+| Release's data | a client, a batch of 5 invoices, 3 approved by typed name, a CSV exported (API key) |
+| Pre-deploy backup | data directory archived while stopped, as `update.sh` does |
+| Upgrade | schema 0005 → 0007, ready in 4.2 s; documents 5, approvals 3, review events 3, batches 1, clients 1: unchanged; the old CSV byte for byte the same; old approvals read as typed names; the owner named by `staff invite --role owner` signs up, invites a reviewer, approves (verified) and exports; history has both exports |
+| Rollback | the candidate stopped, the backup restored, the release started: **3.6 s** from the stop to `/ready`; schema back at 0005; the release's CSV byte for byte; counts equal the pre-deploy inventory; the approval made after the upgrade is gone (expected: the runbook says work after the backup is lost) |
+| Release on the migrated database, no restore | the release **refuses to start** (exit 1), so a forgotten restore fails loudly instead of serving a database it does not understand |
+| Roll forward again | the candidate migrates the restored data again and serves the same CSV |
+| Manual steps | none beyond the commands; on a server, `update.sh` prints the restore command (exit 2) |
+
+### The customer's first batch (clean browser, guide only)
+
+A fresh local server with sign-in on (empty data directory), fictional firm *firm-echo*, client
+*Harbor Lane Dental*, two browser origins with empty storage (owner and reviewer).
+
+| Step | Result |
+|---|---|
+| Home page → workspace | Home → **Open your workspace** → sign-in page explaining invitations; the owner's link (operator's CLI step) → password → Batches with the 6-step checklist; header shows `API v0.1.0rc1` |
+| Invite a reviewer | Team page: *Ravi Reviewer*, approver, every client; link shown once. Accepted in the second origin; no Team link for him |
+| Upload | The guide's sample zip unzipped, 6 PDFs plus a deliberately cut-off PDF added to the client's batch: 6 read, the cut-off one **failed** ("The PDF is malformed and could not be opened") |
+| Failed-file retry | **Retry**: processed again, failed again with the same reason, "retried 1×"; no other file touched; the export lists it as "failed to process" |
+| Correct from evidence | LPP-2042: the source shows "State levy (8%) 55.68"; tax entered, "subtotal + tax = total" passes; approved by the owner |
+| Approve | The reviewer approved LPP-2041, HPS-2048 and KE-2055; BWC-2062 and AEC-2083 left unapproved |
+| Export (generic accounting CSV) | First 0 exportable: account codes empty, and KE-2055 has no currency. Following the guide's *If something goes wrong* entry: codes entered, the client's default currency (USD) accepted for KE-2055, approvals withdrawn by the change and given again. Then 4 exportable, 3 left out (2 not approved, 1 failed) |
+| CSV contents | Exactly the 4 approved bills, all USD, each equal to the sample's answer key (`tests/fixtures/acceptance/truth.json`): LPP-2041 470.80 + 38.84 = 509.64 (6100); HPS-2048 1,109.80 + 91.56 = 1,201.36 (5200); KE-2055 987.20 + 197.44 = 1,184.64 (6400); LPP-2042 696.00 + 55.68 = 751.68 (6100); 3,647.32 in all. Each row carries the latest approval |
+| Re-download | byte for byte the same; sha256 equals the export record's |
+| Refresh and restart | after a page refresh, and after stopping and starting the server: still 1 export record, same sha256, download count rising, the reviewer still signed in; the owner sees the same history |
+
+Found and fixed: the workspace home's *Approve* step now says to enter the account code first
+(the guide already did; the home page did not, and a first-time user approves, exports nothing
+and approves again). Fixed in the docs: the Lightsail README and `update.sh` named a
+`v0.1.0-beta.2` tag that does not exist for the one-time `update.sh` install.
+
+**Accounting import: pending.** The CSV above is validated only against fictional truth. A
+verified import needs (1) a pilot firm's blank bill-import template for its accounting product,
+(2) a test company or sandbox of that product, with access for the operator, and (3) the import
+of this CSV mapped to the template, reconciled bill by bill (count, totals per currency, account
+codes) as [ACCOUNTING_IMPORT.md](ACCOUNTING_IMPORT.md) describes. None of the three exists yet.
+
 ## How to reproduce
 
 ```bash
@@ -159,5 +276,7 @@ python scripts/beta_rehearsal.py restart --results restart.json
 python scripts/beta_rehearsal.py restore --results restore.json      # needs bash, gpg, tar
 python scripts/beta_rehearsal.py load --files 200 --results load.json
 python scripts/clean_install_acceptance.py --report clean-install.json
+python scripts/clean_install_acceptance.py --wheel dist/persistora_extract-0.1.0rc1-py3-none-any.whl
+python scripts/release_rehearsal.py --wheel dist/persistora_extract-0.1.0rc1-py3-none-any.whl --results release.json
 cd apps/web && npx playwright test e2e/team-roles.spec.ts
 ```
