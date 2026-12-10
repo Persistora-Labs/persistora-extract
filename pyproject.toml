@@ -1,6 +1,6 @@
 [project]
 name = "persistora-extract"
-version = "0.1.0b1"
+version = "0.1.0rc1"
 description = "Open-source, privacy-first document intelligence. Transform PDFs, images and business documents into validated structured data using local or cloud AI."
 readme = "README.md"
 license = "Apache-2.0"
