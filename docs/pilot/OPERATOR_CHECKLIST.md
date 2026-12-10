@@ -1,4 +1,4 @@
-# Operator checklist: deploying v0.1.0-rc.1 to a hosted pilot server
+# Operator checklist: deploying v0.1.0-rc.2 to a hosted pilot server
 
 For one Lightsail pilot server created from `deploy/aws-lightsail` (the app in Docker,
 `/opt/persistora`). Every command was rehearsed on fictional data (see
@@ -8,7 +8,7 @@ step here needs them.
 
 ## Before
 
-- [ ] The tag `v0.1.0-rc.1` exists, and the **Release** workflow for it passed (it runs the
+- [ ] The tag `v0.1.0-rc.2` exists, and the **Release** workflow for it passed (it runs the
       tests, builds the wheel and checks that the wheel serves the UI).
 - [ ] CI is green on the tagged commit, including `postgres` and `docker`.
 - [ ] Nobody at the firm is mid-batch: the upgrade stops the app for about a minute.
@@ -21,13 +21,13 @@ and never rolls back. Install the new one from the tag before deploying:
 
 ```sh
 sudo git -C /opt/persistora/src fetch --quiet --tags origin
-sudo git -C /opt/persistora/src show v0.1.0-rc.1:deploy/aws-lightsail/server/update.sh | sudo tee /opt/persistora/update.sh >/dev/null
+sudo git -C /opt/persistora/src show v0.1.0-rc.2:deploy/aws-lightsail/server/update.sh | sudo tee /opt/persistora/update.sh >/dev/null
 ```
 
 ## Deploy
 
 ```sh
-sudo /opt/persistora/update.sh v0.1.0-rc.1
+sudo /opt/persistora/update.sh v0.1.0-rc.2
 ```
 
 It checks free disk, builds the image, keeps the running one as `persistora-extract:previous`,
@@ -55,7 +55,7 @@ printed link privately; it expires).
 
 Smoke checks, from your own machine (read-only):
 
-- [ ] `curl -s https://<host>/health` answers `{"status":"ok","version":"0.1.0rc1"}`.
+- [ ] `curl -s https://<host>/health` answers `{"status":"ok","version":"0.1.0rc2"}`.
 - [ ] `curl -s https://<host>/ready` answers `"status":"ready"` with database, storage and worker true.
 - [ ] `https://<host>/`, `/sign-in/`, `/guide/` and `/v1/public-info` answer 200.
 - [ ] The owner signs in, opens **Team** and sees every account with its role and clients.
@@ -83,7 +83,7 @@ The previous version cannot run on a migrated database, so a rollback always res
 pre-deploy backup (the command `update.sh` printed, with the real file name):
 
 ```sh
-sudo bash /opt/persistora/src/deploy/aws-lightsail/server/restore.sh /opt/persistora/backups/persistora-<time>-pre-v0.1.0-rc.1.tar.gz \
+sudo bash /opt/persistora/src/deploy/aws-lightsail/server/restore.sh /opt/persistora/backups/persistora-<time>-pre-v0.1.0-rc.2.tar.gz \
      --live --yes-replace-live-data --image persistora-extract:previous
 sudo git -C /opt/persistora/src checkout --force --detach <old commit from /opt/persistora/deploy-history>
 curl -s https://<host>/health     # back on 0.1.0b1

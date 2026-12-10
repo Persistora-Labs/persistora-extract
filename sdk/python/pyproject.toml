@@ -1,6 +1,6 @@
 [project]
 name = "persistora-extract-sdk"
-version = "0.1.0rc1"
+version = "0.1.0rc2"
 description = "Python SDK for the Persistora Extract REST API."
 readme = "README.md"
 license = "Apache-2.0"

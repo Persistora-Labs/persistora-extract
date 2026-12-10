@@ -25,7 +25,7 @@ export const DB_SITE_URL = "https://persistora-labs.github.io/persistora-db/";
 export const HOSTED_APP_URL = (process.env.NEXT_PUBLIC_HOSTED_APP_URL ?? "https://extract.persistoralab.com").replace(/\/+$/, "");
 
 /** The release the website's install commands are pinned to. */
-export const RELEASE = "v0.1.0-rc.1";
+export const RELEASE = "v0.1.0-rc.2";
 
 export const LINKS = {
   repo: REPO,
@@ -57,7 +57,7 @@ export const LINKS = {
 
 /**
  * The batch size and file limits the guide promises, from the load test in
- * docs/pilot/RELEASE_EVIDENCE.md (scripts/beta_rehearsal.py load). Change them only with a new
+ * docs/pilot/RELEASE_CHECKLIST.md (scripts/beta_rehearsal.py load). Change them only with a new
  * measurement.
  */
 // Measured by `python scripts/beta_rehearsal.py load --files 200` (docs/pilot/RELEASE_CHECKLIST.md):

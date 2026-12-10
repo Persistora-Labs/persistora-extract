@@ -55,12 +55,16 @@
         "signals": [
           "method=header_block",
           "alias_rank=0",
-          "ocr_confidence=1.00"
+          "ocr_confidence=1.00",
+          "needs_review"
         ]
       },
       "grounded": null,
       "notes": [
-        "taken from the prominent text at the top of the first page (no label found)"
+        "taken from the letterhead of the first page (no supplier label found)"
+      ],
+      "review": [
+        "No label names the supplier and nothing on the page confirms this name (no company form, not in the web or e-mail address). Check it against the letterhead."
       ]
     },
     {
@@ -93,7 +97,8 @@
         ]
       },
       "grounded": null,
-      "notes": []
+      "notes": [],
+      "review": []
     },
     {
       "path": "transaction_date",
@@ -125,7 +130,8 @@
         ]
       },
       "grounded": null,
-      "notes": []
+      "notes": [],
+      "review": []
     },
     {
       "path": "payment_method",
@@ -157,7 +163,8 @@
         ]
       },
       "grounded": null,
-      "notes": []
+      "notes": [],
+      "review": []
     },
     {
       "path": "currency",
@@ -178,7 +185,8 @@
         ]
       },
       "grounded": null,
-      "notes": []
+      "notes": [],
+      "review": []
     },
     {
       "path": "subtotal",
@@ -212,7 +220,8 @@
         ]
       },
       "grounded": null,
-      "notes": []
+      "notes": [],
+      "review": []
     },
     {
       "path": "tax",
@@ -245,7 +254,8 @@
         ]
       },
       "grounded": null,
-      "notes": []
+      "notes": [],
+      "review": []
     },
     {
       "path": "tip",
@@ -278,7 +288,8 @@
         ]
       },
       "grounded": null,
-      "notes": []
+      "notes": [],
+      "review": []
     },
     {
       "path": "total_amount",
@@ -311,7 +322,8 @@
         ]
       },
       "grounded": null,
-      "notes": []
+      "notes": [],
+      "review": []
     },
     {
       "path": "line_items[0].description",
@@ -342,7 +354,8 @@
         ]
       },
       "grounded": null,
-      "notes": []
+      "notes": [],
+      "review": []
     },
     {
       "path": "line_items[0].quantity",
@@ -363,7 +376,8 @@
         ]
       },
       "grounded": null,
-      "notes": []
+      "notes": [],
+      "review": []
     },
     {
       "path": "line_items[0].amount",
@@ -394,7 +408,8 @@
         ]
       },
       "grounded": null,
-      "notes": []
+      "notes": [],
+      "review": []
     },
     {
       "path": "line_items[1].description",
@@ -425,7 +440,8 @@
         ]
       },
       "grounded": null,
-      "notes": []
+      "notes": [],
+      "review": []
     },
     {
       "path": "line_items[1].quantity",
@@ -446,7 +462,8 @@
         ]
       },
       "grounded": null,
-      "notes": []
+      "notes": [],
+      "review": []
     },
     {
       "path": "line_items[1].amount",
@@ -477,7 +494,8 @@
         ]
       },
       "grounded": null,
-      "notes": []
+      "notes": [],
+      "review": []
     },
     {
       "path": "line_items[2].description",
@@ -508,7 +526,8 @@
         ]
       },
       "grounded": null,
-      "notes": []
+      "notes": [],
+      "review": []
     },
     {
       "path": "line_items[2].quantity",
@@ -529,7 +548,8 @@
         ]
       },
       "grounded": null,
-      "notes": []
+      "notes": [],
+      "review": []
     },
     {
       "path": "line_items[2].amount",
@@ -560,7 +580,8 @@
         ]
       },
       "grounded": null,
-      "notes": []
+      "notes": [],
+      "review": []
     }
   ],
   "validation": {

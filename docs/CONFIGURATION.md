@@ -19,8 +19,9 @@ the defaults from `src/persistora_extract/config.py`.
 | `PERSISTORA_PILOT_CONTACT` | none | Where the public home page's **Request a pilot** button points: an e-mail address (opened as `mailto:`) or an `https://` URL such as a form or booking page. Empty, or any other value, hides the button (an unusable value logs a warning). Public: `GET /v1/public-info` returns it without an API key, with `auth_enabled`, `retention_hours` and `local_only` |
 | `PERSISTORA_SUPPORT_CONTACT` | the pilot contact | Where the bookkeeper guide (`/guide/`) tells customers to report a wrong extraction, ask for a copy of their data or close their account: an e-mail address or an `https://` URL. Empty uses `PERSISTORA_PILOT_CONTACT`. Public, in `GET /v1/public-info` as `support_contact` |
 
-`persistora-extract serve` takes `--host` (default `127.0.0.1`), `--port` (default `8000`) and
-`--web-dir`. The Docker image binds `0.0.0.0` inside the container; Compose publishes it on
+`persistora-extract serve` takes `--host` (default `127.0.0.1`), `--port` (default `8000`),
+`--web-dir` and `--workers` (job worker threads; overrides `PERSISTORA_WORKER_THREADS`). The
+Docker image binds `0.0.0.0` inside the container; Compose publishes it on
 `127.0.0.1` only. `serve` prints a warning (and still starts) when it binds a non-loopback address
 or when `PERSISTORA_ALLOWED_HOSTS` names a non-loopback host while authentication is off.
 

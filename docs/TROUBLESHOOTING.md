@@ -3,7 +3,7 @@
 Start with the two health endpoints and the job's error code:
 
 ```bash
-curl -s http://localhost:8000/ready      # {"status": "ready", "checks": {"database": true, "storage": true, "worker": true}}
+curl -s http://localhost:8000/ready      # {"status": "ready", "checks": {"database": true, "storage": true, "worker": true, "worker_threads": {...}}}
 curl -s http://localhost:8000/v1/extractions/<job-id> | jq '.status, .stage, .error'
 docker compose logs persistora           # or the terminal running `persistora-extract serve`
 ```
@@ -43,7 +43,7 @@ a problem. Never attach real customer documents to an issue.
 | Job fails with `processing_timeout` | Large scanned documents on slow CPUs. OCR takes several seconds per page on CPU. Raise `PERSISTORA_JOB_TIMEOUT_SECONDS`, lower `PERSISTORA_OCR_DPI` (e.g. 150), or process fewer pages (`max_pages`). |
 | Job fails with `ocr_unavailable` | `PERSISTORA_OCR_ENGINE=tesseract` but the binary is missing, or an invalid `PERSISTORA_TESSERACT_LANG`. Install Tesseract or switch back to `rapidocr`. |
 | Scans are slow | Expected on CPU (about 4–5 s per page on the benchmark laptop). The first OCR job also loads the model. Native PDFs with a text layer skip OCR. |
-| A scanned PDF returns little text | Pages are rotated more than a few degrees, very low resolution, or handwritten. Rescan at 200–300 dpi; handwriting is not supported in this alpha. |
+| A scanned PDF returns little text | Pages are rotated more than a few degrees, very low resolution, or handwritten. Rescan at 200–300 dpi; handwriting is not supported. |
 | DOCX/XLSX/TXT results have no boxes on a preview | These formats have no page geometry; evidence shows the source text instead. This is expected. |
 
 ## Extraction quality

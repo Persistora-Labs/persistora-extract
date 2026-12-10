@@ -9,6 +9,14 @@ invoices, other languages, scanned PDFs or native PDFs.
 Method details, field mapping and licence: [benchmarks/README.md](../README.md#real-documents-cord-v2-receipts).
 Per-receipt results: [cord-v2/](cord-v2/) (`documents.json` lists every mismatch).
 
+**Latest figures.** The tables below are for the engine change described here. A later fix
+(`0c2a6f8`, two tax-rate misreads) raised the total to **71.4%** F1 and all scored fields to
+**56.3%** on the same test split, with every other field unchanged (run 2026-12-06:
+[cord-v2/test-candidate-0c2a6f8/](cord-v2/test-candidate-0c2a6f8/summary.md); comparison in
+[INVOICES.md](INVOICES.md#real-receipts-regression-check)). The beta stabilisation re-ran it with
+no change (56.3% before and after, [COMMERCIAL_READINESS.md](../../docs/COMMERCIAL_READINESS.md)).
+These are the figures the README and the website quote.
+
 ## Reproduce
 
 ```bash

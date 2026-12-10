@@ -28,7 +28,7 @@ body:
     id: version
     attributes:
       label: Version
-      placeholder: "persistora-extract version  →  0.1.0rc1"
+      placeholder: "persistora-extract version  →  0.1.0rc2"
     validations:
       required: true
   - type: dropdown

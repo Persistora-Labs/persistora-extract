@@ -852,7 +852,7 @@ wheels = [
 
 [[package]]
 name = "persistora-extract"
-version = "0.1.0rc1"
+version = "0.1.0rc2"
 source = { editable = "." }
 dependencies = [
     { name = "alembic" },
@@ -932,7 +932,7 @@ dev = [
 
 [[package]]
 name = "persistora-extract-sdk"
-version = "0.1.0rc1"
+version = "0.1.0rc2"
 source = { editable = "sdk/python" }
 dependencies = [
     { name = "httpx" },

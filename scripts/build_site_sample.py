@@ -123,6 +123,11 @@ def main(argv: list[str] | None = None) -> int:
         if args.check:
             committed = json.loads((folder / "result.json").read_text(encoding="utf-8"))
             problems = _differences(committed, result)
+            # The website names the engine version that produced the sample.
+            if committed.get("engine_version") != result["engine_version"]:
+                problems.append(
+                    f"engine version differs: {committed.get('engine_version')} != {result['engine_version']}"
+                )
             pages = len(result["document"]["pages"])
             missing = [
                 f"page-{i}.png" for i in range(1, pages + 1) if not (folder / f"page-{i}.png").exists()

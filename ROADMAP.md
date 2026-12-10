@@ -80,6 +80,11 @@ alone exports exactly the approved bills. Engineering: go for tagging and a supe
 pilot once the operator deploys it. Customer launch: no-go until an import is verified and a
 firm completes a batch. Decision and blockers: [RELEASE_CHECKLIST.md](docs/pilot/RELEASE_CHECKLIST.md).
 
+**Release candidate v0.1.0-rc.2 (tagged 2026-12-10; release draft not yet published):** rc.1 plus the
+first-pilot kit and scorecard, the single-client preselection fix, and documentation and website
+corrections ([release notes](docs/releases/v0.1.0-rc.2.md)). No database migration. The
+customer-launch decision above is unchanged.
+
 ## Beta readiness: what is tested, and what is not
 
 Status after the beta stabilisation (released in v0.1.0-beta.1). The evidence and the score are in

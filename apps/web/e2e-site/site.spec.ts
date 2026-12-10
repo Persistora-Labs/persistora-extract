@@ -333,7 +333,7 @@ test("server-only pages, opened directly, explain how to run the app instead of 
     await page.waitForLoadState("networkidle");
   }
   // Every app page is in the pinned release, so none says it is unreleased.
-  for (const route of ["/batches/", "/clients/", "/review/", "/playground/"]) {
+  for (const route of ["/batches/", "/clients/", "/review/", "/playground/", "/team/", "/invite/"]) {
     await page.goto(`${BASE}${route}`);
     await expect(page.getByTestId("unreleased-note"), route).toHaveCount(0);
     // Let link prefetches finish: leaving mid-request would abort them and count as a failure.

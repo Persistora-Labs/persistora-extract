@@ -225,7 +225,7 @@ const PAGE_NAMES: Record<string, string> = {
 
 /** App pages added after the release the install commands are pinned to. */
 // Empty while every app page is in the release; add a route here when a page lands on main first.
-const UNRELEASED = new Set<string>(["/invite", "/team"]);
+const UNRELEASED = new Set<string>();
 
 /** On the public website, pages that need the API explain how to run it instead of calling a backend. */
 export function PublicRouteGuard({ children }: { children: React.ReactNode }) {

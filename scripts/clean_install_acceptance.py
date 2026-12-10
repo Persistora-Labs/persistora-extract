@@ -3,7 +3,7 @@ the batch acceptance test against the installed app.
 
     python scripts/clean_install_acceptance.py            # build the UI, the wheel, install, test
     python scripts/clean_install_acceptance.py --skip-web-build --report out/acceptance.json
-    python scripts/clean_install_acceptance.py --wheel dist/persistora_extract-0.1.0rc1-py3-none-any.whl
+    python scripts/clean_install_acceptance.py --wheel dist/persistora_extract-0.1.0rc2-py3-none-any.whl
 
 Steps:
 
