@@ -187,7 +187,8 @@ Interventions and findings, fixed or documented:
 - *Fixed:* the guide read "sign in at this site/sign-in/" on the hosted app; it links to Sign in.
 - *Fixed:* the checklist's help link pointed at GitHub; it opens the in-app guide.
 - *Open (minor):* for an account with every client, the new-batch form defaults to "No client"
-  even when the firm has clients; the guide says to pick the client.
+  even when the firm has clients; the guide says to pick the client. *Fixed after the RC for a
+  firm with one client (the pilot's case): docs/pilot/first-pilot/README.md.*
 - *Open (cosmetic, existing):* signed-out pages log two `401` responses in the browser console:
   the app asks `/v1/settings` to tell "signed out" from "offline".
 

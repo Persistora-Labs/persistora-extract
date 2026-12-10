@@ -4,6 +4,9 @@ The runbook for Phase 1 ([ROADMAP.md](../../ROADMAP.md#production-readiness-phas
 invited firm processes 30 permissioned invoices on its own hosted deployment and imports the
 approved bills into a test company without retyping.
 
+For the first firm, start with the pilot kit in [first-pilot/](first-pilot/README.md): outreach,
+kickoff and workspace checklists, the one-page guide and the 30-invoice scorecard.
+
 It reuses what exists: the Lightsail Terraform in [deploy/aws-lightsail](../../deploy/aws-lightsail/README.md),
 API keys per tenant, clients, batches, review, duplicate handling and the generic CSV.
 

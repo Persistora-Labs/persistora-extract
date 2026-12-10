@@ -29,6 +29,8 @@ async function tabTo(page: Page, testId: string) {
 
 test("batch: files in review-queue order, review from the queue, resume, retry one failed file", async ({ page }) => {
   await page.goto("/batches/");
+  await expect(page.getByTestId("batch-client").locator("option").first()).toBeAttached();
+  await page.getByTestId("batch-client").selectOption(""); // "No client": this check needs no client's other batches
   await page.getByTestId("batch-name").fill("Juniper Street Bakery, November bills");
   await page.getByTestId("create-batch").click();
   await expect(page).toHaveURL(/\/batches\/\?id=bat_/);

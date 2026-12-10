@@ -129,11 +129,17 @@ test("Phase 3 acceptance: owner onboarding, team roles and client access, expire
   await expect(olivia.getByRole("navigation", { name: "Workspace" }).getByRole("link", { name: "Team" })).toBeVisible();
 
   // 3. Two clients.
-  for (const name of [BAKERY, DENTAL]) {
+  for (const [i, name] of [BAKERY, DENTAL].entries()) {
     await olivia.goto("/clients/");
     await olivia.getByTestId("client-name").fill(name);
     await olivia.getByTestId("create-client").click();
     await expect(olivia).toHaveURL(/\/clients\/\?id=cli_/);
+    // The new-batch form preselects the firm's only client; with two it guesses nothing.
+    await olivia.goto("/batches/");
+    const pick = olivia.getByTestId("batch-client");
+    await expect(pick.locator("option")).toHaveCount(i + 2);
+    if (i === 0) await expect(pick.locator("option:checked")).toHaveText(BAKERY);
+    else await expect(pick).toHaveValue("");
   }
 
   // 4. The team: a preparer for the bakery only, an approver, and someone who is late.

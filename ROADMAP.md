@@ -34,6 +34,11 @@ export on a server with keys on, and checks that a second firm's key reaches non
 gate is **not met**: no firm has been invited, no permissioned invoice processed and no import
 template received. The real accounting import is the customer acceptance gate.
 
+**The first supervised pilot:** the kit (outreach, kickoff, workspace, one-page guide, scorecard)
+and a rehearsal of the 30-invoice batch on fictional invoices with a stand-in import are in
+[docs/pilot/first-pilot/](docs/pilot/first-pilot/README.md). No firm invited and no real import
+verified yet.
+
 **Where Phase 2 stands:** engineering built and tested on fictional invoices; customer acceptance
 **pending**.
 
