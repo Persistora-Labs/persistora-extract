@@ -7,7 +7,28 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
-## [0.1.0-rc.1] - not yet tagged
+### Added
+
+- **First supervised pilot kit** (docs/pilot/first-pilot/): a draft outreach e-mail, a one-page
+  onboarding guide for the firm's bookkeeper, a kickoff-call checklist (accounting product,
+  region, plan, official bill-import template, authorized test company), a dedicated-workspace
+  checklist (staff access, document intake, retention and deletion, support owner), the
+  30-invoice scorecard and the go/no-go decision.
+- `python -m benchmarks.scorecard`: compares a batch's approved export with the accounting
+  product's report of the imported bills: bill counts; supplier, invoice number, currency, total
+  and tax mismatches; missing, extra and duplicate bills; totals per currency; corrections; and
+  manual against assisted hands-on time. The shareable output has counts only; per-bill details go
+  to a separate private file.
+- `scripts/pilot_rehearsal.py`: the first pilot batch end to end on 30 fictional invoices with a
+  stand-in firm template and a stand-in import, scored with the scorecard.
+
+### Fixed
+
+- New batch: a firm with a single client gets that client preselected instead of "No client",
+  which lost the client's currency and its duplicate checks. With several clients nothing is
+  guessed.
+
+## [0.1.0-rc.1] - 2026-12-10
 
 First release candidate: Phases 1–3 for supervised pilots on a hosted deployment per firm. Draft
 release notes: [docs/releases/v0.1.0-rc.1.md](docs/releases/v0.1.0-rc.1.md); operator steps:

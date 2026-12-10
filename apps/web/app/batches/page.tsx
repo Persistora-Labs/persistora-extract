@@ -18,13 +18,17 @@ function BatchList({ preselect }: { preselect: string | null }) {
   const clients = useAsync(() => api.clients(), []);
   const [name, setName] = useState("");
   const [clientId, setClientId] = useState(preselect ?? "");
+  const [picked, setPicked] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   // Staff limited to some clients make batches for those clients only (no "No client" batch).
+  // A firm with a single client gets it preselected too: a batch left under "No client" loses the
+  // client's currency and its duplicate checks. With several clients nobody's choice is guessed.
   const limited = useAccess().identity?.all_clients === false;
   useEffect(() => {
-    if (limited && !clientId && clients.data?.length) setClientId([...clients.data].sort((a, b) => a.name.localeCompare(b.name))[0].id);
-  }, [limited, clientId, clients.data]);
+    if (picked || clientId || !clients.data?.length) return;
+    if (limited || clients.data.length === 1) setClientId([...clients.data].sort((a, b) => a.name.localeCompare(b.name))[0].id);
+  }, [limited, picked, clientId, clients.data]);
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
@@ -47,7 +51,7 @@ function BatchList({ preselect }: { preselect: string | null }) {
       <form className="card flex flex-wrap items-end gap-2 p-4" onSubmit={create}>
         <label className="w-64">
           <span className="label">Client</span>
-          <select className="input" value={clientId} onChange={(e) => setClientId(e.target.value)} data-testid="batch-client">
+          <select className="input" value={clientId} onChange={(e) => (setPicked(true), setClientId(e.target.value))} data-testid="batch-client">
             {!limited && <option value="">No client</option>}
             {[...(clients.data ?? [])]
               .sort((a, b) => a.name.localeCompare(b.name))

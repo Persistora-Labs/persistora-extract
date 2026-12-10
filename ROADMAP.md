@@ -34,6 +34,11 @@ export on a server with keys on, and checks that a second firm's key reaches non
 gate is **not met**: no firm has been invited, no permissioned invoice processed and no import
 template received. The real accounting import is the customer acceptance gate.
 
+**The first supervised pilot:** the kit (outreach, kickoff, workspace, one-page guide, scorecard)
+and a rehearsal of the 30-invoice batch on fictional invoices with a stand-in import are in
+[docs/pilot/first-pilot/](docs/pilot/first-pilot/README.md). No firm invited and no real import
+verified yet.
+
 **Where Phase 2 stands:** engineering built and tested on fictional invoices; customer acceptance
 **pending**.
 
@@ -68,7 +73,7 @@ acceptance **pending**. Statuses and measurements: [RELEASE_CHECKLIST.md](docs/p
   and two paid pilot firms renew. No firm has been invited, and no accounting product's import is
   verified.
 
-**Release candidate v0.1.0-rc.1 (prepared, not tagged):** the candidate wheel installs clean,
+**Release candidate v0.1.0-rc.1 (tagged 2026-12-10; release draft not yet published):** the candidate wheel installs clean,
 upgrades v0.1.0-beta.1 data with users, invoices, approvals and exports, and rolls back by
 restoring the pre-deploy backup in seconds; a first batch run in a clean browser from the guide
 alone exports exactly the approved bills. Engineering: go for tagging and a supervised hosted
