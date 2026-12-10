@@ -1,6 +1,7 @@
 import csv
 import io
 import json
+import re
 
 import pytest
 from typer.testing import CliRunner
@@ -145,7 +146,8 @@ def test_staff_roles_from_the_command_line():
     r = runner.invoke(
         app, ["staff", "invite", "--tenant", "firm-a", "--email", "o@firm-a.example.test", "--name", "Olivia"]
     )
-    assert r.exit_code == 2 and "--role" in r.output  # the role is required
+    plain = re.sub(r"\x1b\[[0-9;]*m", "", r.output)  # CI may colour Typer's usage text
+    assert r.exit_code == 2 and "--role" in plain  # the role is required
     r = runner.invoke(
         app,
         [

@@ -244,7 +244,7 @@ def test_a_job_interrupted_by_a_restart_is_requeued_within_minutes(tmp_path):
         assert ses.get(Extraction, lost_id).status == "queued"
         assert ses.get(Extraction, live_id).status == "running"
     # Thread mode heartbeats once a stage: a job is not taken from its worker before 1.5 timeouts.
-    t = JobWorker(setup(tmp_path / "t", job_timeout_seconds=300)[0], Session, storage)
+    t = JobWorker(s.model_copy(update={"isolation": "thread"}), Session, storage)
     with Session() as ses:
         ses.get(Extraction, live_id).heartbeat_at = utcnow() - timedelta(seconds=400)
         ses.commit()
