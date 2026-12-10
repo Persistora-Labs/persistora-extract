@@ -1,6 +1,7 @@
 import csv
 import io
 import json
+import re
 
 import pytest
 from typer.testing import CliRunner
@@ -136,3 +137,87 @@ def test_keys_list_and_revoke_blocks_requests():
         assert r.exit_code == 0 and "revoked" in r.stdout
         assert client.get("/v1/documents", headers=headers).status_code == 401
     assert runner.invoke(app, ["keys", "revoke", "key_missing"]).exit_code == 2
+
+
+def test_staff_roles_from_the_command_line():
+    """The operator invites a firm's owner, sets roles after an upgrade and limits clients."""
+    from persistora_extract.db import Client, make_engine, make_session_factory
+
+    r = runner.invoke(
+        app, ["staff", "invite", "--tenant", "firm-a", "--email", "o@firm-a.example.test", "--name", "Olivia"]
+    )
+    plain = re.sub(r"\x1b\[[0-9;]*m", "", r.output)  # CI may colour Typer's usage text
+    assert r.exit_code == 2 and "--role" in plain  # the role is required
+    r = runner.invoke(
+        app,
+        [
+            "staff",
+            "invite",
+            "--tenant",
+            "firm-a",
+            "--email",
+            "o@firm-a.example.test",
+            "--name",
+            "Olivia",
+            "--role",
+            "owner",
+        ],
+    )
+    assert r.exit_code == 0, r.output
+    assert "/invite/#token=pinv_" in r.stdout
+    r = runner.invoke(
+        app,
+        [
+            "staff",
+            "invite",
+            "--tenant",
+            "firm-a",
+            "--email",
+            "p@firm-a.example.test",
+            "--name",
+            "Pat",
+            "--role",
+            "boss",
+        ],
+    )
+    assert r.exit_code != 0
+
+    settings = get_settings()
+    Session = make_session_factory(make_engine(settings.resolved_database_url))
+    with Session() as s:
+        s.add(
+            Client(
+                id="cli_bakery",
+                tenant_id="firm-a",
+                name="Juniper Street Bakery",
+                name_key="juniper street bakery",
+            )
+        )
+        s.commit()
+    r = runner.invoke(
+        app,
+        [
+            "staff",
+            "invite",
+            "--tenant",
+            "firm-a",
+            "--email",
+            "p@firm-a.example.test",
+            "--name",
+            "Pat",
+            "--role",
+            "preparer",
+            "--client",
+            "Juniper Street Bakery",
+        ],
+    )
+    assert r.exit_code == 0, r.output
+    listing = runner.invoke(app, ["staff", "list"]).stdout
+    assert "owner\tall clients" in listing and "preparer\tcli_bakery" in listing
+
+    assert runner.invoke(app, ["staff", "set-role", "p@firm-a.example.test", "approver"]).exit_code == 0
+    assert runner.invoke(app, ["staff", "set-clients", "p@firm-a.example.test", "--all"]).exit_code == 0
+    assert "approver\tall clients" in runner.invoke(app, ["staff", "list"]).stdout
+    r = runner.invoke(app, ["staff", "set-role", "o@firm-a.example.test", "preparer"])
+    assert r.exit_code != 0 and "owner" in r.output  # the firm keeps an owner
+    assert runner.invoke(app, ["staff", "set-clients", "p@firm-a.example.test"]).exit_code == 2

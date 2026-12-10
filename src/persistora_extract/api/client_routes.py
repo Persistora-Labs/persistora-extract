@@ -1,9 +1,9 @@
 """Client API (/v1/clients): one workspace per client of a bookkeeping firm.
 
 A client groups the batches of one of the firm's clients. It lives inside the tenant of the API
-key that created it; every route checks the tenant, so another tenant's client answers 404. A
-client is not a security boundary inside a tenant: everyone with the tenant's key sees all of
-its clients. Firms that need separation between clients use one tenant (key) per client.
+key that created it; every route checks the tenant, so another tenant's client answers 404.
+Inside a firm, a staff account limited to some clients (access.py) sees only those: the others
+answer 404 too. API keys and staff with every client see all of the firm's clients.
 """
 
 from __future__ import annotations
@@ -16,6 +16,7 @@ from sqlalchemy.exc import IntegrityError
 
 from ..db import Batch, Client, as_utc, utcnow
 from ..errors import Conflict, InvalidRequest, NotFound
+from . import scope
 from .deps import decode_cursor, encode_cursor, get_tenant, state
 from .schemas import ClientCreate, ClientUpdate, ErrorResponse, Page
 
@@ -84,7 +85,10 @@ def _exists(existing: Client) -> Conflict:
 def create_client(
     request: Request, response: Response, body: ClientCreate, tenant: str = Depends(get_tenant)
 ):
-    """Create a client. Names are unique inside the tenant (ignoring case and extra spaces)."""
+    """Create a client. Names are unique inside the tenant (ignoring case and extra spaces).
+    Owners and approvers with every client only."""
+    scope.require(request, "client.manage")
+    scope.require_all_clients(request, "create clients")
     with state(request).Session() as s:
         key = name_key(body.name)
         existing = _name_taken(s, tenant, key)
@@ -120,6 +124,9 @@ def list_clients(
     """The tenant's clients, newest first, each with its number of batches."""
     with state(request).Session() as s:
         q = select(Client).where(Client.tenant_id == tenant)
+        visible = scope.client_clause(request)
+        if visible is not None:
+            q = q.where(visible)
         if cursor:
             ts, ident = decode_cursor(cursor)
             q = q.where(or_(Client.created_at < ts, and_(Client.created_at == ts, Client.id < ident)))
@@ -137,7 +144,7 @@ def list_clients(
 def read_client(request: Request, client_id: str, tenant: str = Depends(get_tenant)):
     """One client. Its batches: GET /v1/batches?client_id=..."""
     with state(request).Session() as s:
-        c = get_client(s, tenant, client_id)
+        c = scope.check_client(request, get_client(s, tenant, client_id))
         return client_out(c, _batch_counts(s, tenant, [c.id]).get(c.id, 0))
 
 
@@ -148,8 +155,9 @@ def update_client(request: Request, client_id: str, body: ClientUpdate, tenant: 
     """Change a client's name, accounting system or default currency. Only the fields sent change;
     null clears the accounting system or the default currency. Batches stay with the client."""
     sent = body.model_fields_set
+    scope.require(request, "client.manage")
     with state(request).Session() as s:
-        c = get_client(s, tenant, client_id)
+        c = scope.check_client(request, get_client(s, tenant, client_id))
         if "name" in sent:
             if body.name is None or not body.name.strip():
                 raise InvalidRequest("A client needs a name", details={"field": "name"})
@@ -178,8 +186,9 @@ def update_client(request: Request, client_id: str, body: ClientUpdate, tenant: 
 def delete_client(request: Request, client_id: str, tenant: str = Depends(get_tenant)):
     """Delete a client that has no batches. A client with batches answers 409 ``client_has_batches``:
     delete its batches first (DELETE /v1/batches/{id}), or move them to another client."""
+    scope.require(request, "client.manage")
     with state(request).Session() as s:
-        c = get_client(s, tenant, client_id)
+        c = scope.check_client(request, get_client(s, tenant, client_id))
         n = _batch_counts(s, tenant, [c.id]).get(c.id, 0)
         if n:
             raise Conflict(

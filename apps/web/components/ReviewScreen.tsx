@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useCallback, useEffect, useMemo, useState } from "react";
 
-import { useAccess } from "@/lib/access";
+import { can, ROLE_LABEL, useAccess } from "@/lib/access";
 import { api, ApiError, errorText } from "@/lib/api";
 import { formatAmount, formatValue, humanize, useLeaveGuard } from "@/lib/hooks";
 import type { DuplicateDecision, DuplicateMatch, ExtractionResult, ReviewEvent, ReviewField, ReviewState, ReviewStatus } from "@/lib/types";
@@ -104,6 +104,10 @@ export function ReviewScreen({ result, onChange }: { result: ExtractionResult; o
   // typed one); with an API key or a local install the reviewer types a name.
   const { identity } = useAccess();
   const staffName = identity?.type === "staff" ? (identity.staff?.display_name ?? null) : null;
+  // The server refuses approval and export to a preparer; the screen says so instead of offering it.
+  const mayApprove = can(identity, "review.approve");
+  const mayExport = can(identity, "export.create");
+  const roleLabel = ROLE_LABEL[identity?.role ?? ""] ?? "";
   useEffect(() => setReviewer(staffName ?? window.localStorage.getItem(REVIEWER_KEY) ?? ""), [staffName]);
 
   const apply = useCallback((r: ReviewState) => {
@@ -269,6 +273,7 @@ export function ReviewScreen({ result, onChange }: { result: ExtractionResult; o
             </label>
           )}
           <div className="mt-3 flex flex-wrap gap-2">
+            {mayExport && (
             <button
               className="btn-primary"
               onClick={() => run("csv", () => api.downloadApproved(id))}
@@ -277,6 +282,8 @@ export function ReviewScreen({ result, onChange }: { result: ExtractionResult; o
             >
               Download approved CSV
             </button>
+            )}
+            {mayExport && (
             <button
               className="btn-secondary"
               onClick={() => run("json", () => api.downloadApproved(id, "json"))}
@@ -285,6 +292,7 @@ export function ReviewScreen({ result, onChange }: { result: ExtractionResult; o
             >
               Download approved JSON
             </button>
+            )}
             <button
               className="btn-secondary"
               onClick={() => run("original", () => api.download(id, "json", false))}
@@ -475,11 +483,20 @@ export function ReviewScreen({ result, onChange }: { result: ExtractionResult; o
                   </span>
                 </label>
               )}
-              {dirty.length > 0 && <p className="text-xs text-slate-500">Save or discard your corrections before approving.</p>}
-              {!reviewer.trim() && <p className="text-xs text-slate-500">Enter your name as reviewer above; it is recorded with the approval.</p>}
-              <button className="btn-primary" onClick={approve} disabled={!canApprove} data-testid="approve">
-                {busy === "approve" ? "Approving…" : "Approve invoice"}
-              </button>
+              {!mayApprove ? (
+                <p className="text-slate-600" data-testid="approve-not-allowed">
+                  Your role ({roleLabel || "preparer"}) prepares invoices: save your corrections, and an approver or your firm&apos;s owner
+                  approves this invoice. Ask your firm&apos;s owner if you need to approve.
+                </p>
+              ) : (
+                <>
+                  {dirty.length > 0 && <p className="text-xs text-slate-500">Save or discard your corrections before approving.</p>}
+                  {!reviewer.trim() && <p className="text-xs text-slate-500">Enter your name as reviewer above; it is recorded with the approval.</p>}
+                  <button className="btn-primary" onClick={approve} disabled={!canApprove} data-testid="approve">
+                    {busy === "approve" ? "Approving…" : "Approve invoice"}
+                  </button>
+                </>
+              )}
             </div>
           )}
         </div>

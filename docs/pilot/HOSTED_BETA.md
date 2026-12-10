@@ -39,9 +39,13 @@ test_staff_and_exports.py`, `apps/web/e2e/staff-beta.spec.ts`).
 Invite each reviewer by name. The link is printed once; send it to that person only, through a
 password manager share or a one-time secret link, never in a ticket.
 
+Invite the firm's **owner** only; from then on the owner invites the rest of the firm on the
+**Team** page (role, clients, new links), as the [firm onboarding guide](FIRM_ONBOARDING.md) says.
+Roles and client access: [ROLES_AND_ACCESS.md](../ROLES_AND_ACCESS.md).
+
 ```bash
 docker compose exec persistora persistora-extract staff invite \
-  --tenant <firm> --email dana@firm.example --name "Dana Reyes"      # link valid 7 days (--days)
+  --tenant <firm> --email dana@firm.example --name "Dana Reyes" --role owner   # valid 7 days (--days)
 docker compose exec persistora persistora-extract staff list --tenant <firm>
 docker compose exec persistora persistora-extract staff reinvite dana@firm.example   # lost link or forgotten password
 docker compose exec persistora persistora-extract staff disable dana@firm.example    # leaver: sign-ins end now
@@ -103,7 +107,7 @@ sudo bash /opt/persistora/src/deploy/aws-lightsail/server/healthcheck.sh
 |---|---|---|
 | App ready: database, storage, worker threads alive and looping | — | `/ready` not ready |
 | Oldest queued job | `STATUS_MAX_QUEUE_AGE` 900 s | worker stalled |
-| Running job without heartbeat | 1.5 × job timeout | stuck job |
+| Running job without heartbeat | 1.5 × job timeout (the worker itself requeues a job silent for 2 minutes) | stuck job |
 | Free disk on the data volume | `STATUS_MIN_FREE_MB` 2048, `STATUS_MIN_FREE_PERCENT` 10 | low disk |
 | Newest backup on the server | `BACKUP_MAX_AGE_HOURS` 26 | backup missing or old |
 | Last encrypted off-host copy | `OFFSITE_MAX_AGE_HOURS` 26 | copy missing or old |
@@ -112,6 +116,9 @@ sudo bash /opt/persistora/src/deploy/aws-lightsail/server/healthcheck.sh
 `HEALTHCHECK_PING_URL` a dead man's switch alerts you when checks fail **or stop running**.
 The daily backup stops the app for a few seconds at 03:30 UTC (± 15 min) for a consistent copy,
 keeps 7 daily archives on the server (`KEEP_DAILY`) and sends an encrypted copy off-host.
+**Prune off-host copies older than 30 days** on the backup destination (the guide tells firms that
+backup copies expire within 30 days of a deletion): for example a daily
+`find /srv/persistora/pilot-<firm> -name 'persistora-*' -mtime +30 -delete` on the backup host.
 
 ## 5. Restore drill (monthly, and before the beta starts)
 
@@ -139,6 +146,19 @@ release adds migration 0006 (staff accounts and sessions, export history, actors
 events; additive). After it, a failed check stops the app and prints how to restore the
 pre-deploy backup. `python scripts/beta_rehearsal.py upgrade` rehearses v0.1.0-beta.1 data
 opened by this version.
+
+The Phase 3 release adds migration **0007** (staff roles, client access, the client of each
+export; additive). Existing staff become **approvers for every client**; nobody becomes owner
+automatically. Right after `update.sh`, name the firm's owner and check:
+
+```bash
+docker compose exec persistora persistora-extract staff set-role dana@firm.example owner
+docker compose exec persistora persistora-extract staff list --tenant <firm>   # role and clients
+```
+
+Set `PERSISTORA_SUPPORT_CONTACT` in `/opt/persistora/.env` if support is not the pilot contact.
+`python scripts/beta_rehearsal.py upgrade --release 47c90dd` rehearses Phase 2 data (staff and
+export history) opened by this version.
 
 ## 7. Measuring the Phase 2 gate
 

@@ -91,10 +91,12 @@ it (tested in `e2e/pilot-workflow.spec.ts` and `tests/integration/test_clients.p
 
 - **Tenant:** one per firm, named after it (`acme-bookkeeping`). The bootstrap key's tenant
   (`operator`) is separate and sees nothing of the firm's work.
-- **Staff accounts (from the hosted beta on):** invite each reviewer by e-mail; they choose a
-  password and approvals and exports are recorded under their name. See
-  [HOSTED_BETA.md](HOSTED_BETA.md) §2 (`persistora-extract staff invite`). Keys below remain for
-  the SDK, scripts and the operator.
+- **Staff accounts (from the hosted beta on):** invite the firm's owner
+  (`persistora-extract staff invite --role owner`); the owner invites the others on the **Team**
+  page as owner, approver or preparer, for every client or only some, and approvals and exports
+  are recorded under each name. See [HOSTED_BETA.md](HOSTED_BETA.md) §2 and
+  [ROLES_AND_ACCESS.md](../ROLES_AND_ACCESS.md). Keys below remain for the SDK, scripts and the
+  operator, with access to every client.
 - **Keys:** one per script or operator, labelled, so one can be revoked alone. Create them
   on the server; the key is printed once and only its hash is stored:
 
@@ -172,8 +174,8 @@ also excludes `pilot-data/`. Nothing about the firm goes into commits, issues or
 | Benchmark files | `D:/pilot/<firm>/` | As agreed | Delete and record the date |
 
 Deleting in the app removes the data from the live database and storage at once; it stays in
-backups and snapshots until those expire (at most 7 days for snapshots). Say so in the pilot
-agreement.
+backups and snapshots until those expire (at most 7 days for snapshots, 30 days for off-host
+copies: [HOSTED_BETA.md](HOSTED_BETA.md) §4). Say so in the pilot agreement.
 
 Retention deletes documents, previews, results and reviews, but the batch still lists each
 file's **name** (shown as removed), and client and batch names stay until the reviewer deletes
@@ -206,7 +208,8 @@ deleted, by whom. The DNS record goes with `terraform destroy` when Terraform cr
 - [ ] Pilot deployment created from its own workspace; `/ready` is ready; home page, sign-in and
       workspace pages checked in a private window.
 - [ ] Retention period set and written into the pilot agreement, with the deletion date.
-- [ ] Firm tenant created; each reviewer invited (`staff invite`), the link shared through a password manager or one-time link.
+- [ ] Firm tenant created; the firm's owner invited (`staff invite --role owner`), the link shared through a password manager or one-time link; the owner has the [firm onboarding guide](FIRM_ONBOARDING.md).
+- [ ] `PERSISTORA_SUPPORT_CONTACT` (or the pilot contact) set; the guide's support section shows it. Support commitments confirmed ([SUPPORT_AND_DATA.md](SUPPORT_AND_DATA.md)).
 - [ ] Operations timers installed with an off-host destination and the backup public key (HOSTED_BETA.md §4); a restore drill passed (§5).
 - [ ] The firm's accounting product, plan and region known; its bill import template received;
       a test company available ([ACCOUNTING_IMPORT.md](ACCOUNTING_IMPORT.md#1-what-to-ask-the-firm-for)).

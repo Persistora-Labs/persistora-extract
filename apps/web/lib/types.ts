@@ -188,6 +188,8 @@ export interface ProviderStatus {
 export interface PublicInfo {
   /** `mailto:` or `https://` link for "Request a pilot", or null when the operator set none. */
   pilot_contact: string | null;
+  /** `mailto:` or `https://` link for support (wrong extraction, data export, closure); older servers: absent. */
+  support_contact?: string | null;
   auth_enabled: boolean;
   retention_hours: number;
   local_only: boolean;
@@ -450,6 +452,7 @@ export interface ExportRecord {
   id: string;
   batch_id: string | null;
   batch_name: string;
+  client_id?: string | null;
   client_name: string | null;
   profile: string;
   filename: string;
@@ -484,13 +487,56 @@ export interface Identity {
   staff?: { id: string; email: string; display_name: string };
   session_expires_at?: string;
   api_key?: { id: string | null; name: string | null };
+  /** owner / approver / preparer for staff; api_key or local otherwise (servers before 0.2: absent). */
+  role?: StaffRole | "api_key" | "local";
+  /** What this caller may do beyond reading, uploading and correcting (e.g. review.approve). */
+  permissions?: Permission[];
+  /** False when the account is limited to the clients listed in `clients`. */
+  all_clients?: boolean;
+  clients?: { id: string; name: string }[];
+}
+
+export type StaffRole = "owner" | "approver" | "preparer";
+export type Permission = "review.approve" | "export.create" | "delete" | "client.manage" | "configure" | "staff.manage";
+
+export interface StaffMember {
+  object: "staff";
+  id: string;
+  email: string;
+  display_name: string;
+  role: StaffRole;
+  all_clients: boolean;
+  clients: { id: string; name: string | null }[];
+  state: "active" | "invited" | "invitation_expired" | "disabled";
+  invite_expires_at: string | null;
+  activated_at: string | null;
+  last_sign_in_at: string | null;
+  created_at: string;
+  /** Only in the answer that created the link: pass it on to the person, it is not shown again. */
+  invitation?: { token: string; path: string; url: string | null; expires_at: string };
+}
+
+export interface OnboardingStep {
+  id: "invite_team" | "add_client" | "upload_batch" | "review" | "approve" | "export";
+  title: string;
+  done: boolean;
+  detail: string;
+  href: string;
+  who: "owner" | "approver" | "any";
+}
+
+export interface Onboarding {
+  object: "onboarding";
+  steps: OnboardingStep[];
+  done: boolean;
+  team: { accounts: number; signed_in: number; client_limited: number };
 }
 
 export interface StaffSession {
   object: "staff_session";
   token: string;
   expires_at: string;
-  staff: { id: string; email: string; display_name: string; tenant: string };
+  staff: { id: string; email: string; display_name: string; tenant: string; role?: StaffRole };
 }
 
 export interface StaffInvitation {
@@ -498,6 +544,8 @@ export interface StaffInvitation {
   email: string;
   display_name: string;
   tenant: string;
+  role?: StaffRole;
+  role_label?: string;
   expires_at: string;
   password_min_length: number;
 }

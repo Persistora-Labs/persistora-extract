@@ -22,7 +22,7 @@ from ..errors import Conflict, InvalidRequest, NotFound, PersistoraError
 from ..pipeline import ExtractionSpec
 from ..security.filetype import detect_file_type
 from ..security.limits import check_upload_size, sanitize_filename
-from . import workspace
+from . import scope, workspace
 from .client_routes import get_client
 from .deps import decode_cursor, encode_cursor, get_tenant, state
 from .routes import CHUNK, new_document, remove_documents
@@ -35,11 +35,13 @@ router = APIRouter(
 )
 
 
-def _batch(s, tenant: str, batch_id: str) -> Batch:
+def _batch(s, tenant: str, batch_id: str, request: Request | None = None) -> Batch:
+    """The batch, or 404 when it is another tenant's or (with ``request``) outside the caller's
+    clients. Every route passes its request."""
     b = s.get(Batch, batch_id)
     if b is None or b.tenant_id != tenant:
         raise NotFound("Batch not found")
-    return b
+    return scope.check_batch(request, b) if request is not None else b
 
 
 def _item(s, tenant: str, batch: Batch, item_id: str) -> BatchItem:
@@ -146,7 +148,11 @@ def create_batch(request: Request, response: Response, body: BatchCreate, tenant
             "Batches support templates with a review screen: invoice", details={"template": body.template}
         )
     with state(request).Session() as s:
-        client = get_client(s, tenant, body.client_id) if body.client_id else None
+        if body.client_id:
+            client = scope.check_client(request, get_client(s, tenant, body.client_id))
+        else:
+            client = None
+            scope.require_all_clients(request, "create a batch without a client")
         b = Batch(
             tenant_id=tenant,
             name=body.name.strip(),
@@ -171,10 +177,13 @@ def list_batches(
 ):
     with state(request).Session() as s:
         q = select(Batch).where(Batch.tenant_id == tenant)
+        visible = scope.batch_clause(request)
+        if visible is not None:
+            q = q.where(visible)
         if client_id == "none":
             q = q.where(Batch.client_id.is_(None))
         elif client_id:
-            q = q.where(Batch.client_id == get_client(s, tenant, client_id).id)
+            q = q.where(Batch.client_id == scope.check_client(request, get_client(s, tenant, client_id)).id)
         if cursor:
             from sqlalchemy import and_, or_
 
@@ -214,7 +223,7 @@ def get_batch(request: Request, batch_id: str, tenant: str = Depends(get_tenant)
     """The batch with every file in review-queue order, the counts, and where to continue.
     Each processed invoice carries its possible duplicates in the client's batches (``duplicates``)."""
     with state(request).Session() as s:
-        return batch_out(s, tenant, _batch(s, tenant, batch_id))
+        return batch_out(s, tenant, _batch(s, tenant, batch_id, request))
 
 
 @router.patch("/batches/{batch_id}", responses={422: {"model": ErrorResponse}})
@@ -224,13 +233,18 @@ def update_batch(request: Request, batch_id: str, body: BatchUpdate, tenant: str
     for among the new client's batches."""
     sent = body.model_fields_set
     with state(request).Session() as s:
-        b = _batch(s, tenant, batch_id)
+        b = _batch(s, tenant, batch_id, request)
         if "name" in sent:
             if body.name is None or not body.name.strip():
                 raise InvalidRequest("A batch needs a name", details={"field": "name"})
             b.name = body.name.strip()
-        if "client_id" in sent:
-            b.client_id = get_client(s, tenant, body.client_id).id if body.client_id else None
+        if "client_id" in sent and body.client_id != b.client_id:
+            scope.require(request, "client.manage")
+            if body.client_id:
+                b.client_id = scope.check_client(request, get_client(s, tenant, body.client_id)).id
+            else:
+                scope.require_all_clients(request, "remove a batch from its client")
+                b.client_id = None
         b.updated_at = utcnow()
         s.commit()
         return batch_out(s, tenant, b)
@@ -244,9 +258,10 @@ def delete_batch(request: Request, batch_id: str, tenant: str = Depends(get_tena
     its past exports are removed; the export history keeps their records."""
     from .export_routes import purge_files
 
+    scope.require(request, "delete")
     st = state(request)
     with st.Session() as s:
-        b = _batch(s, tenant, batch_id)
+        b = _batch(s, tenant, batch_id, request)
         items = list(s.scalars(select(BatchItem).where(BatchItem.batch_id == b.id)).all())
         doc_ids = {it.document_id for it in items if it.document_id}
         # A document is only ever uploaded to one batch; keep any another batch still lists.
@@ -330,7 +345,7 @@ async def add_batch_file(
             error = exc
 
     with st.Session() as s:
-        b = _batch(s, tenant, batch_id)
+        b = _batch(s, tenant, batch_id, request)
         if sha is not None:
             existing = s.scalars(
                 select(BatchItem).where(BatchItem.batch_id == b.id, BatchItem.sha256 == sha)
@@ -386,7 +401,7 @@ def _one_item(s, tenant: str, b: Batch, item_id: str) -> dict[str, Any]:
 @router.get("/batches/{batch_id}/items/{item_id}")
 def get_batch_item(request: Request, batch_id: str, item_id: str, tenant: str = Depends(get_tenant)):
     with state(request).Session() as s:
-        return _one_item(s, tenant, _batch(s, tenant, batch_id), item_id)
+        return _one_item(s, tenant, _batch(s, tenant, batch_id, request), item_id)
 
 
 @router.post("/batches/{batch_id}/items/{item_id}/retry", responses={409: {"model": ErrorResponse}})
@@ -396,7 +411,7 @@ def retry_batch_item(request: Request, batch_id: str, item_id: str, tenant: str 
     The failed attempt is kept; the item points to the new extraction."""
     st = state(request)
     with st.Session() as s:
-        b = _batch(s, tenant, batch_id)
+        b = _batch(s, tenant, batch_id, request)
         it = _item(s, tenant, b, item_id)
         if it.document_id is None and it.upload_error_code is None:
             # Accepted at upload, but its document was deleted since (DELETE /v1/documents/{id}).
@@ -435,7 +450,7 @@ def set_batch_position(
 ):
     """Remember the item the reviewer opened last, to resume the batch at the same place."""
     with state(request).Session() as s:
-        b = _batch(s, tenant, batch_id)
+        b = _batch(s, tenant, batch_id, request)
         _item(s, tenant, b, body.item_id)
         b.last_item_id = body.item_id
         s.commit()
@@ -522,7 +537,7 @@ def batch_export_summary(
 
     prof = _profile(request, profile)
     with state(request).Session() as s:
-        b = _batch(s, tenant, batch_id)
+        b = _batch(s, tenant, batch_id, request)
         if prof is None:
             out = _summary_out(b, _export_plan(s, tenant, b))
         else:
@@ -557,11 +572,12 @@ def export_batch(
 
     Every export is recorded in the export history (GET /v1/exports) under the caller's name;
     ``Export-Id`` names the record. This endpoint does not warn about invoices exported before:
-    POST /v1/batches/{id}/exports does."""
+    POST /v1/batches/{id}/exports does. Preparers cannot export (403 permission_denied)."""
     from .export_routes import build, record
 
+    scope.require(request, "export.create")
     with state(request).Session() as s:
-        b = _batch(s, tenant, batch_id)
+        b = _batch(s, tenant, batch_id, request)
         built = build(request, s, tenant, b, profile)
         rec, _ = record(request, s, tenant, b, built, source="download", allow_repeat=True, downloaded=True)
         return Response(

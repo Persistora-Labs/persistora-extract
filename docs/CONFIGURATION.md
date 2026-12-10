@@ -17,6 +17,7 @@ the defaults from `src/persistora_extract/config.py`.
 | `PERSISTORA_PUBLIC_URL` | none | The workspace address (e.g. `https://pilot.example.com`), for the invitation links `persistora-extract staff invite` prints; empty prints the path only |
 | `PERSISTORA_EXPORT_PROFILES_FILE` | none | JSON file with accounting CSV profiles (column mappings) offered next to the built-in generic one; an invalid file stops the server at start. See [exports/ACCOUNTING_CSV.md](exports/ACCOUNTING_CSV.md) |
 | `PERSISTORA_PILOT_CONTACT` | none | Where the public home page's **Request a pilot** button points: an e-mail address (opened as `mailto:`) or an `https://` URL such as a form or booking page. Empty, or any other value, hides the button (an unusable value logs a warning). Public: `GET /v1/public-info` returns it without an API key, with `auth_enabled`, `retention_hours` and `local_only` |
+| `PERSISTORA_SUPPORT_CONTACT` | the pilot contact | Where the bookkeeper guide (`/guide/`) tells customers to report a wrong extraction, ask for a copy of their data or close their account: an e-mail address or an `https://` URL. Empty uses `PERSISTORA_PILOT_CONTACT`. Public, in `GET /v1/public-info` as `support_contact` |
 
 `persistora-extract serve` takes `--host` (default `127.0.0.1`), `--port` (default `8000`) and
 `--web-dir`. The Docker image binds `0.0.0.0` inside the container; Compose publishes it on

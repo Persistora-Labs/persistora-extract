@@ -11,6 +11,7 @@ Base URL in the examples: `http://localhost:8000`.
 | Topic | Behaviour |
 |---|---|
 | Versioning | All resources under `/v1`. Breaking changes get a new prefix. |
+| Staff roles | With staff sign-in, each account is an owner, approver or preparer, for every client or only some; the server enforces it on every endpoint below. Another client's data answers `404`; a missing permission `403 permission_denied`. API keys keep full access except the team. See [ROLES_AND_ACCESS.md](ROLES_AND_ACCESS.md). |
 | Auth | Off by default. On when `PERSISTORA_API_KEYS` is set (unless `PERSISTORA_AUTH_ENABLED=false` is set explicitly, which logs a warning) or with `PERSISTORA_AUTH_ENABLED=true`. Send `Authorization: Bearer <key>` or `X-API-Key: <key>`. Each key belongs to a tenant; you only see your tenant's data. More than `PERSISTORA_AUTH_FAILURES_PER_MINUTE` (10) wrong keys from one address answer `429 rate_limited`, even for a correct key, until the budget refills. With auth on, `/metrics` needs a key too. |
 | Hosts and origins | The server answers only to the hosts in `PERSISTORA_ALLOWED_HOSTS` (default `localhost,127.0.0.1,[::1]`; ports ignored; `*` turns the check off); any other `Host` header gets `400 invalid_host`. `/health` and `/ready` answer any host. `POST`, `PUT`, `PATCH` and `DELETE` requests that carry an `Origin` header from another site get `403 cross_origin_blocked`; requests without `Origin` (curl, the SDK, scripts) are not affected. |
 | Request IDs | Every response has `X-Request-ID`. Send your own `X-Request-ID` (1–128 characters from `A-Z a-z 0-9 _ . : -`) to correlate requests; anything else is replaced. |
@@ -65,9 +66,12 @@ Base URL in the examples: `http://localhost:8000`.
 | `POST /v1/schemas`, `GET /v1/schemas`, `GET /v1/schemas/{id}`, `DELETE /v1/schemas/{id}` | Saved custom schemas |
 | `GET /v1/settings` | Effective non-secret settings (limits, local-only, OCR engine) |
 | `POST /v1/auth/sign-in` | Staff sign-in `{"email", "password"}`: a session token (`pss_…`) to send as `Authorization: Bearer`, valid `PERSISTORA_STAFF_SESSION_HOURS`. `401` for a wrong pair (same message for an unknown address). No API key needed |
-| `POST /v1/auth/invitation`, `POST /v1/auth/accept-invite` | Show an invitation `{"token"}`, and set the password from it `{"token", "password"}` (once; 12+ characters) and sign in. Invitations are created by an operator with `persistora-extract staff invite` |
-| `POST /v1/auth/sign-out`, `GET /v1/auth/me` | End this staff sign-in; who this request is from (`staff`, `api_key` or `local`) and its tenant |
-| `GET /v1/public-info` | No API key needed: the pilot contact link (`PERSISTORA_PILOT_CONTACT`, or `null`), `auth_enabled`, `retention_hours`, `local_only`. For the public home page |
+| `POST /v1/auth/invitation`, `POST /v1/auth/accept-invite` | Show an invitation `{"token"}` (with its `role` and `role_label`), and set the password from it `{"token", "password"}` (once; 12+ characters) and sign in. Invitations are created by the firm's owner (`POST /v1/staff`) or an operator (`persistora-extract staff invite --role`) |
+| `POST /v1/auth/sign-out`, `GET /v1/auth/me` | End this staff sign-in; who this request is from (`staff`, `api_key` or `local`), its tenant, `role`, `permissions`, `all_clients` and `clients` |
+| `GET /v1/staff`, `POST /v1/staff` | Owners: the firm's team (role, clients, state, last sign-in); invite `{"email", "display_name", "role", "client_ids", "days"}` → `201` with the one-time `invitation.url` |
+| `PATCH /v1/staff/{id}`, `POST /v1/staff/{id}/invitation` | Owners: change `{"role", "all_clients", "client_ids", "disabled"}` (`409 last_owner`, `409 cannot_disable_self`, `422 no_clients`); a new invitation link |
+| `GET /v1/onboarding` | The firm's getting-started checklist (invite, client, upload, review, approve, export), counted within the caller's clients |
+| `GET /v1/public-info` | No API key needed: the pilot contact link (`PERSISTORA_PILOT_CONTACT`, or `null`), the support contact (`PERSISTORA_SUPPORT_CONTACT`, else the pilot contact), `auth_enabled`, `retention_hours`, `local_only`. For the public home page and the guide |
 | `GET /v1/providers` | Provider status: configured, blocked by local-only, default model. Never keys. |
 | `GET /v1/samples`, `POST /v1/samples/{name}` | Bundled fictional samples; POST creates a document from one |
 
@@ -304,6 +308,9 @@ Values are checked on input: amounts as plain numbers with at most four decimals
 | 400 | `invalid_host` | The `Host` header is not in `PERSISTORA_ALLOWED_HOSTS` |
 | 403 | `cross_origin_blocked` | A `POST`/`PUT`/`PATCH`/`DELETE` from another site's page (`Origin` header not allowed) |
 | 401 | `unauthorized` | Missing or invalid API key |
+| 403 | `permission_denied` | The staff account's role cannot do this (`details.role`, `details.permission`); the message says whom to ask |
+| 403 | `client_access_required` | An account limited to some clients asked for work that belongs to no client |
+| 409 | `last_owner`, `cannot_disable_self` | The firm would be left without an active owner; an owner disabling themselves |
 | 403 | `local_only_violation` | A cloud or public endpoint was requested in local-only mode |
 | 404 | `not_found` | Unknown resource, or another tenant's resource |
 | 409 | `conflict`, `result_not_ready` | State conflict (cancel a finished job, reused idempotency key, result not ready) |

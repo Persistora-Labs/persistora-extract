@@ -1,6 +1,6 @@
 "use client";
 
-import type { Batch, BatchExportSummary, BatchItem, BatchSummary, Client, DocumentInfo, DuplicateDecision, ExportProfile, ExportRecord, Extraction, ExtractionResult, Identity, JsonSchema, Page, PublicInfo, ReviewState, RuleResult, Sample, SavedSchema, ServerSettings, StaffInvitation, StaffSession, TemplateDetail, TemplateSummary } from "./types";
+import type { Batch, BatchExportSummary, BatchItem, BatchSummary, Client, DocumentInfo, DuplicateDecision, ExportProfile, ExportRecord, Extraction, ExtractionResult, Identity, JsonSchema, Onboarding, Page, PublicInfo, ReviewState, RuleResult, Sample, SavedSchema, ServerSettings, StaffInvitation, StaffMember, StaffRole, StaffSession, TemplateDetail, TemplateSummary } from "./types";
 
 const BASE_KEY = "persistora.apiBase";
 const KEY_KEY = "persistora.apiKey";
@@ -214,6 +214,16 @@ export const api = {
   /** The exact file of a past export (a re-download: it does not make a new export). */
   downloadExport: (rec: ExportRecord) => saveFile(`/v1/exports/${seg(rec.id)}/download`, rec.filename),
   exportProfiles: () => json<{ data: ExportProfile[] }>("/v1/export-profiles").then((r) => r.data),
+
+  /** The firm's team (owners only). */
+  team: () => json<{ data: StaffMember[] }>("/v1/staff").then((r) => r.data),
+  inviteStaff: (m: { email: string; display_name: string; role: StaffRole; client_ids?: string[] }) =>
+    json<StaffMember>("/v1/staff", { method: "POST", ...body(m) }),
+  updateStaff: (id: string, patch: { role?: StaffRole; all_clients?: boolean; client_ids?: string[]; disabled?: boolean }) =>
+    json<StaffMember>(`/v1/staff/${seg(id)}`, { method: "PATCH", ...body(patch) }),
+  /** A new invitation link (expired invitation, lost link or forgotten password). */
+  newInvitation: (id: string) => json<StaffMember>(`/v1/staff/${seg(id)}/invitation`, { method: "POST", ...body({}) }),
+  onboarding: () => json<Onboarding>("/v1/onboarding"),
 
   /** Every client of the firm (all pages, not only the first 100). */
   clients: () => listAll<Client>("/v1/clients"),

@@ -10,6 +10,9 @@ making a second one, so refreshes and network retries leave the history as it wa
 
 The older ``GET /v1/batches/{id}/export`` still returns the CSV directly (for scripts) and is
 recorded the same way, without the repeat check.
+
+Exporting and downloading need the export permission (owners, approvers, API keys); preparers
+get 403. Staff limited to some clients see only their clients' records (others answer 404).
 """
 
 from __future__ import annotations
@@ -29,7 +32,7 @@ from .. import review
 from ..db import Batch, ExportRecord, ReviewEvent, as_utc, utcnow
 from ..errors import Conflict, Gone, NotFound
 from ..storage import validate_key, validate_tenant
-from . import workspace
+from . import scope, workspace
 from .deps import (
     actor,
     decode_cursor,
@@ -236,6 +239,7 @@ def record(
         tenant_id=tenant,
         batch_id=b.id,
         batch_name=b.name,
+        client_id=client.id if client else None,
         client_name=client.name if client else None,
         profile=built.profile,
         filename=built.filename,
@@ -282,6 +286,7 @@ def export_out(rec: ExportRecord) -> dict[str, Any]:
         "id": rec.id,
         "batch_id": rec.batch_id,
         "batch_name": rec.batch_name,
+        "client_id": rec.client_id,
         "client_name": rec.client_name,
         "profile": rec.profile,
         "filename": rec.filename,
@@ -317,11 +322,11 @@ def purge_files(storage, recs: list[ExportRecord]) -> int:
     return n
 
 
-def _batch(s: Session, tenant: str, batch_id: str) -> Batch:
+def _batch(request: Request, s: Session, tenant: str, batch_id: str) -> Batch:
     b = s.get(Batch, batch_id)
     if b is None or b.tenant_id != tenant:
         raise NotFound("Batch not found")
-    return b
+    return scope.check_batch(request, b)
 
 
 @router.post(
@@ -337,13 +342,14 @@ def create_export(
     Idempotency-Key, or the same person and the same file within 10 minutes). 409
     ``already_exported`` when an earlier export of the batch held some of these invoices and
     ``allow_repeat`` is not set; 409 ``nothing_approved`` / ``nothing_exportable`` as for GET .../export."""
+    scope.require(request, "export.create")
     st = state(request)
     idem = idempotency_key(request)
     request_hash = hashlib.sha256(
         json.dumps({"batch": batch_id, **body.model_dump()}, sort_keys=True).encode()
     ).hexdigest()
     with st.Session() as s:
-        b = _batch(s, tenant, batch_id)
+        b = _batch(request, s, tenant, batch_id)
         if idem:
             found = find_idempotent(s, tenant, "batch_export", idem, request_hash)
             if found:
@@ -374,6 +380,9 @@ def list_exports(
     """Export history, newest first: who exported, when, which batch and which invoices."""
     with state(request).Session() as s:
         q = select(ExportRecord).where(ExportRecord.tenant_id == tenant)
+        visible = scope.export_clause(request)
+        if visible is not None:
+            q = q.where(visible)
         if batch_id:
             q = q.where(ExportRecord.batch_id == batch_id)
         if cursor:
@@ -393,17 +402,17 @@ def list_exports(
         return {"object": "list", "data": [export_out(r) for r in rows], "has_more": more, "next_cursor": nxt}
 
 
-def _record(s: Session, tenant: str, export_id: str) -> ExportRecord:
+def _record(request: Request, s: Session, tenant: str, export_id: str) -> ExportRecord:
     rec = s.get(ExportRecord, export_id)
     if rec is None or rec.tenant_id != tenant:
         raise NotFound("Export not found")
-    return rec
+    return scope.check_export(request, rec)
 
 
 @router.get("/exports/{export_id}", responses={404: {"model": ErrorResponse}})
 def get_export(request: Request, export_id: str, tenant: str = Depends(get_tenant)):
     with state(request).Session() as s:
-        return export_out(_record(s, tenant, export_id))
+        return export_out(_record(request, s, tenant, export_id))
 
 
 @router.get(
@@ -416,10 +425,12 @@ def get_export(request: Request, export_id: str, tenant: str = Depends(get_tenan
 )
 def download_export(request: Request, export_id: str, tenant: str = Depends(get_tenant)):
     """The exact file of a past export (re-download). Counted on the record; it does not make a
-    new export. 410 export_file_removed once retention or a batch deletion removed the file."""
+    new export. 410 export_file_removed once retention or a batch deletion removed the file.
+    Preparers cannot download (403 permission_denied)."""
+    scope.require(request, "export.create")
     st = state(request)
     with st.Session() as s:
-        rec = _record(s, tenant, export_id)
+        rec = _record(request, s, tenant, export_id)
         if rec.storage_key is None or not st.storage.exists(rec.storage_key):
             raise Gone(
                 "The file of this export was removed (retention or batch deletion); its record is kept",

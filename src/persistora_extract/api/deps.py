@@ -16,6 +16,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session, sessionmaker
 
 from .. import staff as staff_accounts
+from ..access import FULL, LOCAL, Access
 from ..config import Settings
 from ..db import ApiKey, IdempotencyRecord
 from ..errors import Conflict, InvalidRequest, RateLimited, Unauthorized
@@ -135,6 +136,7 @@ class Actor:
     email: str | None = None
     session_id: str | None = None
     session_expires_at: datetime | None = None
+    access: Access = FULL
 
     @property
     def is_staff(self) -> bool:
@@ -147,12 +149,17 @@ class Actor:
         return {"actor_type": self.type, "actor_id": self.id}
 
 
-LOCAL_ACTOR = Actor("local")
+LOCAL_ACTOR = Actor("local", access=LOCAL)
 
 
 def actor(request: Request) -> Actor:
     """The caller of a request that went through get_tenant."""
     return getattr(request.state, "actor", LOCAL_ACTOR)
+
+
+def access(request: Request) -> Access:
+    """What the caller of a request that went through get_tenant may do (role and clients)."""
+    return actor(request).access
 
 
 def state(request: Request) -> AppState:
@@ -219,7 +226,7 @@ def _tenant_for_session(st: AppState, token: str) -> tuple[str, Actor]:
     """The tenant and caller for a staff session token (sent as Authorization: Bearer)."""
     found = staff_accounts.session_for(st.Session, token)
     if found is not None:
-        acct, sess = found
+        acct, sess, acc = found
         return acct.tenant_id, Actor(
             "staff",
             acct.id,
@@ -227,6 +234,7 @@ def _tenant_for_session(st: AppState, token: str) -> tuple[str, Actor]:
             acct.email,
             session_id=sess.id,
             session_expires_at=sess.expires_at,
+            access=acc,
         )
     raise Unauthorized("Your sign-in has ended. Sign in again.", code="session_expired")
 

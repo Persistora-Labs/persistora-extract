@@ -100,6 +100,14 @@ class Settings(BaseSettings):
             "(a form or booking page). Empty hides the button. Shown to anyone who can open the site."
         ),
     )
+    support_contact: str = Field(
+        default="",
+        description=(
+            "Where customers report a wrong extraction, ask for a data export or account closure: an "
+            "e-mail address or an https:// URL. Empty uses PERSISTORA_PILOT_CONTACT. Shown to anyone "
+            "who can open the site."
+        ),
+    )
 
     # --- limits --------------------------------------------------------------------------
     max_upload_mb: float = 25.0
@@ -179,6 +187,15 @@ class Settings(BaseSettings):
         return pilot_contact_href(self.pilot_contact)
 
     @property
+    def support_contact_href(self) -> str | None:
+        """``PERSISTORA_SUPPORT_CONTACT`` (else the pilot contact) as a safe link, or None."""
+        return (
+            pilot_contact_href(self.support_contact)
+            if self.support_contact.strip()
+            else self.pilot_contact_href
+        )
+
+    @property
     def allowed_host_list(self) -> list[str]:
         """Allowed Host names, lower-case and without ports; ``["*"]`` means any host."""
         from .security.http_guard import parse_host_list
@@ -226,6 +243,11 @@ class Settings(BaseSettings):
             warnings.append(
                 "PERSISTORA_PILOT_CONTACT is neither an e-mail address nor an https:// URL, so the "
                 "'Request a pilot' button is hidden."
+            )
+        if self.support_contact.strip() and pilot_contact_href(self.support_contact) is None:
+            warnings.append(
+                "PERSISTORA_SUPPORT_CONTACT is neither an e-mail address nor an https:// URL, so the "
+                "support contact is not shown."
             )
         short = sorted({t for t, k in self.bootstrap_keys() if len(k) < MIN_RECOMMENDED_KEY_LENGTH})
         if short:

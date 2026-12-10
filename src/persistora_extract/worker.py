@@ -256,9 +256,20 @@ class JobWorker:
                     return job_id
         return None
 
+    # In process isolation (the default) a running job's heartbeat is written about every second
+    # (``_run_in_process``), so two minutes without one means its worker is gone: the server was
+    # killed or restarted mid-batch. The margin covers a slow database write. In thread mode the
+    # heartbeat only comes with each stage, which can take long: there, wait 1.5 job timeouts.
+    STALE_AFTER_SECONDS = 120.0
+
     def recover_stale_jobs(self, stale_after: float | None = None) -> int:
         """Requeue jobs whose worker died (no heartbeat), or fail them when out of attempts."""
-        stale_after = stale_after or max(60.0, self.settings.job_timeout_seconds * 1.5)
+        if not stale_after:
+            stale_after = (
+                self.STALE_AFTER_SECONDS
+                if self.settings.isolation == "process"
+                else max(60.0, self.settings.job_timeout_seconds * 1.5)
+            )
         cutoff = utcnow() - timedelta(seconds=stale_after)
         n = 0
         with self.Session() as s:

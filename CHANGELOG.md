@@ -9,6 +9,36 @@ All notable changes to this project are documented here. The format follows
 
 ### Added
 
+- **Phase 3: staff roles, client-level access, onboarding and release drills.**
+  - Roles **owner**, **approver** and **preparer**, and access to every client or only some,
+    enforced by the server on files, previews, batches, reviews, approvals, exports and export
+    downloads (another client's data answers `404`; a missing permission
+    `403 permission_denied` saying whom to ask; work outside any client
+    `403 client_access_required`). API keys keep full access, except the team. See
+    docs/ROLES_AND_ACCESS.md.
+  - Owners manage the firm from a new **Team** page: invite with a role and clients (a one-time
+    link), change role or clients (applies at the next request), new link for an expired
+    invitation, disable; the last active owner is protected (`409 last_owner`). New
+    `GET|POST /v1/staff`, `PATCH /v1/staff/{id}`, `POST /v1/staff/{id}/invitation`.
+    `GET /v1/auth/me` adds `role`, `permissions`, `all_clients` and `clients`.
+  - A **Getting started** checklist on Batches (`GET /v1/onboarding`), the public **Bookkeeper
+    guide** (`/guide/`: steps from invitation to import, roles, verified import formats, tested
+    limits, recovery from expired invitations and missing permissions, support, data copy,
+    account closure, pricing "Contact us"), a downloadable fictional **sample batch**
+    (`scripts/build_sample_batch.py`), and docs/pilot/FIRM_ONBOARDING.md and
+    SUPPORT_AND_DATA.md. The website shows a **sample only** banner.
+  - `PERSISTORA_SUPPORT_CONTACT`, shown on the guide and the home page (`support_contact` in
+    `/v1/public-info`; falls back to the pilot contact).
+  - CLI: `staff invite` requires `--role` and takes `--client`; new `staff set-role` and
+    `staff set-clients`; `staff list` shows role and clients.
+  - Migration 0007 (additive): existing staff become approvers for every client; nobody becomes
+    owner until the operator runs `staff set-role <email> owner`; export records get the batch's
+    client.
+  - `scripts/beta_rehearsal.py`: `upgrade --release 47c90dd` (Phase 2 data with staff and export
+    history), measured recovery times for `restart` and `restore`, and `load` (a timed batch of
+    generated invoices); `--results` writes the measurements. Evidence and the release checklist:
+    docs/pilot/RELEASE_CHECKLIST.md.
+
 - **Phase 2 hosted beta: named staff accounts, attribution and export history.**
   - Invite-only staff accounts: `persistora-extract staff invite|reinvite|list|disable|enable`
     prints a one-time invitation link (token after `#`, so it never reaches access logs); the
@@ -97,6 +127,13 @@ All notable changes to this project are documented here. The format follows
     the restore command instead of starting the old image.
   - New `backup.sh`, `restore.sh` (test instance or live, verified with `opscheck.py verify`) and
     `opscheck.py status` for stalled jobs and low disk.
+
+### Fixed
+
+- A job interrupted by a crash or restart is requeued after 2 minutes without a heartbeat
+  (process isolation, the default; it was 1.5 job timeouts, 7.5 minutes by default). Measured:
+  a batch interrupted mid-way finished 125 s after the restart instead of 455 s.
+- The invitation page reads a new link opened in the same tab (only the part after `#` changed).
 
 ### Changed
 

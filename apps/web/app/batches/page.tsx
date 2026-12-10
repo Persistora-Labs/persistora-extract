@@ -6,7 +6,9 @@ import { Suspense, useEffect, useState } from "react";
 
 import { BatchExport } from "@/components/BatchExport";
 import { BatchScreen } from "@/components/BatchScreen";
+import { GettingStarted } from "@/components/GettingStarted";
 import { ErrorBox, Notice, PageHeader, Spinner } from "@/components/ui";
+import { useAccess } from "@/lib/access";
 import { api, errorText } from "@/lib/api";
 import { timeAgo, useAsync } from "@/lib/hooks";
 
@@ -18,6 +20,11 @@ function BatchList({ preselect }: { preselect: string | null }) {
   const [clientId, setClientId] = useState(preselect ?? "");
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  // Staff limited to some clients make batches for those clients only (no "No client" batch).
+  const limited = useAccess().identity?.all_clients === false;
+  useEffect(() => {
+    if (limited && !clientId && clients.data?.length) setClientId([...clients.data].sort((a, b) => a.name.localeCompare(b.name))[0].id);
+  }, [limited, clientId, clients.data]);
 
   async function create(e: React.FormEvent) {
     e.preventDefault();
@@ -36,11 +43,12 @@ function BatchList({ preselect }: { preselect: string | null }) {
   return (
     <div className="space-y-4">
       <PageHeader title="Batches" />
+      <GettingStarted />
       <form className="card flex flex-wrap items-end gap-2 p-4" onSubmit={create}>
         <label className="w-64">
           <span className="label">Client</span>
           <select className="input" value={clientId} onChange={(e) => setClientId(e.target.value)} data-testid="batch-client">
-            <option value="">No client</option>
+            {!limited && <option value="">No client</option>}
             {[...(clients.data ?? [])]
               .sort((a, b) => a.name.localeCompare(b.name))
               .map((c) => (

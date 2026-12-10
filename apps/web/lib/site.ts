@@ -51,6 +51,23 @@ export const LINKS = {
   hostedSignIn: `${HOSTED_APP_URL}/sign-in/`,
   /** The hosted home page's pilot section, which carries the operator's contact (PERSISTORA_PILOT_CONTACT). */
   hostedPilot: `${HOSTED_APP_URL}/#request-pilot`,
+  /** The bookkeeper guide on the hosted service (it shows that server's support contact). */
+  hostedGuide: `${HOSTED_APP_URL}/guide/`,
+};
+
+/**
+ * The batch size and file limits the guide promises, from the load test in
+ * docs/pilot/RELEASE_EVIDENCE.md (scripts/beta_rehearsal.py load). Change them only with a new
+ * measurement.
+ */
+// Measured by `python scripts/beta_rehearsal.py load --files 200` (docs/pilot/RELEASE_CHECKLIST.md):
+// 200 one-page digital PDFs in one batch, every result in under 5 minutes on a 4-core test machine.
+// Not yet measured on the hosted server or with scans.
+export const TESTED_LIMITS = {
+  batchFiles: 200,
+  maxFileMb: 25,
+  maxPages: 100,
+  note: "one-page digital PDFs, all read in about 5 minutes on a 4-core test server; scans take longer",
 };
 
 /**

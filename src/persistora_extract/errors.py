@@ -88,6 +88,13 @@ class Unauthorized(PersistoraError):
     status_code = 401
 
 
+class Forbidden(PersistoraError):
+    """Signed in, but this person's role does not allow the action (403 permission_denied)."""
+
+    code = "permission_denied"
+    status_code = 403
+
+
 class RateLimited(PersistoraError):
     code = "rate_limited"
     status_code = 429

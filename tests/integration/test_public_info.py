@@ -60,6 +60,7 @@ def test_public_info_needs_no_key_and_shows_no_secrets(tmp_path):
         assert r.status_code == 200
         assert r.json() == {
             "pilot_contact": "mailto:pilots@example.com",
+            "support_contact": "mailto:pilots@example.com",  # falls back to the pilot contact
             "auth_enabled": True,
             "retention_hours": 720,
             "local_only": True,
@@ -71,3 +72,16 @@ def test_public_info_without_a_contact(tmp_path):
     with make_client(settings(tmp_path), start_worker=False) as c:
         body = c.get("/v1/public-info").json()
         assert body["pilot_contact"] is None and body["auth_enabled"] is False
+
+
+def test_a_separate_support_contact(tmp_path):
+    s = settings(
+        tmp_path, pilot_contact="pilots@example.com", support_contact="https://help.example.com/form"
+    )
+    with make_client(s, start_worker=False) as c:
+        body = c.get("/v1/public-info").json()
+        assert body["pilot_contact"] == "mailto:pilots@example.com"
+        assert body["support_contact"] == "https://help.example.com/form"
+    bad = Settings(support_contact="javascript:alert(1)", _env_file=None)
+    assert bad.support_contact_href is None
+    assert any("PERSISTORA_SUPPORT_CONTACT" in w for w in bad.security_warnings())

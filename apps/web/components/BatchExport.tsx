@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 
+import { can, useAccess } from "@/lib/access";
 import { api, ApiError, errorText, newIdempotencyKey } from "@/lib/api";
 import type {
   AlreadyExported,
@@ -27,6 +28,9 @@ const APPROVED = "approved";
  * Idempotency-Key, so a network retry never adds a second record.
  */
 export function BatchExport({ batch }: { batch: Batch }) {
+  // Preparers see what is ready, but exporting and downloading is for approvers and owners
+  // (the server refuses it with 403 permission_denied).
+  const mayExport = can(useAccess().identity, "export.create");
   const [profiles, setProfiles] = useState<ExportProfile[]>([]);
   const [profile, setProfile] = useState(APPROVED);
   const [summary, setSummary] = useState<BatchExportSummary | null>(null);
@@ -183,9 +187,15 @@ export function BatchExport({ batch }: { batch: Batch }) {
             </div>
           )}
         </div>
-        <button className="btn-primary" onClick={() => void exportNow(false)} disabled={n === 0 || busy || !!confirmRepeat} data-testid="download-batch-csv">
-          {busy ? "Preparing…" : accounting ? (verified ? "Download accounting CSV" : "Download generic CSV") : "Download approved CSV"}
-        </button>
+        {mayExport ? (
+          <button className="btn-primary" onClick={() => void exportNow(false)} disabled={n === 0 || busy || !!confirmRepeat} data-testid="download-batch-csv">
+            {busy ? "Preparing…" : accounting ? (verified ? "Download accounting CSV" : "Download generic CSV") : "Download approved CSV"}
+          </button>
+        ) : (
+          <p className="max-w-xs text-xs text-slate-600" data-testid="export-not-allowed">
+            An approver or your firm&apos;s owner exports this batch for the accounting system. Your role prepares and corrects invoices.
+          </p>
+        )}
       </div>
       <p className="mt-2 text-xs text-slate-500" data-testid="export-columns">
         Columns: {summary.columns.join(", ")}.{" "}
@@ -261,7 +271,7 @@ export function BatchExport({ batch }: { batch: Batch }) {
         </div>
       )}
       <ErrorBox>{error}</ErrorBox>
-      <ExportHistory history={history} onDownload={redownload} />
+      <ExportHistory history={history} onDownload={mayExport ? redownload : null} />
     </div>
   );
 }
@@ -289,7 +299,7 @@ function ExportHistory({
   onDownload,
 }: {
   history: ExportRecord[];
-  onDownload: (r: ExportRecord) => void;
+  onDownload: ((r: ExportRecord) => void) | null;
 }) {
   if (!history.length) return null;
   return (
@@ -339,7 +349,7 @@ function ExportHistory({
                 ))}
               </ul>
             </details>
-            {r.file_available ? (
+            {!onDownload ? null : r.file_available ? (
               <button
                 className="text-xs text-brand-700 underline"
                 onClick={() => onDownload(r)}

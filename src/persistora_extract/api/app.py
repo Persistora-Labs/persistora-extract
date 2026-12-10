@@ -34,6 +34,7 @@ from .client_routes import router as client_router
 from .deps import AppState, FailedAuthLimiter, RateLimiter, hash_key, require_auth_if_enabled
 from .export_routes import router as export_router
 from .routes import router
+from .staff_routes import router as staff_router
 
 log = logging.getLogger("persistora_extract.api")
 _REQUEST_ID_RX = re.compile(r"^[A-Za-z0-9_.:-]{1,128}$")
@@ -250,6 +251,7 @@ def create_app(settings: Settings | None = None, *, start_worker: bool | None = 
     app.include_router(client_router)
     app.include_router(auth_router)
     app.include_router(export_router)
+    app.include_router(staff_router)
 
     web_dir = settings.web_dir or bundled_web_dir()
     if web_dir and Path(web_dir).is_dir():

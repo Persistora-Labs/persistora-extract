@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 
-import { refreshAccess, signOut as endSignIn, useAccess } from "@/lib/access";
+import { can, refreshAccess, ROLE_LABEL, signOut as endSignIn, useAccess } from "@/lib/access";
 import { apiKey } from "@/lib/api";
 import { REPO } from "@/lib/site";
 
@@ -26,6 +26,7 @@ const PUBLIC = [
   { href: "/#workflow", label: "How it works" },
   { href: "/#demo", label: "Sample invoice" },
   { href: "/#request-pilot", label: "Pilots" },
+  { href: "/guide/", label: "Bookkeeper guide" },
   { href: "/#run-locally", label: "Run locally" },
   { href: REPO, label: "GitHub" },
 ];
@@ -49,7 +50,11 @@ export function Nav() {
     : access === "checking"
       ? []
       : [
-          { label: "Workspace", items: WORKSPACE },
+          {
+            label: "Workspace",
+            // The Team page is for owners (who invite people and set roles and clients).
+            items: can(identity, "staff.manage") ? [...WORKSPACE.slice(0, 2), { href: "/team/", label: "Team" }, ...WORKSPACE.slice(2)] : WORKSPACE,
+          },
           { label: "Tools", items: TOOLS },
         ];
 
@@ -121,7 +126,7 @@ export function Nav() {
               title={identity.staff?.email ?? identity.name ?? ""}
             >
               {identity.type === "staff"
-                ? identity.staff?.display_name
+                ? `${identity.staff?.display_name}${identity.role ? ` · ${ROLE_LABEL[identity.role] ?? identity.role}` : ""}`
                 : `Key: ${identity.name ?? identity.tenant}`}
             </span>
           )}

@@ -226,6 +226,31 @@ def test_stale_jobs_are_recovered(tmp_path):
         assert dead.status == "failed" and dead.error_code == "worker_lost"
 
 
+def test_a_job_interrupted_by_a_restart_is_requeued_within_minutes(tmp_path):
+    """In process isolation heartbeats come every second while a job runs: a job silent for over
+    two minutes has lost its worker (a crash or restart) and is requeued, whatever the job
+    timeout; a live one is not."""
+    s, Session, storage = setup(tmp_path, isolation="process", job_timeout_seconds=300)
+    _, lost_id = add_job(Session, storage)
+    _, live_id = add_job(Session, storage)
+    w = JobWorker(s, Session, storage)
+    assert w.claim_next() == lost_id and w.claim_next() == live_id
+    with Session() as ses:
+        ses.get(Extraction, lost_id).heartbeat_at = utcnow() - timedelta(seconds=150)
+        ses.get(Extraction, live_id).heartbeat_at = utcnow() - timedelta(seconds=30)
+        ses.commit()
+    assert w.recover_stale_jobs() == 1
+    with Session() as ses:
+        assert ses.get(Extraction, lost_id).status == "queued"
+        assert ses.get(Extraction, live_id).status == "running"
+    # Thread mode heartbeats once a stage: a job is not taken from its worker before 1.5 timeouts.
+    t = JobWorker(s.model_copy(update={"isolation": "thread"}), Session, storage)
+    with Session() as ses:
+        ses.get(Extraction, live_id).heartbeat_at = utcnow() - timedelta(seconds=400)
+        ses.commit()
+    assert t.recover_stale_jobs() == 0
+
+
 def test_jobs_survive_restart(tmp_path):
     s, Session, storage = setup(tmp_path)
     _, job_id = add_job(Session, storage)

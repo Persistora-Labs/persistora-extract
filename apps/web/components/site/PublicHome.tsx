@@ -4,7 +4,7 @@ import Link from "next/link";
 
 import { CodeBlock } from "@/components/CodeBlock";
 import { usePilotContact, usePublicInfo } from "@/lib/pilot";
-import { LINKS, RELEASE, SITE_URL } from "@/lib/site";
+import { LINKS, RELEASE, SITE_URL, withBase } from "@/lib/site";
 
 import { ReviewDemo } from "./ReviewDemo";
 import { SampleDemo } from "./SampleDemo";
@@ -66,7 +66,7 @@ const WORKFLOW = [
 ];
 
 const PILOT_STEPS = [
-  "A private workspace for your firm on the hosted service, and an access key for each reviewer.",
+  "A private workspace for your firm on the hosted service: you invite your reviewers and choose who prepares, who approves and which clients each person sees.",
   "About 30 supplier invoices you are permitted to share, from one client, reviewed with us on hand.",
   "We map the export to your accounting product's bill import template and test the import in a test company, never in your live books.",
   "The pilot passes when the approved bills import without retyping and the bill count, amounts and currencies reconcile.",
@@ -121,7 +121,12 @@ export function PublicHome({ hosted = false }: { hosted?: boolean }) {
           </a>
         </div>
         <p className="mt-3 text-sm text-slate-600" data-testid="workspace-hint">
-          {hosted ? "Invited firms sign in with the workspace access key we sent them." : "Invited firms sign in on the hosted service with the workspace access key we sent them."}
+          {hosted
+            ? "Invited firms sign in with the e-mail and password they chose from their invitation link."
+            : "Invited firms sign in on the hosted service with the e-mail and password they chose from their invitation link."}{" "}
+          <a href={withBase("/guide/")} className={LINK} data-testid="hero-guide">
+            Bookkeeper guide
+          </a>
         </p>
         <UploadsNotice hosted={hosted} />
       </section>
@@ -224,6 +229,8 @@ export function PublicHome({ hosted = false }: { hosted?: boolean }) {
           </div>
         </div>
       </section>
+
+      <FirstBatch />
 
       <section className="site-container py-14 sm:py-20" aria-labelledby="features-title">
         <h2 id="features-title" className="site-h2 max-w-2xl">
@@ -349,6 +356,73 @@ function CheckIcon() {
 }
 
 /** "Request a pilot": the operator's contact (PERSISTORA_PILOT_CONTACT); on the website, the hosted service's pilot section. */
+const FIRST_BATCH = [
+  ["Set up your sign-in", "Open the invitation link we send the firm's owner and choose a password."],
+  ["Invite a reviewer", "On Team, invite colleagues as preparer or approver, for every client or some."],
+  ["Add a client and upload", "Create the client, then drop a month of supplier invoices into a batch."],
+  ["Check and correct", "Every value links to its spot on the page; fix the exceptions."],
+  ["Approve", "Approvers approve each bill; changing a value withdraws the approval."],
+  ["Export and import", "Download the approved bills and import them into a test company first."],
+];
+
+/** The customer path in six steps, the guide, the sample batch, verified formats and pricing. */
+function FirstBatch() {
+  return (
+    <section id="first-batch" className="scroll-mt-28 border-t border-slate-200 py-14 sm:py-20" aria-labelledby="first-batch-title">
+      <div className="site-container">
+        <p className="site-eyebrow">Bookkeeper quickstart</p>
+        <h2 id="first-batch-title" className="site-h2 mt-1 max-w-2xl">
+          Your first batch, from invitation to import
+        </h2>
+        <ol className="mt-8 grid gap-6 sm:grid-cols-2 lg:grid-cols-3" data-testid="first-batch-steps">
+          {FIRST_BATCH.map(([title, body], i) => (
+            <li key={title} className="flex gap-3">
+              <span className="grid h-7 w-7 shrink-0 place-items-center rounded-full bg-indigo-700 text-sm font-semibold text-white">{i + 1}</span>
+              <span>
+                <span className="block font-semibold text-slate-950">{title}</span>
+                <span className="mt-1 block text-sm text-slate-600">{body}</span>
+              </span>
+            </li>
+          ))}
+        </ol>
+        <div className="mt-8 flex flex-wrap items-center gap-3">
+          <a href={withBase("/guide/")} className="site-btn-primary" data-testid="open-guide">
+            Read the bookkeeper guide
+          </a>
+          <a href={withBase("/samples/batch/sample-supplier-invoices.zip")} className="site-btn-secondary" download data-testid="home-sample-batch">
+            Download a sample batch (6 fictional invoices)
+          </a>
+        </div>
+        <dl className="mt-10 grid gap-6 text-sm sm:grid-cols-3" data-testid="first-batch-facts">
+          <div>
+            <dt className="font-semibold text-slate-950">Accounting import formats</dt>
+            <dd className="mt-1 text-slate-600">
+              Generic accounting CSV and our approved-invoices CSV. No accounting product&apos;s import is verified yet: we verify yours in a
+              test company during your pilot.
+            </dd>
+          </div>
+          <div>
+            <dt className="font-semibold text-slate-950">Support</dt>
+            <dd className="mt-1 text-slate-600">
+              Report a wrong value, ask for a copy of your data or close your account:{" "}
+              <a href={withBase("/guide/#support")} className={LINK}>
+                how
+              </a>
+              .
+            </dd>
+          </div>
+          <div>
+            <dt className="font-semibold text-slate-950">Pricing</dt>
+            <dd className="mt-1 text-slate-600" data-testid="pricing">
+              Contact us. Pilots are agreed with each firm.
+            </dd>
+          </div>
+        </dl>
+      </div>
+    </section>
+  );
+}
+
 function PilotButton({ testId, showMissing = false }: { testId: string; showMissing?: boolean }) {
   const contact = usePilotContact();
   if (contact.state === "ready") {
