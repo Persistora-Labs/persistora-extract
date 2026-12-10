@@ -1,6 +1,6 @@
 # Threat model
 
-Scope: Persistora Extract v0.1.0-beta.1 (API server, worker, pipeline, web UI, CLI, SDK,
+Scope: Persistora Extract v0.1.0-rc.1 (API server, worker, pipeline, web UI, CLI, SDK,
 Docker image). Method: data-flow diagram plus STRIDE per trust boundary. Reviewed 2026-12-05
 by the project maintainers and updated 2026-12-07 after an internal beta security review (Host
 allow-list, cross-origin writes, auth turned on by keys, streaming body limit, failed-key limit,

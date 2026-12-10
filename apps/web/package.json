@@ -1,6 +1,6 @@
 {
   "name": "persistora-extract-web",
-  "version": "0.1.0-beta.1",
+  "version": "0.1.0-rc.1",
   "private": true,
   "license": "Apache-2.0",
   "scripts": {

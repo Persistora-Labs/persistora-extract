@@ -4,7 +4,7 @@ How a pilot firm (or we, on the firm's machine) measures Persistora Extract on i
 invoices, and checks the export it would import. Everything runs on one machine; no document,
 value or result leaves it, and none goes into this repository.
 
-**Status (v0.1.0-beta.2):** no real supplier invoice has been measured and no export has been
+**Status (v0.1.0-rc.1):** no real supplier invoice has been measured and no export has been
 imported into an accounting product. Both are **pending** until a firm runs this procedure and
 agrees to share the aggregate numbers. Every figure published so far is synthetic
 (`benchmarks/results/LATEST.md`, `INVOICES.md`) or from public receipts (`CORD_RECEIPTS.md`).

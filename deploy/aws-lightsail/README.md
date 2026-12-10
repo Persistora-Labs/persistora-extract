@@ -69,7 +69,7 @@ The instance ignores changes to its first-boot script on purpose: replacing the 
 its data. New app versions are built in place:
 
 ```sh
-ssh -i ~/.ssh/persistora-lightsail ubuntu@<static-ip> sudo /opt/persistora/update.sh v0.1.0-beta.2
+ssh -i ~/.ssh/persistora-lightsail ubuntu@<static-ip> sudo /opt/persistora/update.sh v0.1.0-rc.1
 ```
 
 `update.sh` reports success only when the new version has passed two checks:
@@ -134,8 +134,8 @@ before you run it:
 
 ```sh
 sudo git -C /opt/persistora/src fetch --quiet --tags origin
-sudo git -C /opt/persistora/src show v0.1.0-beta.2:deploy/aws-lightsail/server/update.sh | sudo tee /opt/persistora/update.sh >/dev/null
-sudo /opt/persistora/update.sh v0.1.0-beta.2
+sudo git -C /opt/persistora/src show v0.1.0-rc.1:deploy/aws-lightsail/server/update.sh | sudo tee /opt/persistora/update.sh >/dev/null
+sudo /opt/persistora/update.sh v0.1.0-rc.1
 ```
 
 After that, `update.sh` prints a note whenever a release ships a different version of itself.

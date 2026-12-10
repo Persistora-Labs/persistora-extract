@@ -7,8 +7,20 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0-rc.1] - not yet tagged
+
+First release candidate: Phases 1–3 for supervised pilots on a hosted deployment per firm. Draft
+release notes: [docs/releases/v0.1.0-rc.1.md](docs/releases/v0.1.0-rc.1.md); operator steps:
+[docs/pilot/OPERATOR_CHECKLIST.md](docs/pilot/OPERATOR_CHECKLIST.md).
+
 ### Added
 
+- **Release rehearsal with the real artifacts.** `scripts/release_rehearsal.py` installs the
+  supported release's wheel and the candidate wheel in separate virtual environments, upgrades a
+  firm's data (users, invoices, approvals, exports), rolls back by restoring the pre-deploy
+  backup (timed), shows that the release refuses to start on a migrated database, and rolls
+  forward again. `clean_install_acceptance.py --wheel` tests a given wheel, such as the release
+  workflow's artifact, instead of building one.
 - **Phase 3: staff roles, client-level access, onboarding and release drills.**
   - Roles **owner**, **approver** and **preparer**, and access to every client or only some,
     enforced by the server on files, previews, batches, reviews, approvals, exports and export
@@ -130,6 +142,10 @@ All notable changes to this project are documented here. The format follows
 
 ### Fixed
 
+- The Lightsail README and `update.sh` named a `v0.1.0-beta.2` tag that does not exist for the
+  one-time install of the new `update.sh`; they name `v0.1.0-rc.1`.
+- The workspace home's *Approve* step says to enter the account code first: the generic
+  accounting CSV leaves out a bill without one, and adding it later withdraws the approval.
 - A job interrupted by a crash or restart is requeued after 2 minutes without a heartbeat
   (process isolation, the default; it was 1.5 job timeouts, 7.5 minutes by default). Measured:
   a batch interrupted mid-way finished 125 s after the restart instead of 455 s.
@@ -422,6 +438,7 @@ First public alpha. Everything below is implemented and covered by automated tes
   formulas are out of scope for this alpha.
 - See [SECURITY.md](SECURITY.md) and `docs/security/THREAT_MODEL.md` for security limitations.
 
-[Unreleased]: https://github.com/Persistora-Labs/persistora-extract/compare/v0.1.0-beta.1...HEAD
+[Unreleased]: https://github.com/Persistora-Labs/persistora-extract/compare/v0.1.0-rc.1...HEAD
+[0.1.0-rc.1]: https://github.com/Persistora-Labs/persistora-extract/compare/v0.1.0-beta.1...v0.1.0-rc.1
 [0.1.0-beta.1]: https://github.com/Persistora-Labs/persistora-extract/compare/v0.1.0-alpha.1...v0.1.0-beta.1
 [0.1.0-alpha.1]: https://github.com/Persistora-Labs/persistora-extract/releases/tag/v0.1.0-alpha.1
