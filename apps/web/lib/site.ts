@@ -25,7 +25,7 @@ export const DB_SITE_URL = "https://persistora-labs.github.io/persistora-db/";
 export const HOSTED_APP_URL = (process.env.NEXT_PUBLIC_HOSTED_APP_URL ?? "https://extract.persistoralab.com").replace(/\/+$/, "");
 
 /** The release the website's install commands are pinned to. */
-export const RELEASE = "v0.1.0-beta.1";
+export const RELEASE = "v0.1.0-rc.1";
 
 export const LINKS = {
   repo: REPO,

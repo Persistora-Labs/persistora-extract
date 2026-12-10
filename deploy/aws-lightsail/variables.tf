@@ -37,7 +37,7 @@ variable "repo_url" {
 variable "app_ref" {
   description = "Tag, branch or commit deployed at first boot. Later deploys: deploy/aws-lightsail/README.md (update.sh)."
   type        = string
-  default     = "v0.1.0-beta.1"
+  default     = "v0.1.0-rc.1"
 }
 
 variable "domain" {

@@ -17,7 +17,7 @@ from typing import Any, BinaryIO
 
 import httpx
 
-__version__ = "0.1.0b1"
+__version__ = "0.1.0rc1"
 __all__ = ["PersistoraClient", "PersistoraAPIError", "ExtractionFailed"]
 
 TERMINAL = ("succeeded", "failed", "cancelled")

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Build, check and (re)start Persistora Extract from a tag, branch or commit of the repository.
-#   sudo /opt/persistora/update.sh v0.1.0-beta.2
+#   sudo /opt/persistora/update.sh v0.1.0-rc.1
 #
 # Reports success only after the new version answers /ready (bounded wait) and extracts a bundled
 # fictional sample invoice (opscheck.py smoke: its own disposable tenant and key, deleted and

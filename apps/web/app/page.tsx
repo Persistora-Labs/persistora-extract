@@ -140,7 +140,7 @@ const WORKSPACE_STEPS: { title: string; body: string; href: string; action: stri
     href: "/batches/",
     action: "Open a batch",
   },
-  { title: "Approve", body: "Approve each invoice with your name. A change after approval withdraws it.", href: "/batches/", action: "Open a batch" },
+  { title: "Approve", body: "Enter the account code first, then approve each invoice with your name. A change after approval withdraws it.", href: "/batches/", action: "Open a batch" },
   {
     title: "Export",
     body: "In the batch, download the generic CSV of approved bills. Anything left out is listed with the reason.",

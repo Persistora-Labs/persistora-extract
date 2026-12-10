@@ -3,6 +3,7 @@ the batch acceptance test against the installed app.
 
     python scripts/clean_install_acceptance.py            # build the UI, the wheel, install, test
     python scripts/clean_install_acceptance.py --skip-web-build --report out/acceptance.json
+    python scripts/clean_install_acceptance.py --wheel dist/persistora_extract-0.1.0rc1-py3-none-any.whl
 
 Steps:
 
@@ -25,6 +26,7 @@ isolated environment, so the build backend comes from the index too). Needs Node
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import os
 import platform
@@ -70,6 +72,12 @@ def main() -> int:
     ap.add_argument("--keep", action="store_true", help="keep the temporary environment")
     ap.add_argument("--report", type=Path, default=None, help="write a JSON summary here")
     ap.add_argument("--python", default=sys.executable, help="interpreter for the new environment")
+    ap.add_argument(
+        "--wheel",
+        type=Path,
+        default=None,
+        help="test this wheel (e.g. the release workflow's artifact) instead of building one",
+    )
     args = ap.parse_args()
 
     started = time.monotonic()
@@ -82,13 +90,16 @@ def main() -> int:
     }
 
     t = time.monotonic()
+    if args.wheel:
+        args.skip_web_build = True  # the wheel already carries its UI
     if not args.skip_web_build:
         if not (WEB / "node_modules").is_dir():
             run([npm, "ci", "--no-audit", "--no-fund"], cwd=WEB)
         run([npm, "run", "build"], cwd=WEB, env={**os.environ, "NEXT_TELEMETRY_DISABLED": "1"})
     bundle = ROOT / "src" / "persistora_extract" / "web"
     had_bundle = bundle.is_dir()
-    run([sys.executable, ROOT / "scripts" / "bundle_web.py"])
+    if not args.wheel:
+        run([sys.executable, ROOT / "scripts" / "bundle_web.py"])
     report["steps"]["web_s"] = round(time.monotonic() - t, 1)
 
     work = Path(tempfile.mkdtemp(prefix="persistora-clean-install-"))
@@ -96,7 +107,10 @@ def main() -> int:
         t = time.monotonic()
         dist = work / "dist"
         try:
-            if uv:
+            if args.wheel:
+                dist.mkdir()
+                shutil.copy2(args.wheel, dist / args.wheel.name)
+            elif uv:
                 run([uv, "build", "--wheel", "--out-dir", dist], cwd=ROOT)
             else:
                 run([args.python, "-m", "pip", "wheel", "--no-deps", "--wheel-dir", dist, "."], cwd=ROOT)
@@ -106,7 +120,12 @@ def main() -> int:
             if not had_bundle:
                 shutil.rmtree(bundle, ignore_errors=True)
         [wheel] = sorted(dist.glob("persistora_extract-*.whl"))
-        report["wheel"] = {"name": wheel.name, "bytes": wheel.stat().st_size}
+        report["wheel"] = {
+            "name": wheel.name,
+            "bytes": wheel.stat().st_size,
+            "sha256": hashlib.sha256(wheel.read_bytes()).hexdigest(),
+            "given": bool(args.wheel),
+        }
         report["steps"]["build_s"] = round(time.monotonic() - t, 1)
 
         t = time.monotonic()
