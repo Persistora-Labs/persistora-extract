@@ -17,7 +17,8 @@ Steps:
    ``python -m persistora_extract.cli serve`` from the new environment with an empty data
    directory.
 
-Needs uv, Node.js and a Playwright browser (``npx playwright install chromium``, or
+Uses uv when it is on PATH, else pip and venv from ``--python`` (``pip wheel`` builds in an
+isolated environment, so the build backend comes from the index too). Needs Node.js and a Playwright browser (``npx playwright install chromium``, or
 ``PW_CHANNEL=msedge``/``chrome`` for an installed one). Writes a JSON report with --report.
 """
 
@@ -56,9 +57,9 @@ def run(cmd: list[str], *, cwd: Path | None = None, env: dict | None = None) -> 
     return done.stdout
 
 
-def tool(name: str) -> str:
+def tool(name: str, required: bool = True) -> str | None:
     found = shutil.which(name) or shutil.which(f"{name}.cmd") or shutil.which(f"{name}.exe")
-    if not found:
+    if not found and required:
         raise SystemExit(f"{name} not found on PATH")
     return found
 
@@ -72,8 +73,13 @@ def main() -> int:
     args = ap.parse_args()
 
     started = time.monotonic()
-    npm, npx, uv = tool("npm"), tool("npx"), tool("uv")
-    report: dict = {"platform": platform.platform(), "python": None, "steps": {}}
+    npm, npx, uv = tool("npm"), tool("npx"), tool("uv", required=False)
+    report: dict = {
+        "platform": platform.platform(),
+        "python": None,
+        "steps": {},
+        "installer": uv and "uv" or "pip",
+    }
 
     t = time.monotonic()
     if not args.skip_web_build:
@@ -90,7 +96,10 @@ def main() -> int:
         t = time.monotonic()
         dist = work / "dist"
         try:
-            run([uv, "build", "--wheel", "--out-dir", dist], cwd=ROOT)
+            if uv:
+                run([uv, "build", "--wheel", "--out-dir", dist], cwd=ROOT)
+            else:
+                run([args.python, "-m", "pip", "wheel", "--no-deps", "--wheel-dir", dist, "."], cwd=ROOT)
         finally:
             # The copy is only for the wheel: left in the source tree, it would change what a
             # development server and the test suite serve at "/".
@@ -102,13 +111,19 @@ def main() -> int:
 
         t = time.monotonic()
         venv = work / "venv"
-        run([uv, "venv", "--python", args.python, "--no-project", venv], cwd=work)
+        if uv:
+            run([uv, "venv", "--python", args.python, "--no-project", venv], cwd=work)
+        else:
+            run([args.python, "-m", "venv", venv], cwd=work)
         py = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
         cli = venv / ("Scripts/persistora-extract.exe" if os.name == "nt" else "bin/persistora-extract")
         clean_env = {
             k: v for k, v in os.environ.items() if k not in ("PYTHONPATH", "VIRTUAL_ENV", "PYTHONHOME")
         }
-        run([uv, "pip", "install", "--python", py, wheel], cwd=work, env=clean_env)
+        if uv:
+            run([uv, "pip", "install", "--python", py, wheel], cwd=work, env=clean_env)
+        else:
+            run([py, "-m", "pip", "install", "--quiet", wheel], cwd=work, env=clean_env)
         report["steps"]["install_s"] = round(time.monotonic() - t, 1)
 
         version = run([cli, "version"], cwd=work, env=clean_env).strip()

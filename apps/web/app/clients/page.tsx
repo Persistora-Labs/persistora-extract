@@ -5,6 +5,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 
 import { ErrorBox, Notice, PageHeader, Spinner } from "@/components/ui";
+import { can, useAccess } from "@/lib/access";
 import { api, errorText } from "@/lib/api";
 import { timeAgo, useAsync } from "@/lib/hooks";
 import type { Client } from "@/lib/types";
@@ -59,6 +60,10 @@ function ClientFields({
 
 function ClientList() {
   const router = useRouter();
+  const { identity } = useAccess();
+  // New clients: owners and approvers with every client (the server enforces it).
+  const mayCreate = can(identity, "client.manage") && identity?.all_clients !== false;
+  const limited = identity?.all_clients === false;
   const list = useAsync(() => api.clients(), []);
   const [name, setName] = useState("");
   const [system, setSystem] = useState("");
@@ -84,20 +89,28 @@ function ClientList() {
     <div className="space-y-4">
       <PageHeader title="Clients" />
       <p className="text-sm text-slate-600">
-        One workspace per client of the firm: its monthly batches, and the invoices compared for duplicates. Clients organise the work; they are not
-        access control. Everyone using this server&apos;s API key sees every client.
+        One workspace per client of the firm: its monthly batches, and the invoices compared for duplicates.{" "}
+        {limited
+          ? "Your access is limited to the clients below; ask your firm's owner for another client."
+          : "Staff can be limited to some clients from the Team page; API keys see every client."}
       </p>
-      <form className="card flex flex-wrap items-end gap-2 p-4" onSubmit={create} data-testid="client-form">
-        <ClientFields name={name} system={system} currency={currency} onName={setName} onSystem={setSystem} onCurrency={setCurrency} />
-        <button className="btn-primary" type="submit" disabled={!name.trim() || busy} data-testid="create-client">
-          Add client
-        </button>
-      </form>
+      {mayCreate && (
+        <form className="card flex flex-wrap items-end gap-2 p-4" onSubmit={create} data-testid="client-form">
+          <ClientFields name={name} system={system} currency={currency} onName={setName} onSystem={setSystem} onCurrency={setCurrency} />
+          <button className="btn-primary" type="submit" disabled={!name.trim() || busy} data-testid="create-client">
+            Add client
+          </button>
+        </form>
+      )}
       <ErrorBox>{error ?? list.error}</ErrorBox>
       {list.loading && !list.data ? (
         <Spinner label="Loading clients…" />
       ) : !clients.length ? (
-        <Notice>No clients yet. Add the first client above, then create a batch for its invoices.</Notice>
+        <Notice>
+          {mayCreate
+            ? "No clients yet. Add the first client above, then create a batch for its invoices."
+            : "No clients yet. Your firm's owner adds clients and gives you access to them."}
+        </Notice>
       ) : (
         <ul className="card divide-y divide-slate-100" data-testid="client-list">
           {clients.map((c) => (
@@ -121,6 +134,7 @@ function ClientList() {
 function ClientDetail({ id }: { id: string }) {
   const router = useRouter();
   const client = useAsync(() => api.client(id), [id]);
+  const mayManage = can(useAccess().identity, "client.manage");
   const batches = useAsync(() => api.batches(id), [id]);
   const [edit, setEdit] = useState<{ name: string; system: string; currency: string } | null>(null);
   const [batchName, setBatchName] = useState("");
@@ -186,15 +200,17 @@ function ClientDetail({ id }: { id: string }) {
         <Link className="btn-secondary" href="/clients/">
           All clients
         </Link>
-        <button
-          className="btn-secondary text-red-700"
-          onClick={remove}
-          disabled={busy || hasBatches}
-          title={hasBatches ? "Delete or move this client's batches first" : undefined}
-          data-testid="delete-client"
-        >
-          Delete client
-        </button>
+        {mayManage && (
+          <button
+            className="btn-secondary text-red-700"
+            onClick={remove}
+            disabled={busy || hasBatches}
+            title={hasBatches ? "Delete or move this client's batches first" : undefined}
+            data-testid="delete-client"
+          >
+            Delete client
+          </button>
+        )}
       </PageHeader>
 
       <form className="card p-4" onSubmit={createBatch}>
@@ -244,7 +260,7 @@ function ClientDetail({ id }: { id: string }) {
         )}
       </div>
 
-      {edit && (
+      {edit && mayManage && (
         <form className="card p-4" onSubmit={save} data-testid="client-edit">
           <h2 className="mb-2 text-sm font-semibold text-slate-700">Client details</h2>
           <div className="flex flex-wrap items-end gap-2">

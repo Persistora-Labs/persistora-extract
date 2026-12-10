@@ -19,6 +19,7 @@ from sqlalchemy import (
     UniqueConstraint,
     create_engine,
     event,
+    true,
 )
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column, sessionmaker
@@ -70,9 +71,16 @@ class StaffAccount(Base):
     """A named person at a firm who signs in with an e-mail address and a password.
 
     Accounts are invite-only: an operator creates one (``persistora-extract staff invite``) and
-    the person sets a password through a one-time invitation link. The account belongs to one
-    tenant (the firm) and sees exactly what that tenant's API keys see. ``invite_hash`` holds the
-    SHA-256 of the pending invitation token (never the token); reissuing an invitation replaces it.
+    the person sets a password through a one-time invitation link (or the firm's owner invites
+    them from the Team page). The account belongs to one tenant (the firm). ``invite_hash`` holds
+    the SHA-256 of the pending invitation token (never the token); reissuing an invitation
+    replaces it.
+
+    ``role`` is "owner" (everything, including the team), "approver" (review, approve, export) or
+    "preparer" (upload, review and correct; no approval or export); see access.py. With
+    ``all_clients`` false the account reaches only the clients listed in ``staff_client_access``
+    (and nothing that belongs to no client). Accounts made before migration 0007 are approvers
+    with every client, which is what they could do before.
     """
 
     __tablename__ = "staff_accounts"
@@ -87,6 +95,23 @@ class StaffAccount(Base):
     activated_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     last_sign_in_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
     disabled_at: Mapped[datetime | None] = mapped_column(UTCDateTime(), nullable=True)
+    role: Mapped[str] = mapped_column(String(16), default="approver", server_default="approver")
+    all_clients: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true())
+    invited_by: Mapped[str | None] = mapped_column(String(40), nullable=True)
+
+
+class StaffClientAccess(Base):
+    """A client a staff account without ``all_clients`` may work on."""
+
+    __tablename__ = "staff_client_access"
+    staff_id: Mapped[str] = mapped_column(
+        String(40), ForeignKey("staff_accounts.id", ondelete="CASCADE"), primary_key=True
+    )
+    client_id: Mapped[str] = mapped_column(
+        String(40), ForeignKey("clients.id", ondelete="CASCADE"), primary_key=True, index=True
+    )
+    tenant_id: Mapped[str] = mapped_column(String(64), index=True)
+    created_at: Mapped[datetime] = mapped_column(UTCDateTime(), default=utcnow)
 
 
 class StaffSession(Base):
@@ -293,6 +318,9 @@ class ExportRecord(Base):
         nullable=True,
     )
     batch_name: Mapped[str] = mapped_column(String(200))
+    # The batch's client when exported (since migration 0007): who may see the record. Records
+    # of batches without a client have none and are seen by staff with every client.
+    client_id: Mapped[str | None] = mapped_column(String(40), nullable=True, index=True)
     client_name: Mapped[str | None] = mapped_column(String(200), nullable=True)
     profile: Mapped[str] = mapped_column(String(64))
     filename: Mapped[str] = mapped_column(String(255))

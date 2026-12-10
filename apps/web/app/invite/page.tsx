@@ -24,16 +24,26 @@ export default function InvitePage() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
-    const found = new URLSearchParams(
-      window.location.hash.replace(/^#/, ""),
-    ).get("token");
-    if (found) window.history.replaceState(null, "", window.location.pathname);
-    setToken(found ?? "");
-    if (!found) return;
-    api
-      .invitation(found)
-      .then(setInvitation)
-      .catch((e) => setError(errorText(e)));
+    // Also on a hash change: a new link opened in the tab that shows an expired one changes only
+    // the part after '#', which does not load the page again.
+    function read() {
+      const found = new URLSearchParams(
+        window.location.hash.replace(/^#/, ""),
+      ).get("token");
+      // replaceState does not fire hashchange, so this does not call read() again.
+      if (found) window.history.replaceState(null, "", window.location.pathname);
+      setToken(found ?? "");
+      setInvitation(null);
+      setError(null);
+      if (!found) return;
+      api
+        .invitation(found)
+        .then(setInvitation)
+        .catch((e) => setError(errorText(e)));
+    }
+    read();
+    window.addEventListener("hashchange", read);
+    return () => window.removeEventListener("hashchange", read);
   }, []);
 
   const min = invitation?.password_min_length ?? 12;
@@ -65,9 +75,9 @@ export default function InvitePage() {
         </h1>
         {token === "" && (
           <p className="text-sm text-slate-600" data-testid="invite-missing">
-            This page needs the full invitation link from your Persistora
-            contact. Open the link exactly as you received it, or ask for a new
-            one.
+            This page needs the full invitation link you received (it ends with{" "}
+            <span className="font-mono">#token=…</span>). Open the link exactly as
+            you received it, or ask your firm&apos;s owner for a new one.
           </p>
         )}
         {invitation && (
@@ -77,7 +87,17 @@ export default function InvitePage() {
               <span className="font-medium text-slate-900">
                 {invitation.display_name}
               </span>{" "}
-              ({invitation.email}). Choose a password of at least {min}{" "}
+              ({invitation.email})
+              {invitation.role_label ? (
+                <>
+                  {" "}
+                  as{" "}
+                  <span className="font-medium text-slate-900" data-testid="invite-role">
+                    {invitation.role_label}
+                  </span>
+                </>
+              ) : null}
+              . Choose a password of at least {min}{" "}
               characters; a few unrelated words work well. You sign in with this
               e-mail address, and your approvals and exports are recorded under
               your name.
@@ -118,6 +138,14 @@ export default function InvitePage() {
           </>
         )}
         <ErrorBox>{error}</ErrorBox>
+        {error && !invitation && (
+          <p className="text-xs text-slate-600" data-testid="invite-recovery">
+            An invitation link works once and for a limited time. If you already
+            chose a password, sign in below. Otherwise your firm&apos;s owner makes a
+            new link on the Team page in a few seconds (owners: ask your
+            Persistora contact).
+          </p>
+        )}
         <div className="flex flex-wrap items-center gap-3">
           {invitation && (
             <button

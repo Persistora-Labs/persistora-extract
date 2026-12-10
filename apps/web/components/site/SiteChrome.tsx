@@ -36,6 +36,7 @@ const NAV = [
   { href: withBase("/#workflow"), label: "How it works" },
   { href: withBase("/#demo"), label: "Demo" },
   { href: withBase("/#request-pilot"), label: "Pilots" },
+  { href: withBase("/guide/"), label: "Bookkeeper guide" },
   { href: withBase("/quickstart/"), label: "Quickstart" },
   { href: LINKS.docs, label: "Docs" },
   { href: LINKS.benchmarks, label: "Benchmarks" },
@@ -65,6 +66,16 @@ export function SiteHeader() {
       >
         Skip to content
       </a>
+      <div className="border-b border-amber-200 bg-amber-50 text-amber-900" data-testid="sample-only-banner">
+        <p className="site-container py-1.5 text-center text-xs sm:text-sm">
+          <strong className="font-semibold">Sample only:</strong> this website shows fictional invoices and has no workspace. Invited firms
+          sign in at{" "}
+          <a className="site-focus rounded-sm font-medium underline underline-offset-2" href={LINKS.hostedSignIn}>
+            {new URL(HOSTED_APP_URL).host}
+          </a>
+          .
+        </p>
+      </div>
       <header className="sticky top-0 z-30 border-b border-slate-200 bg-white/95 backdrop-blur">
         <div className="site-container flex h-16 items-center gap-3 sm:gap-6">
           <Link href="/" className="site-focus flex items-center gap-2.5 rounded-md font-semibold whitespace-nowrap text-slate-950">
@@ -193,7 +204,7 @@ export function SiteFooter() {
 
 // Routes of the self-hosted app that need a running API server: every page under app/ except the
 // home page and /quickstart. e2e-site/site.spec.ts reads app/ and fails if a page is missing here.
-const SERVER_ROUTES = ["/batches", "/clients", "/invite", "/jobs", "/playground", "/results", "/review", "/schemas", "/settings", "/sign-in", "/templates"];
+const SERVER_ROUTES = ["/batches", "/clients", "/invite", "/jobs", "/playground", "/results", "/review", "/schemas", "/settings", "/sign-in", "/team", "/templates"];
 
 // Each of these routes has a layout.tsx that sets its title with appPageMetadata (lib/site.ts),
 // which also keeps the notice out of search results.
@@ -208,12 +219,13 @@ const PAGE_NAMES: Record<string, string> = {
   "/schemas": "The schema builder",
   "/settings": "Settings",
   "/sign-in": "Signing in",
+  "/team": "The Team page",
   "/templates": "Templates",
 };
 
 /** App pages added after the release the install commands are pinned to. */
 // Empty while every app page is in the release; add a route here when a page lands on main first.
-const UNRELEASED = new Set<string>(["/invite"]);
+const UNRELEASED = new Set<string>(["/invite", "/team"]);
 
 /** On the public website, pages that need the API explain how to run it instead of calling a backend. */
 export function PublicRouteGuard({ children }: { children: React.ReactNode }) {

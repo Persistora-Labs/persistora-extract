@@ -336,7 +336,8 @@ def _invite_link(token: str, base_url: str | None) -> str:
 def _print_invitation(inv, base_url: str | None) -> None:
     typer.echo(_invite_link(inv.token, base_url))
     typer.secho(
-        f"invitation for {inv.staff.email} ({inv.staff.display_name}, tenant '{inv.staff.tenant_id}'), "
+        f"invitation for {inv.staff.email} ({inv.staff.display_name}, {inv.staff.role}, "
+        f"tenant '{inv.staff.tenant_id}'), "
         f"valid until {inv.expires_at.isoformat(timespec='minutes')}. Send the link to that person "
         "only (a password manager share or a one-time link); anyone with it can set the password.",
         err=True,
@@ -353,15 +354,22 @@ def staff_invite(
     email: str = typer.Option(..., "--email", help="The person's e-mail address (their sign-in name)"),
     name: str = typer.Option(..., "--name", help="Name shown on approvals and exports"),
     tenant: str = typer.Option(..., "--tenant", help="The firm's tenant (as for 'keys create')"),
+    role: str = typer.Option(
+        ..., "--role", help="owner (the firm's first person: invites the rest), approver or preparer"
+    ),
+    clients: list[str] = typer.Option(
+        [], "--client", help="Limit the account to this client (id or exact name); repeat. Omit: every client"
+    ),
     days: int = typer.Option(7, "--days", min=1, max=30, help="Days the invitation link works"),
     base_url: str | None = BASE_URL_OPTION,
 ) -> None:
-    """Create a staff account and print its one-time invitation link (stdout)."""
+    """Create a staff account and print its one-time invitation link (stdout). Invite the firm's
+    owner here; the owner invites colleagues from the Team page."""
     from . import staff
 
     with _key_store() as Session:
         try:
-            inv = staff.invite(Session, tenant, email, name, days)
+            inv = staff.invite(Session, tenant, email, name, days, role=role, clients=clients)
         except PersistoraError as exc:
             _fail(exc)
     _print_invitation(inv, base_url)
@@ -387,12 +395,15 @@ def staff_reinvite(
 
 @staff_app.command("list")
 def staff_list(tenant: str | None = typer.Option(None, help="Only accounts of this tenant")) -> None:
-    """List staff accounts: id, tenant, e-mail, name, state, last sign-in. Never passwords."""
+    """List staff accounts: id, tenant, e-mail, name, role, clients, state, last sign-in.
+    Never passwords."""
     from . import staff
     from .db import as_utc, utcnow
 
     with _key_store() as Session:
         rows = staff.list_staff(Session, tenant)
+        with Session() as s:
+            scopes = {a.id: staff.client_ids_of(s, a) for a in rows}
     now = utcnow()
     for a in rows:
         if a.disabled_at:
@@ -404,7 +415,48 @@ def staff_list(tenant: str | None = typer.Option(None, help="Only accounts of th
         else:
             st = "invitation expired"
         last = a.last_sign_in_at.isoformat(timespec="minutes") if a.last_sign_in_at else "-"
-        typer.echo(f"{a.id}	{a.tenant_id}	{a.email}	{a.display_name}	{st}	{last}")
+        ids = scopes.get(a.id)
+        where = "all clients" if ids is None else ",".join(sorted(ids)) or "no clients"
+        typer.echo(
+            f"{a.id}	{a.tenant_id}	{a.email}	{a.display_name}	{a.role}	{where}	{st}	{last}"
+        )
+
+
+@staff_app.command("set-role")
+def staff_set_role(
+    account: str = typer.Argument(..., help="Staff id or e-mail"),
+    role: str = typer.Argument(..., help="owner, approver or preparer"),
+) -> None:
+    """Change an account's role (e.g. make the firm's owner after an upgrade). A firm keeps at
+    least one enabled owner once it has one."""
+    from . import staff
+
+    with _key_store() as Session:
+        try:
+            acct = staff.update_access(Session, account, role=role)
+        except PersistoraError as exc:
+            _fail(exc)
+    typer.echo(f"{acct.email} is now {acct.role} (tenant '{acct.tenant_id}')")
+
+
+@staff_app.command("set-clients")
+def staff_set_clients(
+    account: str = typer.Argument(..., help="Staff id or e-mail"),
+    clients: list[str] = typer.Option([], "--client", help="Client id or exact name; repeat"),
+    all_clients: bool = typer.Option(False, "--all", help="Every client of the firm"),
+) -> None:
+    """Limit an account to some clients (--client ...), or give it every client (--all)."""
+    from . import staff
+
+    if all_clients == bool(clients):
+        typer.secho("error: give --all or at least one --client", fg=typer.colors.RED, err=True)
+        raise typer.Exit(EXIT_USAGE)
+    with _key_store() as Session:
+        try:
+            acct = staff.update_access(Session, account, clients=clients, all_clients=all_clients)
+        except PersistoraError as exc:
+            _fail(exc)
+    typer.echo(f"{acct.email}: {'every client' if acct.all_clients else f'{len(clients)} client(s)'}")
 
 
 @staff_app.command("disable")

@@ -23,7 +23,7 @@ from ..security.limits import check_upload_size, sanitize_filename
 from ..storage import document_key, document_prefix
 from ..templates import get_template, list_templates
 from ..validation import check_user_schema, run_rules, validate_instance
-from . import workspace
+from . import scope, workspace
 from .deps import (
     Actor,
     actor,
@@ -137,7 +137,9 @@ def _cursor_filter(model, cursor: str | None):
 async def upload_document(
     request: Request, response: Response, file: UploadFile = File(...), tenant: str = Depends(get_tenant)
 ):
-    """Upload a document (PDF, PNG, JPEG, DOCX, XLSX, CSV, TXT, HTML). The type is detected from content."""
+    """Upload a document (PDF, PNG, JPEG, DOCX, XLSX, CSV, TXT, HTML). The type is detected from content.
+    A file uploaded here belongs to no client: staff limited to some clients upload into a batch."""
+    scope.require_all_clients(request, "upload files outside a batch")
     st = state(request)
     max_bytes = st.settings.max_upload_bytes
     chunks: list[bytes] = []
@@ -202,7 +204,7 @@ def _get_doc(request: Request, tenant: str, document_id: str) -> Document:
         doc = s.get(Document, document_id)
         if doc is None or doc.tenant_id != tenant:
             raise NotFound("Document not found")
-        return doc
+        return scope.check_document(request, s, doc)
 
 
 @router.get("/documents", response_model=Page, tags=["documents"])
@@ -214,6 +216,9 @@ def list_documents(
 ):
     with state(request).Session() as s:
         q = select(Document).where(Document.tenant_id == tenant)
+        visible = scope.document_clause(request)
+        if visible is not None:
+            q = q.where(visible)
         f = _cursor_filter(Document, cursor)
         if f is not None:
             q = q.where(f)
@@ -275,11 +280,13 @@ def get_page_image(request: Request, document_id: str, page: int, tenant: str = 
 )
 def delete_document(request: Request, document_id: str, tenant: str = Depends(get_tenant)):
     """Delete a document, its stored files, previews and all extraction results."""
+    scope.require(request, "delete")
     st = state(request)
     with st.Session() as s:
         doc = s.get(Document, document_id)
         if doc is None or doc.tenant_id != tenant:
             raise NotFound("Document not found")
+        scope.check_document(request, s, doc)
         remove_documents(st, s, tenant, [doc])
     return Response(status_code=204)
 
@@ -314,7 +321,7 @@ def _get_ext(request: Request, tenant: str, extraction_id: str) -> Extraction:
         e = s.get(Extraction, extraction_id)
         if e is None or e.tenant_id != tenant:
             raise NotFound("Extraction not found")
-        return e
+        return scope.check_extraction(request, s, e)
 
 
 @router.post(
@@ -345,6 +352,7 @@ def create_extraction(
         doc = s.get(Document, body.document_id)
         if doc is None or doc.tenant_id != tenant:
             raise NotFound("Document not found")
+        scope.check_document(request, s, doc)
         schema = body.json_schema
         rules = body.rules
         if body.schema_id:
@@ -415,6 +423,9 @@ def list_extractions(
 ):
     with state(request).Session() as s:
         q = select(Extraction).where(Extraction.tenant_id == tenant)
+        visible = scope.extraction_clause(request)
+        if visible is not None:
+            q = q.where(visible)
         if status:
             q = q.where(Extraction.status == status)
         if document_id:
@@ -466,6 +477,7 @@ def cancel_extraction(request: Request, extraction_id: str, tenant: str = Depend
         e = s.get(Extraction, extraction_id)
         if e is None or e.tenant_id != tenant:
             raise NotFound("Extraction not found")
+        scope.check_extraction(request, s, e)
         if e.status in ("succeeded", "failed", "cancelled"):
             raise Conflict(f"Extraction already {e.status}")
         e.cancel_requested = True
@@ -525,6 +537,7 @@ def put_corrections(
         e = s.get(Extraction, extraction_id)
         if e is None or e.tenant_id != tenant:
             raise NotFound("Extraction not found")
+        scope.check_extraction(request, s, e)
         result = _result_or_409(e)
         validation = _validate_data(e, result, body.data)
         # Keep the review history complete: every changed field is logged, and a change to an
@@ -585,10 +598,13 @@ def export_extraction(
 # --- review ---------------------------------------------------------------------------------
 
 
-def _review_context(s, tenant: str, extraction_id: str) -> tuple[Extraction, dict[str, Any], list[str]]:
+def _review_context(
+    request: Request, s, tenant: str, extraction_id: str
+) -> tuple[Extraction, dict[str, Any], list[str]]:
     e = s.get(Extraction, extraction_id)
     if e is None or e.tenant_id != tenant:
         raise NotFound("Extraction not found")
+    scope.check_extraction(request, s, e)
     result = _result_or_409(e)
     fields = review.review_fields(e.template)
     if fields is None:
@@ -776,7 +792,7 @@ def get_review(
     export."""
     prof = _review_profile(request, profile)
     with state(request).Session() as s:
-        e, result, fields = _review_context(s, tenant, extraction_id)
+        e, result, fields = _review_context(request, s, tenant, extraction_id)
         return _review_out(s, e, result, fields, tenant=tenant, profile=prof)
 
 
@@ -793,7 +809,7 @@ def post_review_corrections(
     result is kept. Changing any reviewed field of an approved invoice withdraws the approval."""
     with state(request).Session() as s:
         _lock_review(s, tenant, extraction_id)
-        e, result, fields = _review_context(s, tenant, extraction_id)
+        e, result, fields = _review_context(request, s, tenant, extraction_id)
         schema = result.get("schema") or {}
         entered_names = review.entered_fields(e.template)
         allowed = [*fields, *entered_names]
@@ -860,11 +876,13 @@ def approve_review(
 
     With ``expected_version`` (the review ``version`` the reviewer saw), a review that changed since
     is not approved: 409 review_changed. The approval is atomic: it records the values current
-    when it commits, and a change that slipped in between makes it fail with review_changed."""
+    when it commits, and a change that slipped in between makes it fail with review_changed.
+    Preparers cannot approve (403 permission_denied)."""
+    scope.require(request, "review.approve")
     who = _attribution(request, body.reviewer, required=True)
     with state(request).Session() as s:
         _lock_review(s, tenant, extraction_id)
-        e, result, fields = _review_context(s, tenant, extraction_id)
+        e, result, fields = _review_context(request, s, tenant, extraction_id)
         current = _review_out(s, e, result, fields, tenant=tenant)
         version = current["version"]
         if body.expected_version is not None and body.expected_version != version:
@@ -934,7 +952,7 @@ def decide_duplicate(
     who = _attribution(request, body.reviewer, required=True)
     with state(request).Session() as s:
         _lock_review(s, tenant, extraction_id)
-        e, result, fields = _review_context(s, tenant, extraction_id)
+        e, result, fields = _review_context(request, s, tenant, extraction_id)
         where = _placement(s, tenant, e)
         match = next(
             (m for m in where["matches"] if m["other"]["extraction_id"] == body.other_extraction_id), None
@@ -981,9 +999,11 @@ def export_review(
     tenant: str = Depends(get_tenant),
 ):
     """Approved values only: one CSV row per invoice, or JSON with the original values and the
-    history. Refused (409 approval_required) until the current values are approved."""
+    history. Refused (409 approval_required) until the current values are approved. Preparers
+    cannot export (403 permission_denied)."""
+    scope.require(request, "export.create")
     with state(request).Session() as s:
-        e, result, fields = _review_context(s, tenant, extraction_id)
+        e, result, fields = _review_context(request, s, tenant, extraction_id)
         out = _review_out(s, e, result, fields, tenant=tenant)
         if out["status"] != "approved":
             raise Conflict(
@@ -1036,10 +1056,12 @@ def export_review(
     responses={404: {"model": ErrorResponse}},
 )
 def delete_extraction(request: Request, extraction_id: str, tenant: str = Depends(get_tenant)):
+    scope.require(request, "delete")
     with state(request).Session() as s:
         e = s.get(Extraction, extraction_id)
         if e is None or e.tenant_id != tenant:
             raise NotFound("Extraction not found")
+        scope.check_extraction(request, s, e)
         if e.status in ("queued", "running"):
             raise Conflict("Cancel the extraction before deleting it")
         s.delete(e)
@@ -1069,6 +1091,8 @@ def template_detail(name: str, _: str = Depends(get_tenant)):
     responses={422: {"model": ErrorResponse}},
 )
 def create_schema(request: Request, body: SchemaCreate, tenant: str = Depends(get_tenant)):
+    scope.require(request, "configure")
+    scope.require_all_clients(request, "change saved schemas")
     check_user_schema(body.json_schema)
     if not isinstance(body.rules, list):
         raise InvalidRequest("rules must be a list")
@@ -1148,6 +1172,8 @@ def get_schema(request: Request, schema_id: str, tenant: str = Depends(get_tenan
     "/schemas/{schema_id}", status_code=204, tags=["schemas"], responses={404: {"model": ErrorResponse}}
 )
 def delete_schema(request: Request, schema_id: str, tenant: str = Depends(get_tenant)):
+    scope.require(request, "configure")
+    scope.require_all_clients(request, "change saved schemas")
     with state(request).Session() as s:
         r = s.get(SavedSchema, schema_id)
         if r is None or r.tenant_id != tenant:
@@ -1163,11 +1189,13 @@ def delete_schema(request: Request, schema_id: str, tenant: str = Depends(get_te
 @router.get("/public-info", tags=["system"])
 def get_public_info(request: Request):
     """What the public home page may say about this server, without an API key: where to request
-    a pilot (``PERSISTORA_PILOT_CONTACT``), whether workspace pages need a key, the retention period
-    and whether cloud AI calls are blocked. Nothing here is secret or per tenant."""
+    a pilot (``PERSISTORA_PILOT_CONTACT``), where to get support (``PERSISTORA_SUPPORT_CONTACT``,
+    else the pilot contact), whether workspace pages need a key, the retention period and whether
+    cloud AI calls are blocked. Nothing here is secret or per tenant."""
     s = state(request).settings
     return {
         "pilot_contact": s.pilot_contact_href,
+        "support_contact": s.support_contact_href,
         "auth_enabled": s.auth_enabled,
         "retention_hours": s.retention_hours,
         "local_only": s.local_only,
@@ -1230,6 +1258,7 @@ def list_samples(_: str = Depends(get_tenant)):
 )
 def create_sample_document(request: Request, name: str, tenant: str = Depends(get_tenant)):
     """Create a document from a bundled sample (used by the landing-page demo)."""
+    scope.require_all_clients(request, "upload files outside a batch")
     samples = _samples()
     if name not in samples:
         raise NotFound("Unknown sample")

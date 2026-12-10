@@ -1,7 +1,9 @@
 """Invite-only staff accounts: invitations, passwords and sign-in sessions.
 
-A staff account is a named person at a firm (one tenant). An operator invites them; the
-invitation is a one-time token the person opens to choose a password. Signing in returns a
+A staff account is a named person at a firm (one tenant) with a role (owner, approver or
+preparer, see access.py) and either every client or a list of clients. An operator invites the
+firm's first person (its owner) from the command line; the owner invites the rest of the team
+from the Team page. The invitation is a one-time token the person opens to choose a password. Signing in returns a
 session token that the browser sends exactly like an API key (``Authorization: Bearer``), so
 every workspace endpoint works the same for staff and for API-key callers. Only SHA-256 hashes of
 invitation and session tokens are stored, and passwords are hashed with scrypt.
@@ -17,11 +19,12 @@ import secrets
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session, sessionmaker
 
-from .db import StaffAccount, StaffSession, as_utc, utcnow
+from .access import Access, check_role
+from .db import Client, StaffAccount, StaffClientAccess, StaffSession, as_utc, utcnow
 from .errors import Conflict, InvalidRequest, NotFound, Unauthorized
 from .storage import validate_tenant
 
@@ -110,20 +113,80 @@ def _issue_invite(acct: StaffAccount, days: int) -> tuple[str, datetime]:
     return token, expires
 
 
-def invite(Session: sessionmaker, tenant: str, email: str, name: str, days: int = INVITE_DAYS) -> Invitation:
-    """Create a staff account for ``tenant`` with a pending invitation. 409 if the e-mail exists."""
+def _resolve_clients(s: Session, tenant: str, refs: list[str] | None) -> list[str]:
+    """Client ids (or exact names) of ``tenant`` -> ids. 422 for one the firm does not have."""
+    ids: list[str] = []
+    for ref in refs or []:
+        ref = (ref or "").strip()
+        c = s.get(Client, ref)
+        if c is None or c.tenant_id != tenant:
+            c = s.scalar(
+                select(Client).where(Client.tenant_id == tenant, func.lower(Client.name) == ref.lower())
+            )
+        if c is None:
+            raise InvalidRequest(
+                f"No client '{ref}' in this firm", code="unknown_client", details={"client": ref}
+            )
+        if c.id not in ids:
+            ids.append(c.id)
+    return ids
+
+
+def _set_clients(s: Session, acct: StaffAccount, all_clients: bool, client_ids: list[str]) -> None:
+    if not all_clients and not client_ids:
+        raise InvalidRequest("Give the person at least one client, or every client", code="no_clients")
+    acct.all_clients = all_clients
+    s.execute(delete(StaffClientAccess).where(StaffClientAccess.staff_id == acct.id))
+    if not all_clients:
+        for cid in client_ids:
+            s.add(StaffClientAccess(staff_id=acct.id, client_id=cid, tenant_id=acct.tenant_id))
+
+
+def client_ids_of(s: Session, acct: StaffAccount) -> frozenset[str] | None:
+    """None for every client, else the ids of the clients the account may work on."""
+    if acct.all_clients:
+        return None
+    return frozenset(
+        s.scalars(select(StaffClientAccess.client_id).where(StaffClientAccess.staff_id == acct.id)).all()
+    )
+
+
+def access_of(s: Session, acct: StaffAccount) -> Access:
+    return Access(acct.role or "approver", client_ids_of(s, acct))
+
+
+def invite(
+    Session: sessionmaker,
+    tenant: str,
+    email: str,
+    name: str,
+    days: int = INVITE_DAYS,
+    *,
+    role: str = "approver",
+    clients: list[str] | None = None,
+    invited_by: str | None = None,
+) -> Invitation:
+    """Create a staff account for ``tenant`` with a pending invitation. ``clients`` (ids or exact
+    names) limits it to those clients; None or empty gives every client. 409 if the e-mail exists."""
     validate_tenant(tenant)
     email = normalize_email(email)
     name = _display_name(name)
+    role = check_role(role)
     with Session() as s:
         if s.scalar(select(StaffAccount).where(StaffAccount.email == email)) is not None:
             raise Conflict(
-                "A staff account with this e-mail already exists; use 'staff reinvite' to send a new link",
+                "This e-mail address already has a staff account. To send that person a new link, "
+                "use 'New link' on the Team page (or 'staff reinvite').",
                 code="staff_exists",
             )
-        acct = StaffAccount(tenant_id=tenant, email=email, display_name=name)
+        ids = _resolve_clients(s, tenant, clients)
+        acct = StaffAccount(
+            tenant_id=tenant, email=email, display_name=name, role=role, invited_by=invited_by
+        )
         token, expires = _issue_invite(acct, days)
         s.add(acct)
+        s.flush()
+        _set_clients(s, acct, not ids, ids)
         try:
             s.commit()
         except IntegrityError as exc:  # a concurrent invite of the same address
@@ -131,11 +194,60 @@ def invite(Session: sessionmaker, tenant: str, email: str, name: str, days: int 
         return Invitation(acct, token, expires)
 
 
-def reinvite(Session: sessionmaker, staff_id_or_email: str, days: int = INVITE_DAYS) -> Invitation:
+def _active_owners(s: Session, tenant: str) -> int:
+    return s.scalar(
+        select(func.count())
+        .select_from(StaffAccount)
+        .where(
+            StaffAccount.tenant_id == tenant,
+            StaffAccount.role == "owner",
+            StaffAccount.disabled_at.is_(None),
+        )
+    )
+
+
+def _keep_an_owner(s: Session, acct: StaffAccount) -> None:
+    """Refuse a change that would leave the firm without an enabled owner (once it has one)."""
+    s.flush()
+    if _active_owners(s, acct.tenant_id) == 0:
+        s.rollback()
+        raise Conflict(
+            "The firm needs at least one owner. Make someone else an owner first.", code="last_owner"
+        )
+
+
+def update_access(
+    Session: sessionmaker,
+    staff_id_or_email: str,
+    *,
+    tenant: str | None = None,
+    role: str | None = None,
+    clients: list[str] | None = None,
+    all_clients: bool | None = None,
+) -> StaffAccount:
+    """Change an account's role and/or clients. ``tenant`` limits the lookup to one firm (the
+    owner's), so another firm's account answers 404. The last enabled owner cannot be demoted."""
+    with Session() as s:
+        acct = _find(s, staff_id_or_email, tenant)
+        was_owner = acct.role == "owner" and acct.disabled_at is None
+        if role is not None:
+            acct.role = check_role(role)
+        if all_clients is not None or clients is not None:
+            ids = _resolve_clients(s, acct.tenant_id, clients)
+            _set_clients(s, acct, bool(all_clients) if all_clients is not None else not ids, ids)
+        if was_owner and acct.role != "owner":
+            _keep_an_owner(s, acct)
+        s.commit()
+        return acct
+
+
+def reinvite(
+    Session: sessionmaker, staff_id_or_email: str, days: int = INVITE_DAYS, *, tenant: str | None = None
+) -> Invitation:
     """A new invitation link (the old one stops working). Also the way to reset a forgotten
     password: the current password keeps working until the new link is used."""
     with Session() as s:
-        acct = _find(s, staff_id_or_email)
+        acct = _find(s, staff_id_or_email, tenant)
         if acct.disabled_at is not None:
             raise Conflict("This staff account is disabled; enable it first", code="staff_disabled")
         token, expires = _issue_invite(acct, days)
@@ -143,19 +255,25 @@ def reinvite(Session: sessionmaker, staff_id_or_email: str, days: int = INVITE_D
         return Invitation(acct, token, expires)
 
 
-def _find(s: Session, staff_id_or_email: str) -> StaffAccount:
+def _find(s: Session, staff_id_or_email: str, tenant: str | None = None) -> StaffAccount:
     ref = (staff_id_or_email or "").strip()
     acct = s.get(StaffAccount, ref) or s.scalar(select(StaffAccount).where(StaffAccount.email == ref.lower()))
-    if acct is None:
+    if acct is None or (tenant is not None and acct.tenant_id != tenant):
         raise NotFound("No staff account with that id or e-mail")
     return acct
 
 
-def set_disabled(Session: sessionmaker, staff_id_or_email: str, disabled: bool) -> StaffAccount:
-    """Disable (every session ends, sign-in and invitations stop working) or enable again."""
+def set_disabled(
+    Session: sessionmaker, staff_id_or_email: str, disabled: bool, *, tenant: str | None = None
+) -> StaffAccount:
+    """Disable (every session ends, sign-in and invitations stop working) or enable again.
+    The last enabled owner of a firm cannot be disabled."""
     with Session() as s:
-        acct = _find(s, staff_id_or_email)
+        acct = _find(s, staff_id_or_email, tenant)
         now = utcnow()
+        if disabled and acct.role == "owner" and acct.disabled_at is None:
+            acct.disabled_at = now
+            _keep_an_owner(s, acct)
         if disabled:
             acct.disabled_at = acct.disabled_at or now
             acct.invite_hash = None
@@ -185,12 +303,14 @@ def _pending_invite(s: Session, token: str) -> StaffAccount:
     acct = s.scalar(select(StaffAccount).where(StaffAccount.invite_hash == hash_token(token)))
     if acct is None or acct.disabled_at is not None:
         raise NotFound(
-            "This invitation link is not valid or was already used. Ask your Persistora contact for a new one.",
+            "This invitation link is not valid or was already used. If you already set your password, "
+            "sign in. Otherwise ask your firm's owner for a new link (owners: ask your Persistora contact).",
             code="invitation_invalid",
         )
     if as_utc(acct.invite_expires_at) is None or as_utc(acct.invite_expires_at) < utcnow():  # type: ignore[operator]
         raise NotFound(
-            "This invitation link has expired. Ask your Persistora contact for a new one.",
+            "This invitation link has expired. Ask your firm's owner to send a new link from the Team "
+            "page (owners: ask your Persistora contact).",
             code="invitation_expired",
         )
     return acct
@@ -267,8 +387,9 @@ def sign_in(Session: sessionmaker, email: str, password: str, hours: int) -> Sig
         return out
 
 
-def session_for(Session: sessionmaker, token: str) -> tuple[StaffAccount, StaffSession] | None:
-    """The live session for a token (not revoked or expired, account enabled), or None."""
+def session_for(Session: sessionmaker, token: str) -> tuple[StaffAccount, StaffSession, Access] | None:
+    """The live session for a token (not revoked or expired, account enabled) with what the
+    account may do now (role and clients are read on every request), or None."""
     now = utcnow()
     with Session() as s:
         sess = s.scalar(
@@ -285,7 +406,7 @@ def session_for(Session: sessionmaker, token: str) -> tuple[StaffAccount, StaffS
         if last is None or now - last > timedelta(minutes=1):  # at most one write a minute
             sess.last_seen_at = now
             s.commit()
-        return acct, sess
+        return acct, sess, access_of(s, acct)
 
 
 def sign_out(Session: sessionmaker, session_id: str) -> None:

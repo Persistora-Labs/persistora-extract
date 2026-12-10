@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 
 import { api, ApiError, apiKey, setApiKey } from "./api";
-import type { Identity, ServerSettings } from "./types";
+import type { Identity, Permission, ServerSettings } from "./types";
 
 /**
  * Whether this browser can use the workspace on the server it is talking to.
@@ -80,9 +80,27 @@ export async function signOut(): Promise<void> {
 }
 
 /** Routes a signed-out visitor may open. Every other page is part of the workspace. */
-const PUBLIC_ROUTES = ["/", "/quickstart", "/sign-in", "/invite"];
+const PUBLIC_ROUTES = ["/", "/quickstart", "/guide", "/sign-in", "/invite"];
 
 export function isPublicRoute(pathname: string | null): boolean {
   const path = (pathname ?? "/").replace(/\/+$/, "") || "/";
   return PUBLIC_ROUTES.includes(path);
 }
+
+/**
+ * Whether the signed-in caller may do something beyond reading, uploading and correcting. The
+ * server enforces every permission; this only decides what the UI offers. Without an identity (a
+ * local install) or on a server that reports no permissions, everything but the team is allowed.
+ */
+export function can(identity: Identity | null, permission: Permission): boolean {
+  if (!identity?.permissions) return permission !== "staff.manage";
+  return identity.permissions.includes(permission);
+}
+
+export const ROLE_LABEL: Record<string, string> = {
+  owner: "Owner",
+  approver: "Approver",
+  preparer: "Preparer",
+  api_key: "API key",
+  local: "Local",
+};

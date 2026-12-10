@@ -1,7 +1,8 @@
 """Staff sign-in: accept an invitation, sign in and out, and say who is signed in.
 
-Accounts are created by an operator (``persistora-extract staff invite``), never through the API.
-The tokens returned here are sent like API keys (``Authorization: Bearer``).
+Accounts are created by an operator (``persistora-extract staff invite``, for a firm's first
+owner) or by the firm's owner (POST /v1/staff). The tokens returned here are sent like API keys
+(``Authorization: Bearer``).
 """
 
 from __future__ import annotations
@@ -10,9 +11,11 @@ from typing import Any
 
 from fastapi import APIRouter, Depends, Request, Response
 from pydantic import BaseModel, Field
+from sqlalchemy import select
 
 from .. import staff as staff_accounts
-from ..db import StaffAccount, as_utc
+from ..access import ROLE_LABELS
+from ..db import Client, StaffAccount, as_utc
 from ..errors import InvalidRequest, NotFound, Unauthorized
 from .deps import actor, get_tenant, state
 
@@ -35,7 +38,13 @@ class AcceptInviteIn(BaseModel):
 
 
 def _staff_out(acct: StaffAccount) -> dict[str, Any]:
-    return {"id": acct.id, "email": acct.email, "display_name": acct.display_name, "tenant": acct.tenant_id}
+    return {
+        "id": acct.id,
+        "email": acct.email,
+        "display_name": acct.display_name,
+        "tenant": acct.tenant_id,
+        "role": acct.role,
+    }
 
 
 def _signed_in_out(out: staff_accounts.SignedIn) -> dict[str, Any]:
@@ -90,6 +99,8 @@ def describe_invitation(request: Request, body: InvitationIn):
         "email": acct.email,
         "display_name": acct.display_name,
         "tenant": acct.tenant_id,
+        "role": acct.role,
+        "role_label": ROLE_LABELS.get(acct.role, acct.role),
         "expires_at": as_utc(acct.invite_expires_at).isoformat(),  # type: ignore[union-attr]
         "password_min_length": staff_accounts.MIN_PASSWORD,
     }
@@ -126,7 +137,26 @@ def me(request: Request, tenant: str = Depends(get_tenant)):
     """Who this request is from: a signed-in staff account, an API key, or a local install
     without authentication. Approvals, corrections and exports are recorded under this name."""
     who = actor(request)
-    out: dict[str, Any] = {"object": "identity", "tenant": tenant, "type": who.type, "name": who.name}
+    acc = who.access
+    out: dict[str, Any] = {
+        "object": "identity",
+        "tenant": tenant,
+        "type": who.type,
+        "name": who.name,
+        # owner / approver / preparer for staff; api_key or local (full workspace access) otherwise
+        "role": acc.role,
+        "permissions": acc.permissions(),
+        "all_clients": acc.all_clients,
+        "clients": [],
+    }
+    if acc.client_ids is not None:
+        with state(request).Session() as s:
+            rows = s.execute(
+                select(Client.id, Client.name)
+                .where(Client.id.in_(list(acc.client_ids)), Client.tenant_id == tenant)
+                .order_by(Client.name)
+            ).all()
+        out["clients"] = [{"id": i, "name": n} for i, n in rows]
     if who.is_staff:
         out["staff"] = {"id": who.id, "email": who.email, "display_name": who.name}
         out["session_expires_at"] = as_utc(who.session_expires_at).isoformat()  # type: ignore[union-attr]

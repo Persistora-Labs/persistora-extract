@@ -33,7 +33,7 @@ const SAM = { email: `sam.${RUN}@firm-a.example.test`, name: "Sam Okafor" };
 const LEE = { email: `lee.${RUN}@firm-b.example.test`, name: "Lee Park" };
 
 /** `persistora-extract staff invite` on the test server's database: the invitation link (stdout). */
-function invite(tenant: string, who: { email: string; name: string }): string {
+function invite(tenant: string, who: { email: string; name: string }, role = "approver"): string {
   const out = execFileSync(
     PYTHON,
     [
@@ -47,6 +47,8 @@ function invite(tenant: string, who: { email: string; name: string }): string {
       who.email,
       "--name",
       who.name,
+      "--role",
+      role,
       "--base-url",
       AUTH_URL,
     ],
@@ -83,7 +85,7 @@ async function acceptInvitation(
   await page.getByTestId("invite-confirm").fill(PASSWORD);
   await page.getByTestId("invite-submit").click();
   await expect(page).toHaveURL(/\/batches\/$/);
-  await expect(page.getByTestId("nav-identity")).toHaveText(who.name);
+  await expect(page.getByTestId("nav-identity")).toContainText(who.name);
 }
 
 async function approveOpenInvoice(page: Page, who: string) {

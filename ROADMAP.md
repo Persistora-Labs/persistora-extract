@@ -26,7 +26,7 @@ passes.
 |---|---|---|
 | **Phase 1** | One invited firm processes 30 permissioned invoices and imports the approved bills into a test company without retyping. Bill counts, amounts, and currencies reconcile. | Hosted home page that leads with the bookkeeping workflow, with **Request a pilot** and a way into the workspace; a sample demo of evidence, correction, approval and export; workspace access by key explained for bookkeepers; the export labelled **generic CSV** until an import is verified; a dedicated pilot deployment, secure key sharing, retention and deletion, and the permissioned benchmark documented ([PILOT_LAUNCH.md](docs/pilot/PILOT_LAUNCH.md), [ACCOUNTING_IMPORT.md](docs/pilot/ACCOUNTING_IMPORT.md)). |
 | **Phase 2** | Two firms complete two reconciled batches each. Target at least 30% less hands-on time. | Named accounts, reviewer attribution, export history, monitoring, and a verified backup restore ([HOSTED_BETA.md](docs/pilot/HOSTED_BETA.md)). |
-| **Phase 3** | A firm onboards using the docs, invites a reviewer, and imports its first batch. Target two pilot renewals. | Staff roles, client-level permissions, tested batch limits, pricing, and support. |
+| **Phase 3** | A firm onboards using the docs, invites a reviewer, and imports its first batch. Target two pilot renewals. | Staff roles, client-level permissions, tested batch limits, pricing, and support ([RELEASE_CHECKLIST.md](docs/pilot/RELEASE_CHECKLIST.md)). |
 
 **Where Phase 1 stands:** the engineering is built and tested on fictional invoices (a browser
 test runs access, client, batch, upload, failed-file retry, evidence, correction, approval and
@@ -51,6 +51,23 @@ template received. The real accounting import is the customer acceptance gate.
   `python -m benchmarks.gate`). Not measured. The real accounting import (Phase 1's customer gate)
   is also still pending: no firm template or test-company import has been received.
 
+**Where Phase 3 stands:** engineering built and verified locally on fictional invoices; customer
+acceptance **pending**. Statuses and measurements: [RELEASE_CHECKLIST.md](docs/pilot/RELEASE_CHECKLIST.md).
+
+- *Engineering (local):* owner, approver and preparer roles and client-level access enforced by
+  the server on every file, preview, batch, review, approval, export and export download
+  ([ROLES_AND_ACCESS.md](docs/ROLES_AND_ACCESS.md)); a Team page, a getting-started checklist,
+  the public bookkeeper guide with a sample batch, support, data-copy and closure procedures,
+  and "Contact us" pricing. Tested with two firms, two clients in one firm and every role, in
+  API tests and in clean browsers following the guide. Rehearsed: upgrade from v0.1.0-beta.1 and
+  from the Phase 2 build, a server killed mid-batch, a restore from an encrypted off-host copy,
+  and a timed 200-invoice batch (twice the largest batch asked of pilot firms; no pilot volume
+  is measured yet). Not done on a real hosted deployment: the hosted server still runs
+  0.1.0b1, so Phases 1–3 are not live there, and no Lightsail restore drill has run.
+- *Customer (pending):* a new firm completes its first reconciled import using only the docs,
+  and two paid pilot firms renew. No firm has been invited, and no accounting product's import is
+  verified.
+
 ## Beta readiness: what is tested, and what is not
 
 Status after the beta stabilisation (released in v0.1.0-beta.1). The evidence and the score are in
@@ -59,8 +76,8 @@ Status after the beta stabilisation (released in v0.1.0-beta.1). The evidence an
 | Status | Scope |
 |---|---|
 | **Implemented and tested** (automated tests on fictional invoices; the customer workflow check passes against a real server, restart included) | Upload (PDF, scans, photos, office files) with content-based type checks and limits; deterministic extraction with local OCR; evidence (page, text, box) per value; validation rules; review, correction, accounting fields and approval with a version check; approved JSON and CSV; batches with progress, failed files, retry and resume after a restart; review queue; clients; duplicate warnings and decisions; accounting CSV with a preview of what is left out; local-only default; tenant isolation by API key; Host allow-list and cross-origin write guard; streaming upload limit; failed-key limit |
-| **Implemented, not fully tested** | PostgreSQL (CI only; the approval row lock was exercised on SQLite only); the Docker image and clean-install acceptance (CI only, not on Windows); `local_ai` and `cloud_ai` modes (no live benchmark); batches larger than about 20 files (no load test); several reviewers on one invoice at once (covered by the version check, not by a multi-user test); the per-job memory limit (none on Windows) |
-| **Planned** | An import format for a specific accounting product (waits for a pilot firm's template and a checked import); staff sign-in and preparer/approver roles; supplier memory; e-mail or folder intake; confidence calibration; a real-invoice benchmark |
+| **Implemented, not fully tested** | PostgreSQL (CI only; the approval row lock was exercised on SQLite only); the Docker image and clean-install acceptance (CI only, not on Windows); `local_ai` and `cloud_ai` modes (no live benchmark); batches of scanned invoices at volume (the 200-file load test used digital PDFs; no OCR engine on the test machine); several reviewers on one invoice at once (covered by the version check, not by a multi-user test); the per-job memory limit (none on Windows) |
+| **Planned** | An import format for a specific accounting product (waits for a pilot firm's template and a checked import); supplier memory; e-mail or folder intake; confidence calibration; a real-invoice benchmark |
 | **Customer-validated** | Nothing yet. No bookkeeping firm has run a batch, no real invoice has been measured and no export has been imported into an accounting product. |
 
 ## Commercial roadmap: the first paying bookkeeping firm
@@ -79,14 +96,14 @@ Status words: **built** (implemented and covered by automated tests on fictional
 
 | Step | Works today (built) | Gap for a bookkeeping firm |
 |---|---|---|
-| Client workspaces | One workspace per client of the firm, with its batches, a default currency and a note of its accounting system. | Clients organise work but are not permissions: everyone with the firm's API key sees every client. |
+| Client workspaces | One workspace per client of the firm, with its batches, a default currency and a note of its accounting system. Staff can be limited to some clients (enforced by the server). | API keys still see every client (they are integration credentials). |
 | Upload a month | A batch per client and period; many files at once (PDF, scans, photos), read in the background with local OCR; progress, failed files with the reason and a retry; resume after a refresh or restart. | No e-mail or folder intake; files are dropped in by hand. |
 | Inspect evidence | Every value links to its page, text and box. Rules check that totals add up, line math and date order. The queue puts must-fix and check items first. | Quality scores are heuristic, not calibrated. |
 | Correct fields | Supplier, invoice number, invoice date, due date, currency, subtotal, tax and total, labelled as extracted, corrected or entered; the original is kept; every change is logged with the reviewer and time; validation runs again. | Line items are not reviewed. Corrections are not reused for the next invoice from the same supplier. |
 | Accounting fields | Account code, tax code and description, entered by the reviewer only, with readiness for the export on the review screen. | No chart of accounts or supplier list to pick from; codes are typed. |
 | Duplicates | Warnings across all of a client's batches (supplier and number normalised; total and date as signals); decision and reason recorded; nothing deleted; unresolved ones held back from the accounting export. | Heuristic: a duplicate with a misread number or another supplier name is missed. |
-| Approve | Per invoice, by reviewer name and time. Changing an approved value, or an account code, requires approval again. | Names are typed in, not user accounts; no preparer and approver roles. |
-| Export for accounting | The approved-invoices CSV (unchanged), and a generic accounting CSV with a preview of what is left out and why; custom column mappings by profile file. | **Not verified** with any accounting product's import. No customer import template has been received, so no product-specific mapping exists. No record of what was exported. |
+| Approve | Per invoice, by the signed-in account and time. Changing an approved value, or an account code, requires approval again. Preparers correct; approvers and owners approve and export. | API-key approvals still carry a typed name. |
+| Export for accounting | The approved-invoices CSV (unchanged), and a generic accounting CSV with a preview of what is left out and why; custom column mappings by profile file; export history with who exported what and an exact re-download. | **Not verified** with any accounting product's import. No customer import template has been received, so no product-specific mapping exists. |
 | Accuracy | Real invoices: **not measured**. On FATURA's 25 held-out generated layouts, field F1 is 97.8%. A private runner scores permissioned pilot batches locally. | No pilot batch has been scored; time savings are unmeasured. See the [report](benchmarks/results/INVOICES.md). |
 
 ### Earlier commercial phases

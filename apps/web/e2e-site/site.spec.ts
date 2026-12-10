@@ -262,7 +262,7 @@ test("keyboard: open the sample, select the total, copy the Docker quickstart", 
 test("pages, images and internal links resolve under the base path", async ({ page, request }) => {
   const problems = watch(page);
   const internal = new Set<string>();
-  for (const route of [`${BASE}/`, `${BASE}/quickstart/`]) {
+  for (const route of [`${BASE}/`, `${BASE}/quickstart/`, `${BASE}/guide/`]) {
     await page.goto(route);
     await page.waitForLoadState("networkidle");
     // Nothing is wider than the screen (a wide page breaks taps and zoom on phones).
@@ -294,7 +294,7 @@ test("pages, images and internal links resolve under the base path", async ({ pa
 // Every page of the app except the website's own needs the API server. The list comes from app/
 // on disk, so a page added to the self-hosted app later is covered without editing this test.
 const APP_DIR = path.resolve(__dirname, "../app");
-const WEBSITE_PAGES = new Set(["quickstart"]);
+const WEBSITE_PAGES = new Set(["quickstart", "guide"]);
 const SERVER_PAGES = fs
   .readdirSync(APP_DIR, { withFileTypes: true })
   .filter((d) => d.isDirectory() && fs.existsSync(path.join(APP_DIR, d.name, "page.tsx")) && !WEBSITE_PAGES.has(d.name))
@@ -347,6 +347,7 @@ test("each public page has its own title, description, canonical URL and social 
   const pages = [
     { route: "/", title: /approved bills, checked against the source/, canonical: SITE },
     { route: "/quickstart/", title: /^Quickstart · Persistora Extract$/, canonical: `${SITE}quickstart/` },
+    { route: "/guide/", title: /^Bookkeeper guide · Persistora Extract$/, canonical: `${SITE}guide/` },
   ];
   const titles = new Set<string>();
   for (const p of pages) {
@@ -365,6 +366,23 @@ test("each public page has its own title, description, canonical URL and social 
   const png = await request.get(`${BASE}/social-preview.png`);
   expect(png.status()).toBe(200);
   expect(png.headers()["content-type"]).toBe("image/png");
+});
+
+test("the bookkeeper guide: sample only, sample batch, no verified import, pricing on request", async ({ page }) => {
+  const problems = watch(page);
+  await page.goto(`${BASE}/guide/`);
+  await expect(page.getByTestId("sample-only-banner")).toBeVisible();
+  await expect(page.getByTestId("guide-sample-only")).toContainText("sample only");
+  await expect(page.getByTestId("guide-verified-none")).toContainText("None verified yet");
+  await expect(page.getByTestId("guide-pricing")).toHaveText(/^Contact us\./);
+  await expect(page.getByTestId("guide-limits")).toContainText("invoices");
+  await expect(page.getByTestId("guide-roles")).toContainText("Preparer");
+  const [download] = await Promise.all([page.waitForEvent("download"), page.getByTestId("sample-batch-download").click()]);
+  expect(download.suggestedFilename()).toBe("sample-supplier-invoices.zip");
+  const zip = fs.readFileSync(await download.path());
+  expect(zip.subarray(0, 2).toString()).toBe("PK");
+  expect(zip).toEqual(fs.readFileSync(path.join(SAMPLES, "batch", "sample-supplier-invoices.zip")));
+  expect(problems).toEqual([]);
 });
 
 test("mobile navigation opens, closes with Escape and reaches the quickstart", async ({ page, isMobile }) => {
