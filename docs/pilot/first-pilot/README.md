@@ -19,15 +19,15 @@ company, and reconciles the results without re-keying. This is the Phase 1 custo
 | | |
 |---|---|
 | Version | **v0.1.0-rc.1** (Python package `0.1.0rc1`); notes [docs/releases/v0.1.0-rc.1.md](../../releases/v0.1.0-rc.1.md) |
-| Deployable artifact | The tag `v0.1.0-rc.1`: the Release workflow builds the wheel and sdist from it, and the Lightsail server builds its Docker image from it with `update.sh v0.1.0-rc.1` ([OPERATOR_CHECKLIST.md](../OPERATOR_CHECKLIST.md)). **The tag does not exist yet** |
-| On `main` | Phases 1–3 (#24, #25, #26). The release-candidate commit is **not**: PR #27 was merged into `feat/phase3-release` after #26 had already been squash-merged, so `main` still says `0.1.0b1` and has no operator checklist or release rehearsal. This branch re-lands it (unchanged) before the pilot work |
+| Deployable artifact | The tag `v0.1.0-rc.1`: the Release workflow builds the wheel and sdist from it, and the Lightsail server builds its Docker image from it with `update.sh v0.1.0-rc.1` ([OPERATOR_CHECKLIST.md](../OPERATOR_CHECKLIST.md)). Tagged on `main` (4177a30) on 2026-12-10; the Release workflow's draft (wheel, sdist, notes) is for the owner to check before publishing |
+| On `main` | Phases 1–3 (#24, #25, #26) and the release candidate (#28). PR #27 had been merged into `feat/phase3-release` after #26 was already squash-merged, so `main` missed the candidate (still `0.1.0b1`) until #28 re-landed it unchanged |
 | Hosted server (read-only check, 2026-12-09) | `extract.persistoralab.com` answers `/health` → `0.1.0b1`; `/sign-in/`, `/guide/`, `/invite/`, `/v1/public-info` → 404 |
 | Public website (read-only check) | GitHub Pages now publishes Phase 3 from `main`: `/guide/` 200, but its **Open your workspace** links go to the hosted `/sign-in/`, which answers 404 until the hosted server is upgraded; the hosted home page has no pilot section yet |
 
 Blockers before a firm can be invited, all outside this repository's code:
 
-1. Merge the release candidate into `main` (this branch, or its first commit alone) and tag
-   `v0.1.0-rc.1` on `main`; check the Release workflow's draft. *Owner.*
+1. ~~Merge the release candidate into `main` and tag `v0.1.0-rc.1`~~: done 2026-12-10 (#28, tag on
+   4177a30). Left: check the Release workflow's draft before publishing it. *Owner.*
 2. A dedicated pilot server for the firm, on the tag ([WORKSPACE_SETUP.md](WORKSPACE_SETUP.md)),
    and the shared hosted server upgraded so the website's links work
    ([OPERATOR_CHECKLIST.md](../OPERATOR_CHECKLIST.md)). Costs money and touches DNS: *owner's approval.*
@@ -114,11 +114,10 @@ import, real or scanned invoices, the hosted server, people's hands-on time.
 
 | Question | Answer |
 |---|---|
-| Ready to invite the first firm? | **Not yet.** The product side of the workflow passes on fictional invoices, and the pilot kit is ready for review. The firm cannot be invited until the release candidate is on `main` and tagged and a dedicated pilot server runs it (blockers 1–4); today a firm following the website reaches a 404 sign-in page |
+| Ready to invite the first firm? | **Not yet.** The product side of the workflow passes on fictional invoices, and the pilot kit is ready for review. The release candidate is now on `main` and tagged; the firm cannot be invited until a dedicated pilot server runs it (blockers 2–4); today a firm following the website reaches a 404 sign-in page |
 | Real import verified? | **No.** No firm, template, test company or import exists yet; the rehearsal's import is a stand-in |
 | Do the results support offering a paid pilot? | **Not yet.** Nothing measured comes from a customer: no import, no real-invoice accuracy, no time saved. A first supervised pilot (owner's choice of free or paid) is what produces that evidence; a paid offer should follow a reconciled first batch with the time comparison |
 
-**Next action for the owner:** merge the release-candidate PR and tag `v0.1.0-rc.1` on `main`,
-then approve the dedicated pilot server for the first firm. Exact inputs needed: the merge, the
-tag, approval of about USD 24 a month and a DNS name `<firm>.pilot.persistoralab.com`, the support
+**Next action for the owner:** approve the dedicated pilot server for the first firm, on the tag
+`v0.1.0-rc.1` (merged and tagged 2026-12-10). Exact inputs needed: approval of about USD 24 a month and a DNS name `<firm>.pilot.persistoralab.com`, the support
 contact address, and the name of the first firm to receive the outreach e-mail.

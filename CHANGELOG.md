@@ -28,7 +28,7 @@ All notable changes to this project are documented here. The format follows
   which lost the client's currency and its duplicate checks. With several clients nothing is
   guessed.
 
-## [0.1.0-rc.1] - not yet tagged
+## [0.1.0-rc.1] - 2026-12-10
 
 First release candidate: Phases 1–3 for supervised pilots on a hosted deployment per firm. Draft
 release notes: [docs/releases/v0.1.0-rc.1.md](docs/releases/v0.1.0-rc.1.md); operator steps:
