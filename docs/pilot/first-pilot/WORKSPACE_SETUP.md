@@ -11,7 +11,7 @@ Provisioning a server costs money and creates DNS: both need the owner's approva
 - [ ] Owner approved the cost (about USD 24 a month) and the DNS name.
 - [ ] Created from its own Terraform workspace `pilot-<firm>`; the plan created only
       `persistora-pilot-<firm>…` resources and changed nothing else.
-- [ ] Runs the release under test: `/health` answers `0.1.0rc1` (or the tag the owner chose).
+- [ ] Runs the release under test: `/health` answers `0.1.0rc2` (or the tag the owner chose).
 - [ ] `/ready`, `/`, `/sign-in/`, `/guide/` and `/v1/public-info` answer 200; a private browser
       window shows the sign-in page, and every workspace page asks to sign in.
 - [ ] Not the shared hosted server (`extract.persistoralab.com`) and not the public sample site:

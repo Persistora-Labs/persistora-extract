@@ -1,6 +1,6 @@
 [project]
 name = "persistora-extract"
-version = "0.1.0rc1"
+version = "0.1.0rc2"
 description = "Open-source, privacy-first document intelligence. Transform PDFs, images and business documents into validated structured data using local or cloud AI."
 readme = "README.md"
 license = "Apache-2.0"
@@ -9,7 +9,7 @@ requires-python = ">=3.11,<3.14"
 authors = [{ name = "Persistora Labs" }]
 keywords = ["document-ai", "document-extraction", "ocr", "pdf", "structured-data", "invoice", "self-hosted"]
 classifiers = [
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 4 - Beta",
     "Framework :: FastAPI",
     "Intended Audience :: Developers",
     "Operating System :: OS Independent",

@@ -12,6 +12,12 @@ apps/web/.next
 apps/web/out
 apps/web/test-results
 apps/web/playwright-report
+apps/web/playwright-report-site
+# The website export and the wheel's bundled UI: the image builds its own UI in the web stage.
+apps/web/out-site
+src/persistora_extract/web
+# Terraform state, variables and providers of a hosted deployment (secrets); the image never uses them.
+deploy
 docs
 tests
 .env

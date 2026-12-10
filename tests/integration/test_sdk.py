@@ -104,3 +104,25 @@ def test_real_server_via_cli_serve(tmp_path):
             proc.wait(10)
         except subprocess.TimeoutExpired:
             proc.kill()
+
+
+@pytest.mark.parametrize(
+    "body",
+    [b"[1, 2]", b'"Bad gateway"', b'{"error": "upstream down"}', b"<html>502</html>"],
+    ids=["array", "string", "error-not-object", "html"],
+)
+def test_sdk_error_body_that_is_not_an_api_error(body):
+    """A proxy's error page or an unexpected JSON body still raises PersistoraAPIError."""
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(502, content=body, headers={"x-request-id": "req_proxy"})
+
+    transport = httpx.MockTransport(handler)
+    with (
+        PersistoraClient("http://localhost", transport=transport) as c,
+        pytest.raises(PersistoraAPIError) as ei,
+    ):
+        c._request("GET", "/v1/templates")
+    assert ei.value.status == 502
+    assert ei.value.code == "http_error"
+    assert ei.value.request_id == "req_proxy"

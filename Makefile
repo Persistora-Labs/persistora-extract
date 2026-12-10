@@ -1,4 +1,4 @@
-.PHONY: install dev test test-fast lint format web web-e2e bench serve docker workflow acceptance
+.PHONY: install test test-fast lint format web web-e2e bench serve docker workflow acceptance
 
 # The project virtual environment's interpreter (uv sync creates .venv).
 ifeq ($(OS),Windows_NT)

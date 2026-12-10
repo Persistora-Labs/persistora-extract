@@ -319,10 +319,10 @@ export function PublicHome({ hosted = false }: { hosted?: boolean }) {
           </p>
           <div className="mt-8 grid gap-6 md:grid-cols-2">
             <div className="rounded-xl border border-slate-200 bg-white p-6">
-              <p className="text-3xl font-semibold tracking-tight text-slate-950">56.0%</p>
+              <p className="text-3xl font-semibold tracking-tight text-slate-950">56.3%</p>
               <h3 className="mt-1 font-semibold text-slate-950">F1 on real receipts</h3>
               <p className="mt-2 text-sm leading-relaxed">
-                100 photographed Indonesian receipts (CORD v2 test split), default local pipeline, all scored fields; 68.6% on the
+                100 photographed Indonesian receipts (CORD v2 test split), default local pipeline, all scored fields; 71.4% on the
                 total. These figures apply to this receipt type only.
               </p>
               <a href={LINKS.benchmarksReceipts} className="site-focus mt-3 inline-block rounded-sm text-sm font-medium text-indigo-700 underline underline-offset-2">

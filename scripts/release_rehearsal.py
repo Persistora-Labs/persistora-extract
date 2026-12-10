@@ -1,6 +1,6 @@
 """Rehearse a release with the real artifacts: install, upgrade from the supported release, roll back.
 
-    python scripts/release_rehearsal.py --wheel dist/persistora_extract-0.1.0rc1-py3-none-any.whl \
+    python scripts/release_rehearsal.py --wheel dist/persistora_extract-0.1.0rc2-py3-none-any.whl \
         --python C:/Path/To/python3.12.exe --results release-rehearsal.json
 
 Fictional invoices only, on temporary data directories, with authentication on. Each version runs

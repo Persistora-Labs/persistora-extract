@@ -7,6 +7,12 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+## [0.1.0-rc.2] - 2026-12-10
+
+Second release candidate: rc.1 plus the first-pilot kit, a batch fix, and documentation and
+website corrections checked against the code. No database migration. Release notes:
+[docs/releases/v0.1.0-rc.2.md](docs/releases/v0.1.0-rc.2.md).
+
 ### Added
 
 - **First supervised pilot kit** (docs/pilot/first-pilot/): a draft outreach e-mail, a one-page
@@ -27,6 +33,37 @@ All notable changes to this project are documented here. The format follows
 - New batch: a firm with a single client gets that client preselected instead of "No client",
   which lost the client's currency and its duplicate checks. With several clients nothing is
   guessed.
+- Website: the Team and Invitation pages no longer claim to be missing from the pinned release
+  (both shipped in v0.1.0-rc.1); the site's browser test now checks them too.
+- Website: the receipt benchmark shows the latest measured figures (56.3% over all scored fields,
+  71.4% on the total; run of 2026-12-06), as the README already did, instead of an earlier run.
+- Website samples: regenerated with the current pipeline. They named engine `0.1.0a1` and
+  lacked the review reasons the engine now returns; the extracted values are unchanged.
+  `scripts/build_site_sample.py --check` (run in CI) now also fails when the engine version of a
+  committed sample differs from the package version.
+- SDK: an error answer whose body is not this API's error object (a proxy's page, a JSON array
+  or string, or a non-object `"error"`) raised `AttributeError`; it now raises
+  `PersistoraAPIError` with code `http_error`, the status and the request id.
+- Docker build context: `.dockerignore` now leaves out `deploy/` (a hosted deployment's
+  Terraform state and variables, which hold secrets), the website export `apps/web/out-site` and
+  a locally bundled UI in `src/persistora_extract/web`. None of them was copied into the image,
+  but `docker compose up --build` sent them to the Docker daemon.
+
+### Changed
+
+- README: the latest release and roadmap (rc.1 shipped staff sign-in, roles, client access,
+  export history and backup scripts, which the roadmap still listed as future work); GitHub
+  releases are drafts, so no wheel is public yet; a pip-only install path without uv (checked
+  in a clean virtual environment); runnable paths in the CLI and curl examples; the limitation
+  "no user accounts or roles" replaced by what is attributed and when; documentation links to
+  roles and access and the hosted deployment.
+- Docs: `serve --workers` in CONFIGURATION.md, the full `/ready` answer in TROUBLESHOOTING.md,
+  the rc.1 release notes say the tag exists, and the CORD report points at the latest run.
+- Package classifier "Development Status :: 4 - Beta" (was Alpha).
+- Makefile: `.PHONY` no longer names a `dev` target that does not exist; a comment in the
+  acceptance Playwright config names the variable the script really sets (`PERSISTORA_PYTHON`).
+- Versions 0.1.0rc2 / v0.1.0-rc.2 in the package, SDK, web app, lockfiles, Terraform default
+  and deploy instructions.
 
 ## [0.1.0-rc.1] - 2026-12-10
 
@@ -459,7 +496,8 @@ First public alpha. Everything below is implemented and covered by automated tes
   formulas are out of scope for this alpha.
 - See [SECURITY.md](SECURITY.md) and `docs/security/THREAT_MODEL.md` for security limitations.
 
-[Unreleased]: https://github.com/Persistora-Labs/persistora-extract/compare/v0.1.0-rc.1...HEAD
+[Unreleased]: https://github.com/Persistora-Labs/persistora-extract/compare/v0.1.0-rc.2...HEAD
+[0.1.0-rc.2]: https://github.com/Persistora-Labs/persistora-extract/compare/v0.1.0-rc.1...v0.1.0-rc.2
 [0.1.0-rc.1]: https://github.com/Persistora-Labs/persistora-extract/compare/v0.1.0-beta.1...v0.1.0-rc.1
 [0.1.0-beta.1]: https://github.com/Persistora-Labs/persistora-extract/compare/v0.1.0-alpha.1...v0.1.0-beta.1
 [0.1.0-alpha.1]: https://github.com/Persistora-Labs/persistora-extract/releases/tag/v0.1.0-alpha.1

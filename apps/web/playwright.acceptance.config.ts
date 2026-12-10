@@ -2,7 +2,7 @@ import { defineConfig, devices } from "@playwright/test";
 
 // Clean-install acceptance: the spec starts (and restarts) the installed `persistora-extract`
 // itself, so there is no webServer here. Run it through scripts/clean_install_acceptance.py,
-// which builds the wheel, installs it in a new virtual environment and sets PERSISTORA_BIN.
+// which builds the wheel, installs it in a new virtual environment and sets PERSISTORA_PYTHON.
 export default defineConfig({
   testDir: "./acceptance",
   timeout: 30 * 60_000,

@@ -17,7 +17,7 @@ from typing import Any, BinaryIO
 
 import httpx
 
-__version__ = "0.1.0rc1"
+__version__ = "0.1.0rc2"
 __all__ = ["PersistoraClient", "PersistoraAPIError", "ExtractionFailed"]
 
 TERMINAL = ("succeeded", "failed", "cancelled")
@@ -75,9 +75,13 @@ class PersistoraClient:
     def _request(self, method: str, path: str, **kwargs: Any) -> httpx.Response:
         resp = self._http.request(method, path, **kwargs)
         if resp.status_code >= 400:
+            # A proxy or gateway may answer with a body that is not this API's error object.
             try:
-                err = resp.json().get("error", {})
+                body = resp.json()
             except ValueError:
+                body = None
+            err = body.get("error") if isinstance(body, dict) else None
+            if not isinstance(err, dict):
                 err = {}
             raise PersistoraAPIError(
                 resp.status_code,
