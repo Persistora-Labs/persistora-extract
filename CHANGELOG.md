@@ -7,6 +7,17 @@ All notable changes to this project are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Stale pages after an upgrade.** The bundled web UI was sent without `Cache-Control`, so a
+  browser that had seen the previous version could keep showing its pages for hours (the
+  hosted home page stayed the 0.1.0b1 one after the rc.2 upgrade). Pages and other unhashed
+  files are now sent with `no-cache` (revalidated with their ETag on every visit), and the
+  content-hashed files under `_next/static/` are cached for a year (`immutable`).
+- **`/#request-pilot` on a hosted server now scrolls to the pilot section.** The website's
+  **Request a pilot** button landed at the top of the hosted home page, because that page appears
+  only after the visitor's access check, after the browser has looked for the anchor.
+
 ## [0.1.0-rc.2] - 2026-12-10
 
 Second release candidate: rc.1 plus the first-pilot kit, a batch fix, and documentation and
