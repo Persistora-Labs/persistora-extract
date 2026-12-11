@@ -65,7 +65,21 @@ class WebStaticFiles(StaticFiles):
 
     Next.js static export writes route-segment prefetch files as ``__next.<route>/<segment>.txt``
     while the client requests ``__next.<route>.<segment>.txt``; map one onto the other.
+
+    Pages and every other file without a content hash in its name are sent with
+    ``Cache-Control: no-cache``: the browser revalidates them (ETag, usually a 304) on each visit,
+    so after an upgrade nobody keeps the previous version's pages. Without the header browsers
+    guess a freshness lifetime from Last-Modified and can show an old page for hours. Files under
+    ``_next/static/`` carry a content hash and never change, so they are cached for a year.
     """
+
+    def file_response(self, full_path, stat_result, scope, status_code: int = 200) -> Response:
+        response = super().file_response(full_path, stat_result, scope, status_code)
+        path = self.get_path(scope).replace(os.sep, "/")
+        response.headers["Cache-Control"] = (
+            "public, max-age=31536000, immutable" if path.startswith("_next/static/") else "no-cache"
+        )
+        return response
 
     def lookup_path(self, path: str):
         full, stat = super().lookup_path(path)

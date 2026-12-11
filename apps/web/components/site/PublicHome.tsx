@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { useEffect } from "react";
 
 import { CodeBlock } from "@/components/CodeBlock";
 import { usePilotContact, usePublicInfo } from "@/lib/pilot";
@@ -89,6 +90,7 @@ const LINK = "site-focus rounded-sm font-medium text-indigo-700 underline underl
  */
 export function PublicHome({ hosted = false }: { hosted?: boolean }) {
   const workspaceHref = hosted ? "/sign-in/" : LINKS.hostedSignIn;
+  useScrollToHash();
   return (
     <div data-testid="public-home">
       {!hosted && <link rel="canonical" href={SITE_URL} />}
@@ -353,6 +355,23 @@ function CheckIcon() {
       <path d="m4.5 10.5 3.5 3.5 7.5-8" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   );
+}
+
+/**
+ * Scroll to the section named in the address (#request-pilot) once the page is on screen. A hosted
+ * server renders this page only after it has asked the API who the visitor is, which is after the
+ * browser looked for the anchor and gave up, so a link from the website would land at the top.
+ */
+function useScrollToHash() {
+  useEffect(() => {
+    let id = "";
+    try {
+      id = decodeURIComponent(window.location.hash.slice(1));
+    } catch {
+      return; // a malformed address: stay at the top
+    }
+    if (id) document.getElementById(id)?.scrollIntoView();
+  }, []);
 }
 
 /** "Request a pilot": the operator's contact (PERSISTORA_PILOT_CONTACT); on the website, the hosted service's pilot section. */

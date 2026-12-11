@@ -208,6 +208,28 @@ def test_samples_endpoint(settings, tmp_path, web_ui):
         assert [d["id"] for d in docs] == [doc.json()["id"]]
 
 
+def test_web_ui_cache_headers(settings, tmp_path):
+    """Pages are revalidated on every visit, so an upgrade is seen at once; hashed assets are cached."""
+    web = tmp_path / "web"
+    (web / "_next" / "static" / "chunks").mkdir(parents=True)
+    (web / "sign-in").mkdir()
+    (web / "index.html").write_text("<!doctype html><title>UI</title>", encoding="utf-8")
+    (web / "sign-in" / "index.html").write_text("<!doctype html><title>Sign in</title>", encoding="utf-8")
+    (web / "_next" / "static" / "chunks" / "abc123.js").write_text("console.log(1)", encoding="utf-8")
+    settings = settings.model_copy(update={"web_dir": web})
+    with make_client(settings, start_worker=False) as client:
+        for path in ("/", "/sign-in/"):
+            r = client.get(path)
+            assert r.status_code == 200 and r.headers["cache-control"] == "no-cache", path
+            again = client.get(path, headers={"If-None-Match": r.headers["etag"]})
+            assert again.status_code == 304 and again.headers["cache-control"] == "no-cache", path
+        r = client.get("/_next/static/chunks/abc123.js")
+        assert r.status_code == 200
+        assert r.headers["cache-control"] == "public, max-age=31536000, immutable"
+        # API answers keep their own headers: the static mount does not touch them.
+        assert "immutable" not in client.get("/health").headers.get("cache-control", "")
+
+
 def test_templates_and_settings(client):
     t = client.get("/v1/templates").json()["data"]
     assert {"invoice", "receipt", "purchase_order"} <= {x["name"] for x in t}

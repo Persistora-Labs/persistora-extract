@@ -129,6 +129,17 @@ test("anonymous visitor: branded home page, sample invoice, evidence and no work
   await page.context().close();
 });
 
+test("a link to #request-pilot (the website's Request a pilot button) lands on the pilot section", async ({ browser }) => {
+  // The hosted home page appears only after the access check, after the browser looked for the
+  // anchor; the page scrolls to it itself.
+  const page = await freshPage(browser);
+  await page.goto("/#request-pilot");
+  await expect(page.getByRole("heading", { level: 1 })).toBeVisible();
+  await expect(page.locator("#request-pilot")).toBeInViewport();
+  await expect(page.getByTestId("pilot-request")).toBeInViewport();
+  await page.context().close();
+});
+
 test("anonymous API requests: no workspace data, no uploads, no sample runs", async () => {
   const anon = await apiRequest.newContext({ baseURL: AUTH_URL });
   for (const p of ["/v1/settings", "/v1/documents", "/v1/extractions", "/v1/batches", "/v1/clients", "/v1/samples", "/v1/templates", "/metrics"]) {
